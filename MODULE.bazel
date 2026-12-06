@@ -1,11 +1,25 @@
-"""redvig: the root build for the whole repository (website, install scripts, tests, and later the JVM code)."""
+"""redvig: the root build for the whole repository (website, CLI, install scripts, tests)."""
 
 module(name = "redvig")
 
-bazel_dep(name = "platforms", version = "1.0.0")
+bazel_dep(name = "platforms", version = "1.1.0")
 
 # Bazel 9 has no built-in sh_binary/sh_test; they come from rules_shell.
 bazel_dep(name = "rules_shell", version = "0.10.0")
+
+# Rust toolchain: rules_rust drives the pinned toolchain (1.99.1, same as
+# rust-toolchain.toml) for the core binary and its tests. Linux ships musl
+# static binaries in a later PR; see the report for why (and see //cli for
+# the macOS/Windows/Linux-gnu targets).
+bazel_dep(name = "rules_rust", version = "0.75.0")
+
+rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
+rust.toolchain(
+    edition = "2024",
+    versions = ["1.99.1"],
+)
+use_repo(rust, "rust_toolchains")
+register_toolchains("@rust_toolchains//:all")
 
 # Pinned Hugo release binaries, one per platform, picked by toolchain resolution.
 hugo = use_extension("//tools/hugo:extensions.bzl", "hugo")

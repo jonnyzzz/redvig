@@ -2,3 +2,6 @@
 #   //website:site      the redvig.dev site (pinned Hugo toolchain)
 #   //website:site_test checks on the built site
 #   //website:dev       live-reload preview (bazel run)
+
+# The single source of truth for the product version, embedded in the CLI binary.
+exports_files(["VERSION"])

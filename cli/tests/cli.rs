@@ -1,0 +1,59 @@
+use std::path::PathBuf;
+use std::process::Command;
+
+fn binary_path() -> PathBuf {
+    if let Ok(p) = std::env::var("REDVIG_BIN") {
+        return PathBuf::from(p);
+    }
+    if let Some(p) = option_env!("CARGO_BIN_EXE_redvig") {
+        return PathBuf::from(p);
+    }
+    panic!("cannot find the redvig binary: set REDVIG_BIN (bazel) or build with cargo (CARGO_BIN_EXE_redvig)")
+}
+
+const EXPECTED_VERSION: &str = include_str!("../../VERSION");
+
+fn run(args: &[&str]) -> std::process::Output {
+    Command::new(binary_path())
+        .args(args)
+        .output()
+        .expect("failed to run the redvig binary")
+}
+
+#[test]
+fn version_prints_exactly_the_version_file() {
+    let out = run(&["--version"]);
+    assert!(out.status.success(), "--version should exit 0: {out:?}");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), EXPECTED_VERSION);
+    assert!(out.stderr.is_empty());
+}
+
+#[test]
+fn help_prints_usage_on_stdout_and_exits_zero() {
+    for flag in ["--help", "-h"] {
+        let out = run(&[flag]);
+        assert!(out.status.success(), "{flag} should exit 0");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(stdout.contains("Usage:"), "{flag} should print usage on stdout");
+        assert!(out.stderr.is_empty());
+    }
+}
+
+#[test]
+fn no_args_prints_usage_on_stderr_and_exits_2() {
+    let out = run(&[]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty(), "diagnostics never go to stdout");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("Usage:"), "usage should go to stderr");
+}
+
+#[test]
+fn unknown_command_prints_error_and_usage_on_stderr_exits_2() {
+    let out = run(&["definitely-not-a-command"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty(), "diagnostics never go to stdout");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("error: unknown command 'definitely-not-a-command'"));
+    assert!(stderr.contains("Usage:"));
+}
