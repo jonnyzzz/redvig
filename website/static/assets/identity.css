@@ -13,7 +13,8 @@
   --action: #B43229;
   --soft: #F1E9DF;
   --mono: 'Geist Mono', 'SF Mono', SFMono-Regular, ui-monospace, Menlo, monospace;
-  --sans: 'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+  --display: 'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -24,7 +25,7 @@ button { font: inherit; cursor: pointer; }
 a:focus-visible, button:focus-visible { outline: 3px solid var(--action); outline-offset: 4px; }
 img { display: block; max-width: 100%; }
 h1, h2, h3, p, figure { margin: 0; }
-h1, h2, h3 { font-weight: 650; }
+h1, h2, h3 { font-family: var(--display); font-weight: 650; }
 code { font-family: var(--mono); }
 .wrap { width: min(100% - 72px, 1264px); margin-inline: auto; }
 .wordmark { width: 112px; height: auto; }
