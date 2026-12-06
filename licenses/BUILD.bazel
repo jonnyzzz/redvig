@@ -1,0 +1,6 @@
+# One CycloneDX 1.6 file per third-party component: specs/distribution/licenses.md
+filegroup(
+    name = "licenses",
+    srcs = glob(["*.cdx.json"]),
+    visibility = ["//visibility:public"],
+)
