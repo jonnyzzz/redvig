@@ -31,38 +31,40 @@ jobs:
   cli:
     # Matrix build of the redvig CLI for every target triple. Each runner
     # builds for its own native triple (the toolchain is picked by toolchain
-    # resolution) and uploads the binary.
-    #
-    # NOTE (TODO, see report): Linux legs build against the default glibc
-    # toolchain. Built with `*-unknown-linux-musl` for a static binary, that
-    # needs a musl linker/sysroot we do not wire up yet — see report.
+    # resolution) and uploads the binary. Linux legs additionally build the
+    # static musl binary (*-unknown-linux-musl), which is what ships.
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - runner: ubuntu-24.04
-            triple: x86_64-unknown-linux-gnu
+            triple: x86_64-unknown-linux-musl
+            build: ./bazelw build //cli:redvig --config=ci --platforms=//platforms:linux_x86_64_musl
             artifact: redvig-linux-x86_64
             bin: bazel-bin/cli/redvig
             shell: bash
           - runner: ubuntu-24.04-arm
-            triple: aarch64-unknown-linux-gnu
+            triple: aarch64-unknown-linux-musl
+            build: ./bazelw build //cli:redvig --config=ci --platforms=//platforms:linux_aarch64_musl
             artifact: redvig-linux-aarch64
             bin: bazel-bin/cli/redvig
             shell: bash
           - runner: macos-15
             triple: aarch64-apple-darwin
+            build: ./bazelw build //cli:redvig --config=ci
             artifact: redvig-macos-aarch64
             bin: bazel-bin/cli/redvig
             shell: bash
           - runner: windows-2025
             triple: x86_64-pc-windows-msvc
+            build: ./bazelw.cmd build //cli:redvig --config=ci
             artifact: redvig-windows-x86_64
             bin: bazel-bin/cli/redvig.exe
             shell: cmd
           - runner: windows-11-arm
             triple: aarch64-pc-windows-msvc
+            build: ./bazelw.cmd build //cli:redvig --config=ci
             artifact: redvig-windows-aarch64
             bin: bazel-bin/cli/redvig.exe
             shell: cmd
@@ -80,7 +82,7 @@ jobs:
         run: ${{ matrix.shell == 'cmd' && './bazelw.cmd test //cli/... --config=ci' || './bazelw test //cli/... --config=ci' }}
       - name: Build the binary
         shell: ${{ matrix.shell }}
-        run: ${{ matrix.shell == 'cmd' && './bazelw.cmd build //cli:redvig --config=ci' || './bazelw build //cli:redvig --config=ci' }}
+        run: ${{ matrix.build }}
       - name: Upload the binary
         uses: actions/upload-artifact@v7
         with:
@@ -89,10 +91,18 @@ jobs:
           retention-days: 30
 
   cli-docker:
-    # Smoke-test the built Linux x86_64 binary on stock Debian.
-    # TODO: alpine is expected to work only once the binary is statically
-    #   linked (*-unknown-linux-musl) — not yet wired up; see report.
-    runs-on: ubuntu-24.04
+    # Smoke-test the musl binary on stock Linux distributions: the check
+    # builds //cli:redvig for the host's musl platform (static) and runs it in
+    # alpine, debian, and fedora.
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: //platforms:linux_x86_64_musl
+          - runner: ubuntu-24.04-arm
+            platform: //platforms:linux_aarch64_musl
     steps:
       - uses: actions/checkout@v7
         with:
@@ -100,9 +110,7 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-cache: true
-          disk-cache: cli-docker
+          disk-cache: cli-docker-${{ matrix.platform }}
           repository-cache: true
-      - name: Build the binary
-        run: ./bazelw build //cli:redvig --config=ci
-      - name: Run it on Debian
-        run: docker run --rm -v "$PWD/bazel-bin/cli/redvig:/out/redvig" debian:stable /out/redvig --version
+      - name: Run the musl static check
+        run: ./bazelw test //cli:docker_static_check --config=ci --test_tag_filters=requires-docker

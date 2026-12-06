@@ -1,4 +1,6 @@
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//:musl_utils.bzl", "platform_transition_binary")
 
 # The single source of truth for the version: the repo-root VERSION file,
 # embedded at compile time and printed by `redvig --version`.
@@ -31,4 +33,26 @@ rust_test(
     env = {
         "REDVIG_BIN": "$(rootpath :redvig)",
     },
+)
+
+# Build the binary for the static musl platform matching this host's CPU, and
+# verify it: statically linked, runs on stock Linux distributions (alpine,
+# debian, fedora). Builds the musl binary via a platform transition so the
+# test itself runs on the host; needs Docker, excluded by the default tag
+# filter.
+platform_transition_binary(
+    name = "redvig_musl",
+    binary = ":redvig",
+    platform = select({
+        "@platforms//cpu:x86_64": "//platforms:linux_x86_64_musl",
+        "//conditions:default": "//platforms:linux_aarch64_musl",
+    }),
+)
+
+sh_test(
+    name = "docker_static_check",
+    srcs = ["tests/docker_static_check.sh"],
+    args = ["$(rootpath :redvig_musl)"],
+    data = [":redvig_musl"],
+    tags = ["requires-docker"],
 )
