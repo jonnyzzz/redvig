@@ -31,7 +31,10 @@ earlier private projects, needs no file.
 
 ## First entries
 
+- `devrig` (github.com/jonnyzzz/devrig, Apache-2.0, usage `derived-source`): the signing/update logic
+  and the launcher scripts are adapted from it.
 - `mcp-steroid` (Apache-2.0, with its NOTICE): the install templates, launcher, and update logic are
   adapted from it.
-- The third-party modules of the first release (for a JVM core: Amazon Corretto and Azul Zulu).
+- The Rust dependencies of the first release (see [../cli/rust.md](../cli/rust.md) for the list), each
+  with the `usage: bundled` file.
 - The Hugo image and OpenSSH (`build-tool`).

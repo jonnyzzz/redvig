@@ -31,7 +31,8 @@ test data.
   the last line, so a download cut off halfway runs nothing.
 - `set -eu`. All messages go to stderr.
 - Platform from `uname -s` / `uname -m` (`REDVIG_OS` / `REDVIG_CPU` override it, for tests). On Linux,
-  musl is rejected before any download.
+  the core is a static musl build, so musl and glibc are both fine and neither is rejected; the binary
+  runs on either.
 - Needs `curl` or `wget`, `sha256sum` or `shasum`, and `unzip` or `tar`. If any is missing, it prints
   what to install and exits.
 - For each module:

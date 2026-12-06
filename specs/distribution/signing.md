@@ -44,8 +44,8 @@ and never updates itself.
 - Signed data: the exact downloaded bytes of the script.
 - Accepted when the signature verifies with one of the public keys built into the binary, and the key
   inside the signature is byte-equal to that built-in key.
-- Native verification code in the binary (Ed25519 is in the JDK and in Go's standard library). It does
-  not run `ssh-keygen`. Malformed input is an error, never a crash. The `.sig` file is limited to 16 KiB
+- Native verification code in the binary (the `ed25519-dalek` crate, pinned; no `ssh-keygen` and no
+  runtime key loading). Malformed input is an error, never a crash. The `.sig` file is limited to 16 KiB
   and the script to 1 MiB.
 
 ## Keys

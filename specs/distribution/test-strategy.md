@@ -1,7 +1,8 @@
 # Test strategy
 
 Distribution code breaks on machines we do not own, so every rule in these specs has a test. The lanes
-follow devrig's and add the update signature. A rule without a test is a gap in this document.
+follow our previous version and add the update signature. A rule without a test is a gap in this
+document.
 
 ## Principles
 
@@ -16,23 +17,47 @@ follow devrig's and add the update signature. A rule without a test is a gap in 
 - **A home with a space**, and on Windows also a non-ASCII one: `HOME="/home/tester one"`,
   `USERPROFILE="C:\Users\tester one"` and `C:\Users\Тест`.
 
+## Where each lane runs
+
+| Lane | Where | Measured by |
+|---|---|---|
+| Layer 1: Rust unit tests (generator, CLI, signature, updater, binary contract, licenses) | `./bazelw test //...` and CI, on all five targets | `//cli/...` and `//dist/...` test targets |
+| Layer 1b: script lint (`sh -n`, shellcheck, PSScriptAnalyzer, CycloneDX schema) | `./bazelw test //...` for `sh -n`; CI for shellcheck and PSScriptAnalyzer (tagged `local`) | `//dist/scripts:*_test` |
+| Layer 2: Docker lanes (Linux install) | CI only (needs a Docker daemon) | `//dist/scripts:*_test` tagged `requires-docker` |
+| Layer 3: native macOS | CI only (macos-15) | `macos`-compatible test targets |
+| Layer 4: native Windows | CI only (windows-2025, windows-11-arm) | `windows`-compatible test targets |
+| Layer 5: release checks | CI only, release workflow | release workflow steps |
+
+`./bazelw test //...` runs Layer 1 and Layer 1b on every machine, hermetic and cacheable. The container
+and native lanes run only in CI because they need a daemon, a real OS, or a host shell.
+
 ## Test seams
 
 | Seam | Used by |
 |---|---|
 | `render(templates, version, modules) -> scripts`, pure | generator and all script lanes |
-| A fake core: a tiny script with the core's start-script name that records its arguments, environment, and stdin, and returns a chosen exit code | script lanes |
+| A fake core: a tiny script standing in for the core binary (same name, e.g. `redvig`, `redvig.exe`) that records its arguments, environment, and stdin, and returns a chosen exit code | script lanes |
 | Updater with injectable HTTP, clock, random jitter, process spawner, pid-liveness check, home, and key set | updater unit tests |
 | `REDVIG_OS` / `REDVIG_CPU` | script lanes for other platforms |
 | A fixture installer that starts a child and a grandchild and then hangs | native timeout tests |
 
 ## Layer 1: unit tests (every push, all OSes, seconds)
 
+**CLI surface** ([../cli/README.md](../cli/README.md)):
+- `--version` prints the `VERSION` file contents, exits 0, stays silent otherwise; a non-`MAJOR.MINOR.PATCH`
+  `VERSION` is a dev build (no auto-update, no signers).
+- `--help` prints usage on stdout, exits 0. Unknown command prints usage on stderr, exits 2. Bad
+  arguments and `install <agent>` exit 2 with the right message on stderr.
+- `redvig mcp` answers `initialize`, `tools/list` (empty), `ping` with valid frames on stdout, answers
+  anything else with a `-32601` error, and exits 0 on clean stdin EOF. Nothing but MCP frames on
+  stdout, on every path.
+- `install redvig` never reads stdin and never prompts.
+
 **Generator and module table** ([modules.md](modules.md), [install-scripts.md](install-scripts.md)):
 every platform present; `redvig` required; bad `id`, non-HTTPS or `latest` URL, unknown `format`,
 `zip`-only on Windows, absolute or `..` `path`, and a `path` missing from the archive are all rejected;
 no leftover placeholders; ASCII only; values with `'`, spaces, or `$` still produce working scripts; the
-header version equals `VERSION`; each core archive's version file equals `redvig --version` of that build;
+header version equals `VERSION`; each core archive's binary version equals `redvig --version` of that build;
 a third-party module without a `license` file is rejected.
 
 **Script text:** `install.sh` ends with `main "$@"` and has only definitions before it; `$ProgressPreference`
@@ -81,14 +106,28 @@ added once, and the rest of the file is kept byte for byte. An existing symlink 
 required fields and full texts; a module `license` id with no file fails; `THIRD-PARTY-NOTICES.txt` is
 generated from the right files and is present in the core archive.
 
-## Layer 2: script lanes in containers (every push, Linux x64 and arm64 runners, minutes)
+## Layer 1b: script lint (CI, and `sh -n` everywhere)
 
-An HTTPS side-car serves the fixture archives. The fake core stands in for redvig.
+Modelled on the mcp-steroid installer-gen integration tests.
 
-- **ubuntu, dash:** a release with a core and a JDK module. A fresh install downloads each archive
-  once, the directory names are right, the handoff gets the module variables with stdin at EOF, and
-  stdout stays empty. A second run downloads nothing.
-- **Failure cases:**
+- `sh -n` on every rendered script, on every OS (a `sh_test`).
+- shellcheck on every rendered `install.sh` (Linux, macOS CI runners).
+- PSScriptAnalyzer on the rendered `install.ps1` (Windows CI runners; also the
+  `Invoke-MyCommands`-style checks in the templates stay, as tests).
+- CycloneDX 1.6 schema applied to every `licenses/*.cdx.json` (every OS).
+
+## Layer 2: script lanes in containers (CI: Linux x64 and arm64, minutes)
+
+An HTTPS side-car serves the fixture archives. The fake core stands in for redvig. Docker images are
+pinned by digest, and the lanes are `bazel test` targets tagged `requires-docker`; they run only in CI.
+Lanes per distro, x64 and arm64:
+
+- **ubuntu, dash:** a release with the core module. A fresh install downloads the archive once, the
+  directory name is right, the handoff gets the module variables with stdin at EOF, and stdout stays
+  empty. A second run downloads nothing.
+- **debian, fedora, alpine:** the same install, including the musl-based image on alpine where the
+  static musl core must run (this proves musl is accepted, not refused).
+- **Failure cases** (each distro):
   - `wget` only;
   - `unzip` missing: fails before any download;
   - a tampered archive, a corrupt archive, and an archive missing `path`: no directory created;
@@ -96,23 +135,23 @@ An HTTPS side-car serves the fixture archives. The fake core stands in for redvi
   - two installers at once: one directory, both exit 0;
   - a fake core that fails: the script fails and the launcher is unchanged;
   - `.tmp.*` older than 24 h is removed, and newer ones are kept.
-- **alpine:** musl is refused before any download.
 - **Update end to end, with the real core:** install A; serve a signed B; start `redvig mcp`: B is
   installed, the launcher points at B, and the restart notice appears. Then serve a script signed by an
   unknown key and one with an older version: nothing runs.
 - **Timeout:** the fixture installer hangs; after the (test-shortened) timeout, the child and the
   grandchild are gone before the marker is removed, and the next check retries.
 
-## Layer 3: native macOS (`macos` arm64 runner)
+## Layer 3: native macOS (`macos-15`, arm64 runner, CI)
 
 - Run the rendered `install.sh` with the real core, from `bash`, `zsh`, and `sh`, in a fresh `HOME`.
 - **PATH:** `~/.redvig/bin` already on `PATH`; a writable `~/.local/bin` on `PATH` (symlink made); and
   neither, with `SHELL=/bin/zsh` and with `SHELL=/bin/bash`. In the last case, a new login shell
   (`zsh -l -c` / `bash -l -c 'command -v redvig'`) finds the launcher.
-- The launcher runs with the bundled JDK, not with a `JAVA_HOME` from the environment.
+- The launcher runs the bundled core binary; the environment a caller passes is overwritten by the
+  launcher, and no `JAVA_HOME` (or other runtime) leaks in.
 - Update end to end and the timeout test, as in layer 2, with the macOS build.
 
-## Layer 4: native Windows (`windows` x64 and arm64 runners)
+## Layer 4: native Windows (`windows-2025` and `windows-11-arm`, CI)
 
 Run everything under both `powershell.exe` 5.1 and `pwsh` 7, with a spaced profile and a non-ASCII
 profile:
@@ -132,15 +171,16 @@ profile:
 - **Broadcast:** a small test window started before the install receives `WM_SETTINGCHANGE` with
   `"Environment"`.
 - **`redvig.cmd`:** run as `cmd.exe /d /s /c ""...\redvig.cmd" <args>"` (with a spaced profile and an
-  argument containing a space) from Java `ProcessBuilder`, from Node
-  `child_process.spawn`, and from an interactive `cmd.exe`, with the supported argument characters; the core receives the same arguments and the exit code passes through. The caller's
-  environment is unchanged afterwards. The launcher is replaced while another `cmd.exe` runs it.
+  argument containing a space) from Node `child_process.spawn`, from a Rust `std::process::Command` test,
+  and from an interactive `cmd.exe`, with the supported argument characters; the core receives the same
+  arguments and the exit code passes through. The caller's environment is unchanged afterwards. The
+  launcher is replaced while another `cmd.exe` runs it.
 - Update end to end through `powershell.exe -File` on a `.ps1` file in the profile, and the timeout
   test (child and grandchild killed).
 
 ## Layer 5: release checks (every release, real network)
 
-- Resolve the vendor modules and check their vendor signatures.
+- Resolve the vendor modules and check their vendor signatures (none in v1, but the step exists).
 - Download every module URL in the new scripts and compare hashes.
 - Verify both `.sig` files with the verifier from the **previous** release's binary, which is what
   installed copies will run.
@@ -148,7 +188,8 @@ profile:
 
 ## Gating
 
-- Layers 1 and 2 must pass on every PR.
+- Layers 1 and 1b must pass on every PR (`./bazelw test //...` and CI).
+- Layer 2 must pass on every PR (CI; needs a Docker daemon).
 - Layers 3 and 4 must pass before merging any change to the templates, the generator, the module table,
-  the core's start script, the updater, or the binary contract.
+  the core's binary, the updater, or the binary contract.
 - Layer 5 must pass before the website commit of a release.

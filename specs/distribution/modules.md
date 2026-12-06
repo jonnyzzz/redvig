@@ -2,9 +2,12 @@
 
 A release is a set of **modules**. Each module is one archive for one platform, unpacked into its own
 directory in `~/.redvig/binaries/`. The **core** module `redvig` (the binary) is required on every
-platform. Others are per release, for example a JDK that the core runs on, an IDE plugin, or a native
-helper. The install scripts do not care what a module is for, so adding one changes release data, not
-script code.
+platform. Others are per release — an IDE plugin, a native helper — and the install scripts do not
+care what a module is for, so adding one changes release data, not script code.
+
+In v1 there is no third module. The core is a single self-contained binary (a static musl build on
+Linux, an ordinary build on macOS and Windows), so the module table has one row per platform and no
+runtime module ships.
 
 ## Module table
 
@@ -18,7 +21,7 @@ The release bakes into the scripts a list of modules for each supported platform
 | `url` | `https://`, a fixed release URL (never `latest`). |
 | `sha256` | SHA-256 of the archive. |
 | `format` | `zip` or `tar.gz` (`zip` on Windows). |
-| `path` | A relative path inside the unpacked archive. For the core, its start script. For a JDK, the Java home. |
+| `path` | A relative path inside the unpacked archive. For the core, the binary's relative name (`redvig` / `redvig.exe`). |
 | `license` | For third-party modules: the id of its file in `/licenses`. |
 
 When the release is built, the generator downloads every archive, checks its hash, rejects absolute or
@@ -27,16 +30,16 @@ signature check.
 
 ## Handoff to the core
 
-Once all modules of the platform are in place, the script runs the core's start script with
+Once all modules of the platform are in place, the script runs the core binary with
 `install redvig`. The module paths go only to that one child process, through these variables:
 
 - `REDVIG_MODULE_<ID>`: the absolute `path` of each module (id upper-cased, `-` becomes `_`, for
-  example `REDVIG_MODULE_JDK`);
+  example `REDVIG_MODULE_REDVIG`);
 - `REDVIG_MODULES`: the release's module ids, separated by spaces. The core ignores any
   `REDVIG_MODULE_*` variable whose id is not in this list.
 
-The core writes the same variables into the launcher ([launcher.md](launcher.md)). For a JVM core, its
-start script takes `JAVA_HOME` from `REDVIG_MODULE_JDK`.
+The core writes the same variables into the launcher ([launcher.md](launcher.md)). The v1 core has no
+runtime dependency: it needs no other module at launch, and it runs anywhere the binary runs.
 
 If any module fails to install, the script stops before the handoff, and the launcher stays on the
 previous release.

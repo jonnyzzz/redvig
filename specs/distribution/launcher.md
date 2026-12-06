@@ -8,10 +8,9 @@ writes the launcher; install scripts never do.
 #!/bin/sh
 # redvig launcher - managed by the redvig binary. Do not edit.
 # redvig launcher version: <version>
-REDVIG_MODULES='redvig jdk'; export REDVIG_MODULES
-REDVIG_MODULE_REDVIG='<core start script>'; export REDVIG_MODULE_REDVIG
-REDVIG_MODULE_JDK='<jdk home>'; export REDVIG_MODULE_JDK
-exec '<core start script>' "$@"
+REDVIG_MODULES='redvig'; export REDVIG_MODULES
+REDVIG_MODULE_REDVIG='<core binary>'; export REDVIG_MODULE_REDVIG
+exec '<core binary>' "$@"
 ```
 
 ```bat
@@ -19,9 +18,8 @@ exec '<core start script>' "$@"
 setlocal DisableDelayedExpansion
 rem redvig launcher - managed by the redvig binary. Do not edit.
 rem redvig launcher version: <version>
-set "REDVIG_MODULES=redvig jdk"
-set "REDVIG_MODULE_REDVIG=%~dp0..\binaries\<core dir>\<core start script>"
-set "REDVIG_MODULE_JDK=%~dp0..\binaries\<jdk dir>\<jdk home>"
+set "REDVIG_MODULES=redvig"
+set "REDVIG_MODULE_REDVIG=%~dp0..\binaries\<core dir>\redvig.exe"
 "%REDVIG_MODULE_REDVIG%" %*
 ```
 

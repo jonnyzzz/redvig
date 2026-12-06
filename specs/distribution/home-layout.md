@@ -15,7 +15,7 @@ It is not configurable; tests change `HOME` / `USERPROFILE` instead.
 ```
 
 - `<sha12>` is the first 12 hex characters of the archive's SHA-256. `<version>` is the module's own
-  version (the JDK's vendor version, not redvig's).
+  version (redvig's, for the core; a vendor version for a third-party module).
 - A module directory gets its final name only by renaming a fully unpacked and checked staging
   directory, so "the directory exists" means "installed".
 - Archives are unpacked as they are, without stripping or moving anything. Paths inside come from the

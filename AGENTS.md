@@ -8,11 +8,19 @@
 
 ## Build
 
-- **Bazel is the root build system** for the whole repository: the website now, then the install scripts, their tests, and the JVM code. See [specs/build/bazel.md](specs/build/bazel.md).
+- **Bazel is the root build system** for the whole repository: the website now, then the install scripts and their tests, and the Rust core. See [specs/build/bazel.md](specs/build/bazel.md).
 - Always run Bazel through the committed wrapper, `./bazelw` (`bazelw.cmd` on Windows). Never ask anyone to install Bazel. The wrapper pins Bazelisk by SHA-256, and `.bazelversion` pins Bazel.
 - `./bazelw test //...` builds and tests everything. CI runs the same command with `--config=ci`.
 - Bazel 9 has no built-in shell rules. Load `sh_binary` and `sh_test` from `@rules_shell`.
 - Commit `MODULE.bazel.lock`. CI fails when it is stale.
+
+## CLI
+
+- The `redvig` core binary is **Rust**, plus a Rust install-script generator. The command surface is
+  [specs/cli/README.md](specs/cli/README.md); the language, build, targets, and dependency policy are in
+  [specs/cli/rust.md](specs/cli/rust.md). Build it with Bazel (`./bazelw`), never with system cargo;
+  `cargo test` is a developer convenience.
+- `cli/VERSION` is the single version constant, read at build time.
 
 ## Website
 

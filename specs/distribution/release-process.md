@@ -1,7 +1,8 @@
 # Release process
 
-1. **Third-party modules:** pick the exact vendor builds (for example the JDK), check their vendor
-   signatures, record URL, version, and SHA-256. Update their files in `/licenses`.
+1. **Third-party modules:** in v1 there are none — the core is self-contained. If a third module
+   ships, pick the exact vendor builds, check their vendor signatures, record URL, version, and
+   SHA-256. Update their files in `/licenses`.
 2. **Build** our modules. The core includes `THIRD-PARTY-NOTICES.txt`, generated from `/licenses`.
 3. **Publish** the GitHub release `v<version>` with our archives. The website still serves the
    previous release.

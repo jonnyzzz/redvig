@@ -1,0 +1,71 @@
+# redvig CLI
+
+The `redvig` binary is the whole runtime. It is small, has few commands, and never prompts. This file
+defines the command surface for v1. The distribution rules ([../distribution/binary-contract.md](../distribution/binary-contract.md))
+are what each command owes.
+
+## Global rules
+
+- **Stdout:** diagnostics never go to stdout. In `redvig mcp`, stdout carries only MCP frames. Every
+  message is on stderr, except the payload of a command (`--version`, `--help`).
+- **Stdin:** `install redvig` never reads stdin and never prompts. `mcp` reads stdin only as MCP.
+- **Exit codes:** `0` success; `1` a runtime failure (an install error, an internal error); `2` usage
+  error (unknown command, bad arguments, missing required argument). A test may not turn a `2` into a
+  `1`.
+- **Home:** always `~/.redvig` (`%USERPROFILE%\.redvig`); the literal appears once in the code.
+- **Version:** the release version is `MAJOR.MINOR.PATCH`, read from the single `VERSION` file at build
+  time ([rust.md](rust.md)). Any other contents make the build a dev build, and it never auto-updates.
+
+## Commands
+
+| Command | Args | Output | Exit | Notes |
+|---|---|---|---|---|
+| `redvig --version` / `redvig -V` | none | the version on stdout | 0 | A dev build prints its version string as-is; no auto-update |
+| `redvig --help` / `redvig -h` / `redvig help` | none | the usage text on stdout | 0 | The usage lists the commands below |
+| `redvig mcp` | none | MCP frames on stdout, diagnostics on stderr | 0 | stdio MCP server, see below. The only long-lived command |
+| `redvig install redvig` | none | launcher path and next commands on stderr | 0 | the binary-contract, see [../distribution/binary-contract.md](../distribution/binary-contract.md) §2 |
+| `redvig install <agent>` | one name | — | 2 | **not in v1** (listed below) |
+
+## `redvig mcp`
+
+Newline-delimited JSON-RPC 2.0 over stdio, per the MCP stdio transport. stdout carries only the frames;
+there is no stderr logging inside frames. The stub answers, in this order:
+
+- `initialize` → `protocolVersion` (the latest the binary speaks), a `capabilities` object
+  (`{"tools": {}}`), and a `serverInfo` block naming the binary and its version.
+- `tools/list` → `{"tools": []}`.
+- `ping` → `{}`.
+
+Everything else is answered with a JSON-RPC error (`method not found`, code `-32601`) and the session
+continues. The process exits `0` on clean stdin EOF. Auto-update, a real tool list, and agent
+registration are later PRs — see [../distribution/updates.md](../distribution/updates.md) and
+[../distribution/binary-contract.md](../distribution/binary-contract.md).
+
+## `redvig install <agent>` — not in v1
+
+Agent registration is a separate explicit command, not part of the install. In v1 the command is
+listed in the help text but is not implemented: it prints `redvig install <agent> is not in v1` on
+stderr and exits `2`. Do not add it to the usage line as if it worked.
+
+## `redvig --help` and unknown commands
+
+Usage text is short: the command list, one line per command, and the exit-code rules. An unknown
+command prints that usage text on stderr and exits `2`. There is no crash path for a bad command, a
+usage error, or an unknown argument.
+
+## Arguments and options
+
+No command takes options in v1, except the two that are global and always honoured:
+
+- `--version` / `-V`: print the version and exit.
+- `--help` / `-h`: print usage and exit.
+
+Anything else is a usage error: exit `2` with usage on stderr. There is no `--devrig-config`, no
+`--no-updates`, no `--json`, no `init`, no `backend`, no `config` — those choices belong to the
+product, not to v1.
+
+## Tests
+
+Every rule here has a test in [../distribution/test-strategy.md](../distribution/test-strategy.md):
+the version and help output, the exit codes, the MCP stub's three answers and the error for any other
+method, the `install <agent>` refusal, and the stdout/stderr split on every path.
