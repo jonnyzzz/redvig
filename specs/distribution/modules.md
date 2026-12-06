@@ -11,8 +11,15 @@ runtime module ships.
 
 ## Module table
 
-The release bakes into the scripts a list of modules for each supported platform
-(`linux-x64`, `linux-arm64`, `macos-arm64`, `windows-x64`, `windows-arm64`):
+The table lives at `dist/install/modules.json` — the generator's release-time input, baked into the
+rendered scripts by the `install_scripts` rule (see [../build/bazel.md](../build/bazel.md)). One
+top-level `platforms` map, keyed by platform id (`linux-x64`, `linux-arm64`, `macos-arm64`,
+`windows-x64`, `windows-arm64`); each value is an ordered list of rows with exactly the fields below.
+The generator validates the rows and the build fails on a bad id, a non-HTTPS or `latest` URL, an
+unknown `format`, `zip` outside Windows, an absolute or `..` `path`, a `path` missing from the archive,
+or a third-party module without a `license` id.
+
+The release bakes into the scripts a list of modules for each supported platform:
 
 | Field | Meaning |
 |---|---|

@@ -37,4 +37,6 @@ earlier private projects, needs no file.
   adapted from it.
 - The Rust dependencies of the first release (see [../cli/rust.md](../cli/rust.md) for the list), each
   with the `usage: bundled` file.
-- The Hugo image and OpenSSH (`build-tool`).
+- The components our build and release use, each with the `usage: build-tool` file: the pinned Hugo
+  release binary (`tools/hugo/extensions.bzl`), `rules_rust`, `crate_universe`, the pinned Rust
+  toolchain, `rules_shell`, Bazelisk and Bazel, and OpenSSH (used by the release to sign).

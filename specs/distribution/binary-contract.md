@@ -24,13 +24,16 @@ returns 0 on success and non-zero on failure. In order:
 2. **Put `~/.redvig/bin` on `PATH`** (platform rules below). A `PATH` problem is reported as a warning
    and does not fail the command. Agents start the launcher by its absolute path.
 3. **Newer-launcher guard:** if the existing launcher's `redvig launcher version:` line names a newer
-   version, keep it and exit 0.
+   version — or a version that cannot be parsed as `MAJOR.MINOR.PATCH` (any dev/pre-release stamp,
+   for example a `SNAPSHOT` build), which is newer than any release — keep it and exit 0. The guard
+   prints nothing: there is no "next steps" tail in this path, and the launcher is already in place.
 4. **Write the launcher** ([launcher.md](launcher.md)) as the last step: write
    `bin/redvig.new.<random>` (Windows: `bin/redvig.cmd.new.<random>`), set it executable, then rename
    it over the old file in one step. If the rename fails, retry a few times, then keep the old launcher
    and exit non-zero.
-5. **Print** the launcher path and the next commands (for example `redvig install claude`). This is the
-   only "next steps" text; the scripts print none.
+5. **Print** the launcher path and the MCP server command line (`<launcher> mcp`). This is the only
+   "next steps" text; the scripts print none, and nothing is printed that refers to a command not in
+   v1.
 
 It never registers redvig with an agent and never touches an IDE. Those are separate explicit
 commands.
@@ -66,14 +69,24 @@ commands.
   1. Read the user `Path` from `HKCU\Environment` **unexpanded**
      (`RegistryKey.GetValue('Path', '', 'DoNotExpandEnvironmentNames')`), together with its type. If the
      value is missing, treat it as empty with type `REG_EXPAND_SZ`.
-  2. If `%USERPROFILE%\.redvig\bin` is already in it (case-insensitive, ignoring a trailing `\`), stop.
-  3. Append the entry and write the value back **with its original type** (`RegistryKey.SetValue` with
-     that `RegistryValueKind`). For `REG_EXPAND_SZ` append `%USERPROFILE%\.redvig\bin`; for `REG_SZ`,
-     whose references are never expanded, append the absolute path. Never use `setx`, which cuts values at 1024 characters.
-  4. Broadcast the change so that new terminals see it: setting any user variable through
+  2. Split the stored value on `;` and drop every segment that resolves to `<profile>\.redvig\bin`
+     (expand the segment's environment references, compare case-insensitively, ignoring a trailing
+     `\` — this matches the raw stored form `%USERPROFILE%\.redvig\bin` and any expanded or absolute
+     form of the same directory). If the surviving segments, with the canonical entry appended, are
+     exactly the original value — exactly one matching segment in the canonical form — stop.
+     Otherwise continue with the surviving segments.
+  3. Append the entry — the raw `%USERPROFILE%\.redvig\bin` for `REG_EXPAND_SZ` (storing the expanded
+     path there would break `%USERPROFILE%` being kept unexpanded), the absolute path for `REG_SZ`,
+     whose references are never expanded — and write the value back **with its original type**
+     (`RegistryKey.SetValue` with that `RegistryValueKind`). Never use `setx`, which cuts values at 1024
+     characters.
+  4. Broadcast the change so that new terminals see it: set a throwaway user variable to a non-empty
+     value, then remove it —
+     `[Environment]::SetEnvironmentVariable('REDVIG_PATH_REFRESH', '1', 'User')` followed by
      `[Environment]::SetEnvironmentVariable('REDVIG_PATH_REFRESH', $null, 'User')` sends
      `WM_SETTINGCHANGE` with `"Environment"`. (Writing `Path` itself through that API would lose the
-     `REG_EXPAND_SZ` type.)
+     `REG_EXPAND_SZ` type. Removing a variable that does not exist does not reliably send the
+     notification, so the variable is set first.)
 - Whenever the binary writes an agent registration (a separate, explicit command), the Windows command
   is `cmd.exe /d /s /c ""<USERPROFILE>\.redvig\bin\redvig.cmd" mcp"` ([launcher.md](launcher.md)).
 - Replacing `redvig.cmd` while `cmd.exe` runs it works: `cmd.exe` opens the file with full sharing.

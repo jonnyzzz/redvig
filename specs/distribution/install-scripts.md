@@ -18,7 +18,8 @@ environment (except that `install.ps1` adds `~\.redvig\bin` to the current sessi
 
 ## Generation
 
-At release time the scripts are rendered from `install.sh.tmpl` and `install.ps1.tmpl`. The templates
+At release time the scripts are rendered from `install.sh.tmpl` and `install.ps1.tmpl` (in `dist/install/`)
+plus the module table (`dist/install/modules.json`) and the `VERSION` constant. The templates
 hold all the logic; the generator fills in only the version and the module table. Every value is
 written as a quoted literal, escaped for the script's language. Generation fails if a placeholder is
 left over, a platform is missing, or the output contains non-ASCII bytes (PowerShell 5.1 misreads
@@ -52,7 +53,7 @@ test data.
 - `$ProgressPreference = 'SilentlyContinue'` while it runs (the progress bar makes downloads crawl).
   The old value is restored in `finally`, because `irm | iex` runs in the caller's session.
 - CPU from `PROCESSOR_ARCHITEW6432`, then `PROCESSOR_ARCHITECTURE`. (`RuntimeInformation` is missing
-  on the .NET that base Windows 10 ships.)
+  on the .NET that base Windows 10 ships.) `REDVIG_OS` / `REDVIG_CPU` override both, for tests.
 - Uses `Invoke-WebRequest -UseBasicParsing`, `Get-FileHash`, and `Expand-Archive`. `Move-Item` puts
   the source inside an existing directory instead of failing, so the script checks for that case.
 - Hands off with `$null | & $start install redvig`, checks `$LASTEXITCODE` on the next line, then adds

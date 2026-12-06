@@ -26,15 +26,15 @@ Windows) hashes in the wrappers, using the `digest` values from the GitHub relea
 ## Layout
 
 ```
-MODULE.bazel           Bazel modules (bzlmod; Bazel 9 has no WORKSPACE)
-MODULE.bazel.lock      resolved module graph, committed; CI fails when stale (--config=ci)
-.bazelrc               shared flags; machine flags go in user.bazelrc (git-ignored)
-BUILD.bazel            the root package
-tools/hugo/            Hugo toolchain: pinned binaries (extensions.bzl), rules (defs.bzl), action script
-website/BUILD.bazel    //website:site, //website:site_test, //website:dev
-cli/                   Rust workspace: redvig (the core) and installgen (the generator)
-dist/templates/        install.sh / install.ps1 templates, in the generator's input graph
-tools/scripts/         install scripts, their checks, and the `install_scripts` rule
+MODULE.bazel                    Bazel modules (bzlmod; Bazel 9 has no WORKSPACE)
+MODULE.bazel.lock               resolved module graph, committed; CI fails when stale (--config=ci)
+.bazelrc                        shared flags; machine flags go in user.bazelrc (git-ignored)
+BUILD.bazel                     the root package
+tools/hugo/                     Hugo toolchain: pinned binaries (extensions.bzl), rules (defs.bzl), action script
+tools/install_scripts/defs.bzl  the Starlark `install_scripts` rule definition
+website/BUILD.bazel             //website:site, //website:site_test, //website:dev
+cli/                            Rust workspace: redvig (the core), installgen (the generator), testing (the fake core)
+dist/install/                   install.sh / install.ps1 templates, the module table, the `install_scripts` rule usage, the rendered outputs, and their tests (//dist/install:*_test)
 ```
 
 | Target | What it does |
@@ -45,7 +45,11 @@ tools/scripts/         install scripts, their checks, and the `install_scripts` 
 | `//cli/redvig` | The core binary, one per target (toolchain-pinned, static musl for Linux) |
 | `//cli/redvig:test` | The Rust unit tests, one per target |
 | `//cli/installgen` | The install-script generator binary |
-| `//dist/scripts` | `install.sh` / `install.ps1`, rendered from `dist/templates/` by the generator |
+| `//cli/installgen:test` | The generator's own unit tests |
+| `//cli/testing:fake_core` | The test-only fake core (Windows script-test fixture) |
+| `//dist/install:install.sh` / `//dist/install:install.ps1` | The rendered install scripts, from `dist/install/` by `//cli/installgen` via the `install_scripts` rule |
+| `//licenses:*_test` | The CycloneDX 1.6 schema and required-fields checks on `licenses/*.cdx.json` |
+| `//dist/install:*_test` | The script-lane and lint tests on the rendered scripts (`sh -n`, shellcheck, PSScriptAnalyzer, Docker lanes) |
 
 ## How the website builds
 
@@ -87,18 +91,42 @@ The [test strategy](../distribution/test-strategy.md) maps onto Bazel like this:
 
 | Piece | Bazel shape |
 |---|---|
-| `render(templates, version, modules)` generator | A Rust binary target (`//cli/installgen`) and a Starlark rule `install_scripts(templates, module_table)` that calls it and checks the output |
-| Rendered `install.sh` / `install.ps1` | Outputs of that rule. `//website:site` takes them as inputs, so the site always ships the scripts it was tested with |
-| Layer 1: Rust unit tests, script text | `rules_rust` tests and `sh_test`, on every OS. They are hermetic and cacheable |
-| Layer 1b: script lint (`sh -n`, shellcheck, PSScriptAnalyzer) | `sh_test` / `powershell` tests. `sh -n` is a plain `sh_test`; shellcheck and PSScriptAnalyzer run in CI where the tools are present, tagged `local` |
-| Layer 2: container lanes (ubuntu, debian, fedora, alpine) | `sh_test` with `tags = ["requires-docker", "no-remote-exec"]` and images pinned by digest. This is where Docker belongs: the container is the thing under test. Find `docker` through a repository rule that also passes `DOCKER_HOST` and `DOCKER_CONTEXT` |
+| `render(templates, version, modules)` generator | A Rust binary target (`//cli/installgen`) and a Starlark rule `install_scripts(templates, module_table)` (`tools/install_scripts/defs.bzl`) that calls it and checks the output |
+| Rendered `install.sh` / `install.ps1` | Outputs of that rule (`//dist/install:install.sh`, `//dist/install:install.ps1`). `//website:site` takes them as inputs, so the site always ships the scripts it was tested with |
+| Layer 1: Rust unit tests, script text, licenses | `rules_rust` tests (`//cli/...`, `//licenses:*_test`), on every OS. They are hermetic and cacheable |
+| Layer 1b: script lint (`sh -n`) | A plain `sh_test` (`//dist/install:*_test`), on every OS. It is hermetic and cacheable |
+| Layer 1b: script lint (shellcheck, PSScriptAnalyzer) | `sh_test` wrapping the host tool, tagged `requires-shellcheck` / `requires-pwsh` and carrying `target_compatible_with` (`linux`/`macos` / `windows`). They run in CI where the tools are present; `sh -n` and the CycloneDX checks run everywhere |
+| Layer 2: container lanes (ubuntu, debian, fedora, alpine) | `sh_test` with `tags = ["requires-docker", "no-remote-exec"]`, `target_compatible_with = ["@platforms//os:linux"]`, and images pinned by digest. This is where Docker belongs: the container is the thing under test. Find `docker` through a repository rule that also passes `DOCKER_HOST` and `DOCKER_CONTEXT` |
 | Layer 3: native macOS | Tests with `target_compatible_with = ["@platforms//os:macos"]`. They are skipped elsewhere and run on the macOS runner |
-| Layer 4: native Windows | `target_compatible_with = ["@platforms//os:windows"]`. `powershell.exe` and `pwsh` come from the host, tagged `local` |
+| Layer 4: native Windows | Tests with `target_compatible_with = ["@platforms//os:windows"]`. `powershell.exe` and `pwsh` come from the host, tagged `requires-pwsh` |
 | Layer 5: release checks (real network) | `tags = ["manual", "requires-network"]`, run only by the release workflow |
 
-The CI matrix is `./bazelw test //...` on the runner that matches each target (`ubuntu-24.04`,
-`ubuntu-24.04-arm`, `macos-15`, `windows-2025`, `windows-11-arm`), each with the tests compatible with
-it. The Rust unit tests run on all five; the container and native lanes run only where they apply.
+## Test selection: tags and CI configs
+
+Four tags are defined and used in exactly this file and in [test-strategy.md](../distribution/test-strategy.md):
+
+- `requires-docker` — needs a Docker daemon. Layer 2.
+- `requires-shellcheck` — needs `shellcheck` on the host. Layer 1b lint on Linux/macOS.
+- `requires-pwsh` — needs `pwsh` (or `powershell.exe`) on the host. Layer 1b lint and Layer 4 lanes on Windows.
+- `requires-network` — reaches the network. Layer 5, release checks only.
+
+`.bazelrc` excludes them by default (`build --build_tag_filters=...` and `test --test_tag_filters=...`),
+so plain `./bazelw test //...` is hermetic and passes on a dev machine with no extra tools. CI passes
+`--config=ci` for the shared settings (lockfile check, color, timestamps) plus a per-runner config that
+re-enables only what the runner has — `--config=ci-linux` on the Linux runners (re-enables
+`requires-docker` and `requires-shellcheck`), `--config=ci-macos` on macOS (re-enables
+`requires-shellcheck`), `--config=ci-windows` on Windows (re-enables `requires-pwsh`). `requires-network`
+is never re-enabled by a per-runner config — the release workflow enables it with its own filter.
+
+OS-specific tests also carry `target_compatible_with` (e.g. Layer 3 and 4), so a test never runs on an
+OS it was not written for even when a tag is re-enabled. No other tags are used; a test that needs a
+tool is either tagged or is written to be skipped on that OS.
+
+The CI matrix is `./bazelw test --config=ci --config=ci-<os> //...` on the runner that matches each
+target (`ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15`, `windows-2025`, `windows-11-arm`), each with the
+tests compatible with it. The Rust unit tests run on all five; the container and native lanes run only
+where they apply. The lockfile check (`common:ci --lockfile_mode=error`) applies to every runner
+through `--config=ci`.
 
 ### The generator: Rust binary, not a Starlark rule
 
@@ -111,6 +139,10 @@ set of tests, one Bazel target graph. A ShellRule would duplicate that logic in 
 be untestable.
 
 ### The core
+
+The pinned Rust toolchain is recorded in `cli/rust-toolchain.toml` and in `MODULE.bazel` through
+`rules_rust`; the deliberate-bump rule is defined in [rust.md](../cli/rust.md) and applies here too —
+a toolchain bump is one PR that bumps both, with the `Cargo.lock` re-checked in the same PR.
 
 Add Rust to the root module (versions current on 2026-12-06):
 
@@ -132,10 +164,23 @@ wired in [rust.md](../cli/rust.md); the exact musl wiring lands with the first c
   with plain `cargo test`.
 - `MODULE.bazel.lock` stays committed and is checked by `--config=ci`.
 
+## How CI builds the archives
+
+Each of the five runners (`ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15`, `windows-2025`,
+`windows-11-arm`) builds the one target it matches, `//cli/redvig`, from the shared def with the
+runner's own triple (the musl static triple on Linux, the stock triple on macOS and Windows). The
+same target builds all five archives; the triple comes from the toolchain configured for the runner
+(exact wiring lands with the first core PR — [rust.md](../cli/rust.md)). Each runner packages
+`redvig-<version>-<os>-<arch>.tar.gz` (`.zip` on Windows) with the binary at the root and
+`THIRD-PARTY-NOTICES.txt` generated from `/licenses`, and uploads it as a workflow artifact. The
+archive name and the binary's `--version` output both come from the `VERSION` constant.
+
 ## CI
 
-- `.github/workflows/ci.yml` runs `./bazelw test --config=ci //...` on every push and PR, on the five
-  runners above.
+- `.github/workflows/ci.yml` (as committed, on this branch) runs `./bazelw test --config=ci //...` on
+  `ubuntu-latest` only. The first implementation PR must rewrite it as the five-runner matrix above,
+  with `--config=ci --config=ci-<os>` on each runner, the archive build and upload of the section
+  above, and the Layer 5-free hermetic default. Until then, the specs describe the target state.
 - `.github/workflows/pages.yml` builds and tests `//website/...` and uploads `bazel-bin/website/site/`.
 - Both use `bazel-contrib/setup-bazel` only for its caches (Bazelisk, disk, and repository caches). The
   build itself still goes through `./bazelw`.

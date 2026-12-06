@@ -23,7 +23,7 @@ are what each command owes.
 | `redvig --version` / `redvig -V` | none | the version on stdout | 0 | A dev build prints its version string as-is; no auto-update |
 | `redvig --help` / `redvig -h` / `redvig help` | none | the usage text on stdout | 0 | The usage lists the commands below |
 | `redvig mcp` | none | MCP frames on stdout, diagnostics on stderr | 0 | stdio MCP server, see below. The only long-lived command |
-| `redvig install redvig` | none | launcher path and next commands on stderr | 0 | the binary-contract, see [../distribution/binary-contract.md](../distribution/binary-contract.md) §2 |
+| `redvig install redvig` | none | launcher path and the MCP command line on stderr | 0 | the binary-contract, see [../distribution/binary-contract.md](../distribution/binary-contract.md) §2 |
 | `redvig install <agent>` | one name | — | 2 | **not in v1** (listed below) |
 
 ## `redvig mcp`
@@ -41,11 +41,19 @@ continues. The process exits `0` on clean stdin EOF. Auto-update, a real tool li
 registration are later PRs — see [../distribution/updates.md](../distribution/updates.md) and
 [../distribution/binary-contract.md](../distribution/binary-contract.md).
 
+## `redvig install redvig` — output
+
+After a successful install it prints, on stderr and nothing else: the launcher path
+(`~/.redvig/bin/redvig`, or `%USERPROFILE%\.redvig\bin\redvig.cmd` on Windows) and the MCP command
+line — `<launcher> mcp` (Windows:
+`cmd.exe /d /s /c ""<USERPROFILE>\.redvig\bin\redvig.cmd" mcp"`). That is the only "next steps" text.
+It never prints a command that is not in v1. The install scripts print nothing more.
+
 ## `redvig install <agent>` — not in v1
 
 Agent registration is a separate explicit command, not part of the install. In v1 the command is
 listed in the help text but is not implemented: it prints `redvig install <agent> is not in v1` on
-stderr and exits `2`. Do not add it to the usage line as if it worked.
+stderr and exits `2`. Do not add it to the usage line or to the install output as if it worked.
 
 ## `redvig --help` and unknown commands
 

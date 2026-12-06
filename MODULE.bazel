@@ -1,4 +1,4 @@
-"""redvig: the root build for the whole repository (website, install scripts, tests, and later the JVM code)."""
+"""redvig: the root build for the whole repository (website, install scripts, tests)."""
 
 module(name = "redvig")
 

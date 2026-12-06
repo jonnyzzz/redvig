@@ -27,16 +27,19 @@ cli/
 ├── redvig/             the core binary (a `bin` crate)
 │   ├── Cargo.toml
 │   └── src/main.rs …
-└── installgen/         the install-script generator (a `bin` crate)
-    ├── Cargo.toml
-    └── src/main.rs …
+├── installgen/         the install-script generator (a `bin` crate)
+│   ├── Cargo.toml
+│   └── src/main.rs …
+└── testing/            the test-only fake core (`//cli/testing:fake_core`): prints its arguments and
+                        environment, exits with the code from an env var; the `redvig.exe` fixture on
+                        Windows script lanes
 ```
 
 - `cli/redvig` is the core: the CLI of the [README.md](README.md) and the distribution rules (the
   launcher writer, `install redvig`, the updater, the signature verifier, the MCP stub).
-- `cli/installgen` renders `install.sh` and `install.ps1` from the templates in
-  `dist/templates/` (see [../build/bazel.md](../build/bazel.md)). It shares nothing but the
-  templates with the core; it has its own unit tests.
+- `cli/installgen` renders `install.sh` and `install.ps1` from the templates in `dist/install/`
+  (see [../build/bazel.md](../build/bazel.md)). It shares nothing but the templates with the core; it
+  has its own unit tests.
 - A `Cargo.toml` workspace always exists, so `cargo test` works for developers without Bazel. Bazel
   is still the root build: `./bazelw` is the only way to build or test in CI.
 - The `VERSION` file is read at build time, never at run time, and never hand-copied into sources:
@@ -91,5 +94,6 @@ Dev-only dependencies (e.g. test helpers) are allowed and still need a file.
   committed `Cargo.lock`. `MODULE.bazel.lock` stays committed. See [../build/bazel.md](../build/bazel.md).
 - The musl static builds need a static musl toolchain provided by Bazel (or a pinned `musl-gcc`); the
   exact wiring is part of the implementation PR, not this spec.
-- CI builds the binary for all five targets with `./bazelw` (not `cargo`) and uploads the archives
-  as artifacts.
+- CI builds the binary once per target with `./bazelw` (not `cargo`) — one native runner per triple,
+  the same `//cli/redvig` target — packages the archive (name and contents as above), and uploads it
+  as a workflow artifact. The runner matrix and upload step are in [../build/bazel.md](../build/bazel.md).
