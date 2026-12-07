@@ -183,6 +183,7 @@ fn extra_args_after_help_exit_2() {
 // ---------------------------------------------------------------------
 
 /// A fake core: the temp binary the launcher exec's.
+#[cfg(unix)]
 fn fake_core(home: &Path) -> PathBuf {
     let binaries = home.join("binaries").join("redvig-linux-x64-0.1.0-abcdef123456");
     std::fs::create_dir_all(&binaries).unwrap();
@@ -191,6 +192,7 @@ fn fake_core(home: &Path) -> PathBuf {
     core
 }
 
+#[cfg(unix)]
 fn install_env(home: &Path) -> (std::collections::HashMap<String, String>, PathBuf) {
     let core = fake_core(home);
     let mut env = std::collections::HashMap::new();
@@ -451,7 +453,7 @@ mod windows_tests {
                 "reg_expand_sz_long" => {
                     // REG_EXPAND_SZ stores the raw %USERPROFILE% form, unexpanded.
                     assert_eq!(final_kind.as_deref(), Some("REG_EXPAND_SZ"), "{final_kind:?}");
-                    let value = final_value.unwrap_or_default();
+                    let value = final_value.as_deref().unwrap_or("").to_string();
                     assert!(value.contains("%USERPROFILE%\\Tools"), "{value}");
                     assert!(value.contains(raw_entry), "{value}");
                     assert!(!value.contains(&bin_dir_display), "%USERPROFILE% must stay unexpanded: {value}");

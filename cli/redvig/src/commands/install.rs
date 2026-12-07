@@ -32,6 +32,9 @@ pub struct InstallInput<'a> {
     /// The resolved `<home>` directory (i.e. `$HOME/.redvig`).
     pub home: PathBuf,
     /// The user's home directory (`$HOME` / `%USERPROFILE%`).
+    // Inert on Windows: the PATH step there is the registry registrar, which
+    // never reads the POSIX fields below.
+    #[cfg_attr(not(unix), allow(dead_code))]
     pub user_home: PathBuf,
     /// The raw `REDVIG_MODULES` value (or `None` when unset).
     pub modules_raw: Option<&'a str>,
@@ -40,12 +43,16 @@ pub struct InstallInput<'a> {
     /// The current version string (trimmed).
     pub current_version: &'a str,
     /// PATH entries (POSIX).
+    #[cfg_attr(not(unix), allow(dead_code))]
     pub path_entries: Vec<String>,
     /// `$SHELL` (POSIX).
+    #[cfg_attr(not(unix), allow(dead_code))]
     pub shell: Option<&'a str>,
     /// `$ZDOTDIR` (POSIX, zsh).
+    #[cfg_attr(not(unix), allow(dead_code))]
     pub zdotdir: Option<&'a Path>,
     /// True on macOS (POSIX profile fallback).
+    #[cfg_attr(not(unix), allow(dead_code))]
     pub is_macos: bool,
     /// The Windows registry registrar (no-op on POSIX).
     pub registrar: &'a dyn crate::path_windows::PathRegistrar,
