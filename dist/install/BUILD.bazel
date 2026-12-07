@@ -230,7 +230,9 @@ sh_test(
     data = [":install_scripts", "resolve_arg.sh"],
     local = True,
     env_inherit = ["PATH"],
-    timeout = "short",
+    # A cold PowerShell startup on the slower ARM Windows runners can exceed
+    # "short" (60 s); the parse itself is fast, the budget just needs headroom.
+    timeout = "moderate",
     tags = ["requires-pwsh"],
     target_compatible_with = ["@platforms//os:windows"],
 )
