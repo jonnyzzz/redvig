@@ -543,7 +543,7 @@ try {
         let out = powershell_command_output(script);
         assert!(out.status.success(), "powershell read failed");
         let text = String::from_utf8_lossy(&out.stdout).into_owned();
-        let text = text.trim_end_matches('\r').trim_end_matches('\n').to_string();
+        let text = text.trim_end_matches(|c| c == '\r' || c == '\n').to_string();
         let Some((kind, value)) = text.split_once('|') else {
             return (Some("MISSING".to_string()), None);
         };
@@ -635,7 +635,7 @@ if ($null -eq $raw) { exit 1 }
             .env("HOME", home.to_string_lossy().to_string());
         let out = cmd.output().expect("powershell read failed");
         assert!(out.status.success(), "powershell read failed");
-        String::from_utf8_lossy(&out.stdout).trim_end_matches('\r').trim_end_matches('\n').to_string()
+        String::from_utf8_lossy(&out.stdout).trim_end_matches(|c| c == '\r' || c == '\n').to_string()
     }
 
     /// A process started with the environment built from the refreshed
