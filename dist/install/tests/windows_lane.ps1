@@ -240,13 +240,29 @@ try {
   $serverKey = Join-Path $workDir "server.key"
   $serverCsr = Join-Path $workDir "server.csr"
   $extFile = Join-Path $workDir "server.ext"
-  openssl req -x509 -newkey rsa:2048 -keyout $caKey -out $caCrt -days 1 -nodes -subj "/CN=redvig-test-ca" >$null 2>$null
-  if ($LASTEXITCODE -ne 0) { Fail "openssl CA generation failed (exit $LASTEXITCODE)" }
-  openssl req -newkey rsa:2048 -keyout $serverKey -out $serverCsr -nodes -subj "/CN=127.0.0.1" >$null 2>$null
-  if ($LASTEXITCODE -ne 0) { Fail "openssl server CSR failed (exit $LASTEXITCODE)" }
   Set-Content -LiteralPath $extFile -Value "[san]`r`nsubjectAltName=IP:127.0.0.1`r`n" -Encoding ascii -NoNewline
-  openssl x509 -req -in $serverCsr -CA $caCrt -CAkey $caKey -CAcreateserial -out $serverCrt -days 1 -extensions san -extfile $extFile >$null 2>$null
-  if ($LASTEXITCODE -ne 0) { Fail "openssl signing failed (exit $LASTEXITCODE)" }
+  # openssl prints random-progress noise to stderr (the dots/plus signs).
+  # Windows PowerShell 5.1 raises native-command stderr as error records that
+  # throw under $ErrorActionPreference='Stop', and neither 2>$null nor
+  # 2>&1 | Out-Null captures it (both are broken for native stderr on PS 5.1).
+  # Run the native calls with a temporarily relaxed preference and keep the
+  # $LASTEXITCODE checks as the real failure gate, matching the POSIX lanes
+  # (>/dev/null 2>&1) with strict parsing otherwise intact.
+  $prevErrPref = $ErrorActionPreference
+  $ErrorActionPreference = 'SilentlyContinue'
+  try {
+    openssl req -x509 -newkey rsa:2048 -keyout $caKey -out $caCrt -days 1 -nodes -subj "/CN=redvig-test-ca" >$null
+    $caExit = $LASTEXITCODE
+    openssl req -newkey rsa:2048 -keyout $serverKey -out $serverCsr -nodes -subj "/CN=127.0.0.1" >$null
+    $csrExit = $LASTEXITCODE
+    openssl x509 -req -in $serverCsr -CA $caCrt -CAkey $caKey -CAcreateserial -out $serverCrt -days 1 -extensions san -extfile $extFile >$null
+    $signExit = $LASTEXITCODE
+  } finally {
+    $ErrorActionPreference = $prevErrPref
+  }
+  if ($caExit -ne 0) { Fail "openssl CA generation failed (exit $caExit)" }
+  if ($csrExit -ne 0) { Fail "openssl server CSR failed (exit $csrExit)" }
+  if ($signExit -ne 0) { Fail "openssl signing failed (exit $signExit)" }
   $certFile = $serverCrt
   $keyFile = $serverKey
   $importedCa = Import-Certificate -FilePath $caCrt -CertStoreLocation 'Cert:\CurrentUser\Root'
