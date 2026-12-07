@@ -100,7 +100,7 @@ The [test strategy](../distribution/test-strategy.md) maps onto Bazel like this:
 | Piece | Bazel shape |
 |---|---|
 | `render(templates, version, modules)` generator | A Rust binary target (`//cli/installgen`, `render` mode) and a Starlark rule `install_scripts(templates, module_table)` (`tools/install_scripts/defs.bzl`) that calls it and checks the output. The build runs `render` only — it never downloads, never checks `path` against archive bytes, and never touches the network |
-| `validate` the archives | The release-time mode of `//cli/installgen` — given the archives (local files or downloaded URLs), checks size, SHA-256, `path` existence, and the license id — a release-workflow step tagged `requires-network`, never part of a Bazel target |
+| `validate` the archives | The release-time mode of `//cli/installgen` — given the archives (local files or downloaded URLs), checks size, SHA-256, `path` existence, and the license id — a manual Bazel target tagged `manual` + `requires-network`, run only by the release workflow |
 | Rendered `install.sh` / `install.ps1` | Outputs of that rule (`//dist/install:install.sh`, `//dist/install:install.ps1`). `//website:site` takes them as inputs, so the site always ships the scripts it was tested with — the rendered scripts are the only source; nothing is committed to `website/static/` for them. The site test checks each committed `.sig` (`//dist/install/release`) against the rendered script it ships with — once signing lands; until then no `.sig` is published and auto-update is off |
 | Layer 1: Rust unit tests, script text, licenses | `rules_rust` tests (`//cli/...`, `//licenses:*_test`), on every OS. They are hermetic and cacheable |
 | Layer 1b: script lint (`sh -n`) | A plain `sh_test` (`//dist/install:*_test`), on every OS. It is hermetic and cacheable |
@@ -151,8 +151,8 @@ language for both binaries, one set of tests, one Bazel target graph. A ShellRul
 logic in a second language and be untestable.
 
 The `validate` mode — given the release archives, checking size, SHA-256, `path` existence, and the
-license id — is separate, release-time, and runs in the release workflow (tagged `requires-network`);
-it is never a Bazel action.
+license id — is separate, release-time, and runs in the release workflow as a manual Bazel target
+tagged `manual` + `requires-network`.
 
 ### The core
 

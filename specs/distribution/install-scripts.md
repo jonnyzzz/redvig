@@ -24,11 +24,13 @@ The generator (`cli/installgen`) has two modes:
   the scripts. It runs in the Bazel `install_scripts` rule (see [../build/bazel.md](../build/bazel.md))
   and is the only thing the build does. It reads no files off disk beyond its declared inputs and
   never reaches the network; Layer 1 tests it.
-- `installgen validate` — release-time only: given the archives (local files or downloaded URLs), it
-  checks the file size, the SHA-256, that `path` exists in the unpacked archive, and that a
-  third-party module's `license` id has a file in `/licenses`. It is a release-workflow step tagged
-  `requires-network` (when URLs are used); Layer 1 tests it against the fixture archives committed
-  under `cli/installgen/testdata/`.
+- `installgen validate` — release-time: given the archives (local files or downloaded URLs) and the
+  module table (`dist/install/modules.json`), it checks the archive size against the row's `size`
+  field, the SHA-256, that `path` exists in the unpacked archive, and that a third-party module's
+  `license` id has a file in `/licenses`. It is a Layer 5 release check — a manual Bazel target tagged
+  `manual` + `requires-network`, run only by the release workflow with its own filter. Layer 1 tests it
+  against the fixture archives committed under `cli/installgen/testdata/` and the `modules.json`
+  manifest in that directory.
 
 `render` reads `install.sh.tmpl` and `install.ps1.tmpl` (in `dist/install/`) plus the `VERSION`
 constant and the module table. The templates hold all the logic; the generator fills in only the

@@ -44,7 +44,7 @@ cli/
   (the `render` mode; see [../build/bazel.md](../build/bazel.md)) and validates the release archives
   (the `validate` mode). It shares nothing but the templates with the core; it has its own unit
   tests — `render` against real templates, `validate` against the fixture archives committed under
-  `cli/installgen/testdata/`.
+  `cli/installgen/testdata/` and the `modules.json` manifest in that directory.
 - A `Cargo.toml` workspace always exists, so `cargo test` works for developers without Bazel. Bazel
   is still the root build: `./bazelw` is the only way to build or test in CI.
 - The `VERSION` file is read at build time, never at run time, and never hand-copied into sources:

@@ -27,7 +27,7 @@ document.
 | Layer 2: Docker lanes (Linux install) | CI only, Linux runners (needs a Docker daemon; each runner runs its native-arch lanes — no QEMU) | `//dist/install:*_test` tagged `requires-docker` |
 | Layer 3: native macOS | CI only (macos-15) | `macos`-compatible test targets |
 | Layer 4: native Windows | CI only (windows-2025, windows-11-arm) | `windows`-compatible test targets |
-| Layer 5: release checks | CI only, release workflow | release workflow steps |
+| Layer 5: release checks | CI only, release workflow | manual Bazel targets tagged `manual` + `requires-network` |
 
 `./bazelw test //...` runs Layer 1 plus the `sh -n` part of Layer 1b on every machine, hermetic and
 cacheable. Shellcheck, PSScriptAnalyzer, and the parser check run in CI where the tools are present;
@@ -60,11 +60,12 @@ the container and native lanes run only in CI because they need a daemon, a real
 
 **Generator and module table** ([modules.md](modules.md), [install-scripts.md](install-scripts.md)):
 `render` is pure — every platform present; `redvig` required; bad `id`, non-HTTPS or `latest` URL,
-unknown `format`, `zip`-only on Windows, absolute or `..` `path`, and a third-party module without a
-`license` id are all rejected; no leftover placeholders; ASCII only; values with `'`, spaces, or `$`
+unknown `format`, `zip`-only on Windows, absolute or `..` `path`, an absent or non-integer `size`,
+and a third-party module without a `license` id are all rejected; no leftover placeholders; ASCII only; values with `'`, spaces, or `$`
 still produce working scripts; the header version equals `VERSION`. `validate`, run against the
-fixture archives committed under `cli/installgen/testdata/`, rejects a wrong size, a wrong SHA-256, a
-`path` missing from the archive, and a license id with no file in `/licenses`.
+fixture archives committed under `cli/installgen/testdata/` and the `modules.json` manifest in that
+directory, rejects a wrong size, a wrong SHA-256, a `path` missing from the archive, and a license id
+with no file in `/licenses`.
 
 **Script text:** `install.sh` ends with `main "$@"` and has only definitions before it; `$ProgressPreference`
 is set before the first download and restored in `finally`; no `RuntimeInformation` lookup outside `try`;
@@ -216,9 +217,13 @@ be a script.) The update tests run a debug build carrying the test-key seam, not
 
 ## Layer 5: release checks (every release, real network)
 
+The Layer 5 checks are Bazel targets tagged `manual` + `requires-network` — Bazel's `manual` tag keeps
+them out of `//...`, and the release workflow is the only runner (its own filter).
+
 - Resolve the vendor modules and check their vendor signatures (none in v1, but the step exists).
 - `installgen validate` over the release archives — local files or downloaded URLs — checking size,
-  SHA-256, `path` existence, and the license id; tagged `requires-network`.
+  SHA-256, `path` existence, and the license id. The expected size comes from the row's `size` field in
+  `modules.json`.
 - Download every module URL in the new scripts and compare hashes.
 - Each core archive's binary is static on Linux (`ldd` / `file` on the unpacked binary) and its binary
   version equals `redvig --version` of that build.

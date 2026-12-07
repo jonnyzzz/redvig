@@ -24,13 +24,16 @@ The generator has two modes (see [install-scripts.md](install-scripts.md) § Gen
 - `installgen render` — pure: templates + `VERSION` + this table → the scripts. It runs in the Bazel
   `install_scripts` rule. It reads nothing off the network, and nothing off disk beyond the declared
   inputs. It validates the rows and fails the build on a bad id, a non-HTTPS or `latest` URL, an
-  unknown `format`, `zip` outside Windows, an absolute or `..` `path`, or a third-party module without
-  a `license` id. It does **not** check `path` against archive bytes — it has none.
-- `installgen validate` — release-time only: given the archives (local files or downloaded URLs),
-  checks the file size, the SHA-256, that `path` exists in the unpacked archive, and that a
-  third-party module's `license` id has a file in `/licenses`. It is a release-workflow step tagged
-  `requires-network` (when URLs are used); Layer 1 tests it against the fixture archives under
-  `cli/installgen/testdata/`. It does not run in the Bazel build.
+  unknown `format`, `zip` outside Windows, an absolute or `..` `path`, an absent or non-integer
+  `size`, or a third-party module without a `license` id. It does **not** check `path` against
+  archive bytes — it has none.
+- `installgen validate` — release-time: given the archives (local files or downloaded URLs) and the
+  module table (`dist/install/modules.json`), checks the archive size against the row's `size`
+  field, the SHA-256, that `path` exists in the unpacked archive, and that a third-party module's
+  `license` id has a file in `/licenses`. It is a Layer 5 release check — a manual Bazel target
+  tagged `manual` + `requires-network`, run only by the release workflow with its own filter. Layer 1
+  tests it against the fixture archives committed under `cli/installgen/testdata/` and the
+  `modules.json` manifest in that directory.
 
 The release bakes into the scripts a list of modules for each supported platform:
 
@@ -40,6 +43,7 @@ The release bakes into the scripts a list of modules for each supported platform
 | `version` | The module's own version. |
 | `url` | `https://`, a fixed release URL (never `latest`). |
 | `sha256` | SHA-256 of the archive. |
+| `size` | The archive's size in bytes, an integer. |
 | `format` | `zip` or `tar.gz` (`zip` on Windows). |
 | `path` | A relative path inside the unpacked archive. For the core, the binary's relative name (`redvig` / `redvig.exe`). |
 | `license` | For third-party modules: the id of its file in `/licenses`. |

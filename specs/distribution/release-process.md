@@ -1,14 +1,16 @@
 # Release process
 
 1. **Third-party modules:** in v1 there are none — the core is self-contained. If a third module
-   ships, pick the exact vendor builds, check their vendor signatures, record URL, version, and
-   SHA-256. Update their files in `/licenses`.
+   ships, pick the exact vendor builds, check their vendor signatures, record URL, version,
+   SHA-256, and size. Update their files in `/licenses`.
 2. **Build** our modules. The core includes `THIRD-PARTY-NOTICES.txt`, generated from `/licenses`.
 3. **Publish** the GitHub release `v<version>` with our archives. The canonical URLs for the core
    archives are the release-asset paths under that tag (see [modules.md](modules.md)).
-4. **Validate** the release with `installgen validate` (release-time; tagged `requires-network` when
-   the URLs are used): size, SHA-256, `path` existence, the license id. This is the step that checks
-   the archives; `render` (used by the build) never does.
+4. **Validate** the release with `installgen validate` — a Layer 5 release check, a manual Bazel
+   target tagged `manual` + `requires-network`, run only by the release workflow with its own filter.
+   The expected size comes from the row's `size` field in `modules.json`; the checks are the size,
+   SHA-256, `path` existence, and the license id. This is the step that checks the archives; `render`
+   (used by the build) never does.
 5. **Sign** both scripts offline, with the primary key in `ssh-agent`:
    `ssh-keygen -Y sign -n redvig-release -f primary.pub install.sh` (and the same for `install.ps1`).
    Check both signatures with the same verifier code the binary uses. The scripts themselves are not
