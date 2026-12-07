@@ -99,7 +99,9 @@ pub fn load_modules(
 
 /// The id of the core module: the core always lives under `REDVIG_MODULE_REDVIG`.
 pub fn core_entry(entries: &[ModuleEntry]) -> &ModuleEntry {
-    // Safe by construction: load_modules rejects a list without 'redvig'.
+    // Not an expected error path: load_modules already rejects any list that
+    // lacks 'redvig', so reaching this expect means a bug in load_modules,
+    // not a user-facing failure.
     entries
         .iter()
         .find(|e| e.id == "redvig")

@@ -254,6 +254,22 @@ fn install_redvig_writes_empty_modules_is_a_failure() {
     std::fs::remove_dir_all(&home).ok();
 }
 
+#[cfg(unix)]
+#[test]
+fn install_redvig_fails_when_home_is_unset() {
+    // HOME unset: the user-home lookup fails before anything is written.
+    let home = temp_home("home-unset");
+    let mut cmd = Command::new(binary_path());
+    cmd.args(["install", "redvig"])
+        .env_clear()
+        .env("PATH", "/usr/bin");
+    let out = cmd.output().expect("failed to run the redvig binary");
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("HOME"), "{stderr}");
+    assert!(!home.join(".redvig").exists(), "nothing must be written");
+    std::fs::remove_dir_all(&home).ok();
+}
 // ---------------------------------------------------------------------
 // mcp
 // ---------------------------------------------------------------------
@@ -364,73 +380,218 @@ mod windows_tests {
         std::fs::remove_dir_all(&home).ok();
     }
 
-    /// CI-only: run the real PowerShell registry snippet. Skipped elsewhere.
+    /// CI-only: run the real PowerShell registry snippet against the real user
+    /// Path. Skipped elsewhere. Covers the spec's three cases (Path missing,
+    /// REG_SZ, REG_EXPAND_SZ containing %USERPROFILE% and an entry longer than
+    /// 1024 characters), with the original value, type and raw content saved
+    /// before the install and restored before any assertion runs — so a failed
+    /// check never leaves the runner's Path pointing at a deleted temp dir.
     #[test]
     fn real_registry_path_registration_on_ci() {
         if std::env::var("REDVIG_CI_REAL_REGISTRY").ok().as_deref() != Some("1") {
             return; // skipped everywhere except the CI Windows runner
         }
-        // Read the user PATH before the install.
-        let out = std::process::Command::new("powershell")
-            .arg("-NoProfile")
-            .arg("-NonInteractive")
-            .arg("-Command")
-            .arg("[Environment]::GetEnvironmentVariable('Path','User')")
-            .output()
-            .expect("powershell failed");
-        let before = String::from_utf8_lossy(&out.stdout).to_string();
-
+        // A Windows path containing a non-ASCII name must not break the raw
+        // value round-trip.
         let home = temp_home("real-registry");
         let binaries = home.join("binaries/redvig-windows-x86_64-0.1.0-abcdef123456");
         std::fs::create_dir_all(&binaries).unwrap();
         let core = binaries.join("redvig.exe");
         std::fs::write(&core, "fake core\n").unwrap();
-        let extra = [
-            ("REDVIG_MODULES", "redvig"),
-            ("REDVIG_MODULE_REDVIG", core.to_str().unwrap()),
-            // Do NOT set REDVIG_NO_PATH_REGISTRATION: this test exercises the real snippet.
-        ];
+        let bin_dir = home.join(".redvig").join("bin");
+
+        for scenario in ["missing", "reg_sz", "reg_expand_sz_long"] {
+            // The original value and type are saved up front.
+            let (saved_kind, saved_value) = read_user_path();
+
+            // Install with a fresh user profile, the PATH left as the scenario dictates.
+            let (initial_kind, initial_value) = match scenario {
+                "missing" => (None, None),
+                "reg_sz" => (Some("REG_SZ"), Some("C:\\Windows;E:\\tools".to_string())),
+                "reg_expand_sz_long" => {
+                    // %USERPROFILE% kept unexpanded; one entry far over 1024 chars.
+                    (Some("REG_EXPAND_SZ"), Some(format!("%USERPROFILE%\\Tools;{}", "x".repeat(1100))))
+                }
+                _ => unreachable!(),
+            };
+            write_user_path(initial_kind, initial_value.as_deref());
+
+            let out = run_install_fresh(&home, &core);
+            let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+
+            // Everything is captured before the restore: no assertion may run
+            // after the runner's Path has been restored.
+            let (final_kind, final_value) = read_user_path();
+            let expanded = expanded_user_path(&home);
+            let found_redvig = find_redvig_in_refreshed_registry(&home, &expanded);
+            // A second install must add nothing.
+            let second_out = run_install_fresh(&home, &core);
+            let (second_kind, second_value) = read_user_path();
+
+            // Restore whatever was there originally, in its original shape.
+            write_user_path(saved_kind.as_deref(), saved_value.as_deref());
+
+            assert!(out.status.success(), "install failed in {scenario}: {out:?}\n{stderr}");
+            assert!(second_out.status.success(), "second install failed in {scenario}: {second_out:?}");
+
+            let bin_dir_display = bin_dir.to_string_lossy().to_string();
+            let raw_entry = "%USERPROFILE%\\.redvig\\bin";
+            match scenario {
+                "missing" => {
+                    // A missing Path is treated as empty with type REG_EXPAND_SZ:
+                    // the entry is appended in its raw form and unexpanded.
+                    assert_eq!(final_kind.as_deref(), Some("REG_EXPAND_SZ"), "{final_kind:?}");
+                    assert_eq!(final_value.as_deref(), Some(raw_entry), "{final_value:?}");
+                }
+                "reg_sz" => {
+                    // REG_SZ stores the absolute path (references are never expanded).
+                    assert_eq!(final_kind.as_deref(), Some("REG_SZ"), "{final_kind:?}");
+                    assert_eq!(final_value.as_deref(), Some(format!("C:\\Windows;E:\\tools;{bin_dir_display}").as_str()), "{final_value:?}");
+                }
+                "reg_expand_sz_long" => {
+                    // REG_EXPAND_SZ stores the raw %USERPROFILE% form, unexpanded.
+                    assert_eq!(final_kind.as_deref(), Some("REG_EXPAND_SZ"), "{final_kind:?}");
+                    let value = final_value.unwrap_or_default();
+                    assert!(value.contains("%USERPROFILE%\\Tools"), "{value}");
+                    assert!(value.contains(raw_entry), "{value}");
+                    assert!(!value.contains(&bin_dir_display), "%USERPROFILE% must stay unexpanded: {value}");
+                    // The long segment survives verbatim.
+                    assert!(value.contains(&"x".repeat(1100)), "{value}");
+                }
+                _ => unreachable!(),
+            }
+            // A second install adds nothing: the read-back is identical.
+            assert_eq!(final_value, second_value, "a second install must not change the value ({scenario})");
+            assert_eq!(final_kind, second_kind, "a second install must not change the type ({scenario})");
+
+            // A process started with the environment built from the refreshed
+            // registry sees the temp bin dir and finds redvig.
+            assert!(expanded.to_lowercase().contains(&bin_dir_display.to_lowercase()),
+                "expanded registry PATH must contain the temp bin dir: {expanded}");
+            assert!(found_redvig, "a process built from the refreshed registry must find redvig");
+        }
+
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    /// Run a PowerShell command.
+    fn powershell_command_output(cmdline: &str) -> std::process::Output {
+        std::process::Command::new("powershell")
+            .arg("-NoProfile")
+            .arg("-NonInteractive")
+            .arg("-Command")
+            .arg(cmdline)
+            .output()
+            .expect("powershell failed")
+    }
+
+    /// Read the raw user Path: (kind, raw value). Kind is "REG_SZ" /
+    /// "REG_EXPAND_SZ" / "MISSING".
+    fn read_user_path() -> (Option<String>, Option<String>) {
+        let script = r#"
+$key = [Microsoft.Win32.RegistryKey]::OpenBaseKey('CurrentUser','Default').OpenSubKey('Environment', $false)
+if ($null -eq $key) { exit 0 }
+try {
+    $v = $key.GetValue('Path', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+    if ($null -eq $v) { 'MISSING|'; exit 0 }
+    $k = $key.GetValueKind('Path')
+    $kind = switch ($k.ToString()) {
+        'String' { 'REG_SZ' }
+        'ExpandString' { 'REG_EXPAND_SZ' }
+        default { $k.ToString() }
+    }
+    $kind + '|' + $v
+} catch {
+    'MISSING|'
+}
+"#;
+        let out = powershell_command_output(script);
+        assert!(out.status.success(), "powershell read failed");
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        let text = text.trim_end_matches('\r').trim_end_matches('\n').to_string();
+        let Some((kind, value)) = text.split_once('|') else {
+            return (Some("MISSING".to_string()), None);
+        };
+        if kind.trim() == "MISSING" {
+            (Some("MISSING".to_string()), None)
+        } else {
+            (Some(kind.trim().to_string()), Some(value.to_string()))
+        }
+    }
+
+    /// Write the user Path (kind = "REG_SZ" / "REG_EXPAND_SZ"), or delete it
+    /// when `value` is `None`.
+    fn write_user_path(kind: Option<&str>, value: Option<&str>) {
+        let script = match (kind, value) {
+            (Some(k), Some(v)) => {
+                let kind_ps = match k {
+                    "REG_SZ" => "[Microsoft.Win32.RegistryValueKind]::String",
+                    _ => "[Microsoft.Win32.RegistryValueKind]::ExpandString",
+                };
+                let esc = v.replace('\'', "''");
+                format!(r#"
+$key = [Microsoft.Win32.RegistryKey]::OpenBaseKey('CurrentUser','Default').OpenSubKey('Environment', $true)
+$key.SetValue('Path', '{esc}', {kind_ps})
+"#)
+            }
+            _ => r#"
+$key = [Microsoft.Win32.RegistryKey]::OpenBaseKey('CurrentUser','Default').OpenSubKey('Environment', $true)
+try { $key.DeleteValue('Path', $false) } catch { }
+"#.to_string(),
+        };
+        let out = powershell_command_output(&script);
+        assert!(out.status.success(), "powershell write failed: {out:?}\n{}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    /// Run `redvig install redvig` with a fresh temp home and the real registrar.
+    fn run_install_fresh(home: &Path, core: &Path) -> std::process::Output {
         let mut cmd = Command::new(binary_path());
         cmd.args(["install", "redvig"])
             .env_clear()
             .env("HOME", home.to_string_lossy().to_string())
             .env("USERPROFILE", home.to_string_lossy().to_string())
-            .env("PATH", "C:\\Windows"); // keep it empty-ish
-        for (k, v) in &extra {
-            cmd.env(k, v);
-        }
+            // powershell.exe is found through PATH; the child must see it.
+            .env("PATH", "C:\\Windows\\System32\\WindowsPowerShell\\v1.0;C:\\Windows\\System32")
+            .env("REDVIG_MODULES", "redvig")
+            .env("REDVIG_MODULE_REDVIG", core.to_string_lossy().to_string());
         cmd.env_remove("REDVIG_NO_PATH_REGISTRATION");
-        let out = cmd.output().expect("install failed to run");
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(out.status.success(), "install failed: {out:?}\n{stderr}");
+        cmd.output().expect("install failed to run")
+    }
 
-        // The temp bin dir must now appear in the user PATH.
-        let out = std::process::Command::new("powershell")
-            .arg("-NoProfile")
-            .arg("-NonInteractive")
-            .arg("-Command")
-            .arg("[Environment]::GetEnvironmentVariable('Path','User')")
-            .output()
-            .expect("powershell failed");
-        let after = String::from_utf8_lossy(&out.stdout).to_string();
-        let bin_dir = home.join(".redvig").join("bin").to_string_lossy().to_string();
-        assert!(
-            after.to_lowercase().contains(&bin_dir.to_lowercase()),
-            "the temp bin dir must be registered on the user PATH:\n{after}"
-        );
-
-        // Restore the original value.
-        let mut cmd = Command::new("powershell");
+    /// The refreshed registry value, expanded against the temp home.
+    fn expanded_user_path(home: &Path) -> String {
+        let script = r#"
+$raw = [Environment]::GetEnvironmentVariable('Path','User')
+if ($null -eq $raw) { exit 1 }
+[Environment]::ExpandEnvironmentVariables($raw)
+"#;
+        let mut cmd = std::process::Command::new("powershell");
         cmd.arg("-NoProfile")
             .arg("-NonInteractive")
             .arg("-Command")
-            .arg(format!(
-                "[Environment]::SetEnvironmentVariable('Path', '{}', 'User')",
-                before.trim_end_matches('\r').replace('\'', "''")
-            ))
-            .output()
-            .expect("restore failed");
+            .arg(script)
+            .env_clear()
+            .env("USERPROFILE", home.to_string_lossy().to_string())
+            .env("HOME", home.to_string_lossy().to_string());
+        let out = cmd.output().expect("powershell read failed");
+        assert!(out.status.success(), "powershell read failed");
+        String::from_utf8_lossy(&out.stdout).trim_end_matches('\r').trim_end_matches('\n').to_string()
+    }
 
-        std::fs::remove_dir_all(&home).ok();
+    /// A process started with the environment built from the refreshed
+    /// registry finds redvig.
+    fn find_redvig_in_refreshed_registry(home: &Path, expanded_path: &str) -> bool {
+        let mut cmd = std::process::Command::new("powershell");
+        cmd.arg("-NoProfile")
+            .arg("-NonInteractive")
+            .arg("-Command")
+            .arg("Get-Command redvig -ErrorAction Stop | Select-Object -ExpandProperty Source")
+            .env_clear()
+            .env("USERPROFILE", home.to_string_lossy().to_string())
+            .env("PATH", expanded_path)
+            .env("PATHEXT", ".COM;.EXE;.BAT;.CMD;.PS1");
+        let out = cmd.output().expect("powershell find failed");
+        let source = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        out.status.success() && source.to_lowercase().ends_with("redvig.cmd")
     }
 }

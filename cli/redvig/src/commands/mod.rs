@@ -155,8 +155,11 @@ fn handle_install(stderr: &mut dyn Write) -> i32 {
         crate::path_windows::PowerShellRegistrar,
         crate::path_windows::NoPathRegistration,
     );
+    // Test-only seam: integration tests set REDVIG_NO_PATH_REGISTRATION to
+    // keep the real user registry out of the way. It is not a supported user
+    // flag, and the install script never sets it.
     let registrar: &dyn crate::path_windows::PathRegistrar = if std::env::var("REDVIG_NO_PATH_REGISTRATION").is_ok() {
-        let _ = writeln!(stderr, "redvig: PATH registration is off (REDVIG_NO_PATH_REGISTRATION is set)");
+        let _ = writeln!(stderr, "redvig: PATH registration is off (REDVIG_NO_PATH_REGISTRATION is set; test-only seam)");
         &registrar_noop
     } else {
         &registrar_real
