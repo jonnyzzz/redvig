@@ -110,6 +110,35 @@ rust.repository_set(
     ],
     target_triple = "aarch64-unknown-linux-musl",
 )
+
+# Windows static binaries (MSVC): built natively on the windows-2025 and
+# windows-11-arm legs. musl cross targets are skipped on Windows hosts
+# (see the platform_transition comment in cli/BUILD.bazel), so each of
+# these calls only registers the native target — exec triple equals the
+# target triple.
+rust.repository_set(
+    name = "rust_windows_x86_64",
+    edition = RUST_EDITION,
+    exec_triple = "x86_64-pc-windows-msvc",
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:windows",
+    ],
+    target_triple = "x86_64-pc-windows-msvc",
+    versions = [RUST_VERSION],
+)
+rust.repository_set(
+    name = "rust_windows_aarch64",
+    edition = RUST_EDITION,
+    exec_triple = "aarch64-pc-windows-msvc",
+    target_compatible_with = [
+        "@platforms//cpu:arm64",
+        "@platforms//os:windows",
+    ],
+    target_triple = "aarch64-pc-windows-msvc",
+    versions = [RUST_VERSION],
+)
+
 use_repo(rust, "rust_toolchains")
 register_toolchains("@rust_toolchains//:all")
 
