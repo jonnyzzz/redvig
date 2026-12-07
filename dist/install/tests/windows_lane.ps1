@@ -240,12 +240,12 @@ try {
   $serverKey = Join-Path $workDir "server.key"
   $serverCsr = Join-Path $workDir "server.csr"
   $extFile = Join-Path $workDir "server.ext"
-  openssl req -x509 -newkey rsa:2048 -keyout $caKey -out $caCrt -days 1 -nodes -subj "/CN=redvig-test-ca" 2>&1 | Out-Null
+  openssl req -x509 -newkey rsa:2048 -keyout $caKey -out $caCrt -days 1 -nodes -subj "/CN=redvig-test-ca" >$null 2>$null
   if ($LASTEXITCODE -ne 0) { Fail "openssl CA generation failed (exit $LASTEXITCODE)" }
-  openssl req -newkey rsa:2048 -keyout $serverKey -out $serverCsr -nodes -subj "/CN=127.0.0.1" 2>&1 | Out-Null
+  openssl req -newkey rsa:2048 -keyout $serverKey -out $serverCsr -nodes -subj "/CN=127.0.0.1" >$null 2>$null
   if ($LASTEXITCODE -ne 0) { Fail "openssl server CSR failed (exit $LASTEXITCODE)" }
   Set-Content -LiteralPath $extFile -Value "[san]`r`nsubjectAltName=IP:127.0.0.1`r`n" -Encoding ascii -NoNewline
-  openssl x509 -req -in $serverCsr -CA $caCrt -CAkey $caKey -CAcreateserial -out $serverCrt -days 1 -extensions san -extfile $extFile 2>&1 | Out-Null
+  openssl x509 -req -in $serverCsr -CA $caCrt -CAkey $caKey -CAcreateserial -out $serverCrt -days 1 -extensions san -extfile $extFile >$null 2>$null
   if ($LASTEXITCODE -ne 0) { Fail "openssl signing failed (exit $LASTEXITCODE)" }
   $certFile = $serverCrt
   $keyFile = $serverKey
