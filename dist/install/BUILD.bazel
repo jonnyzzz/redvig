@@ -26,6 +26,7 @@ sh_test(
     ],
     data = [
         ":install_scripts",
+        "resolve_arg.sh",
         "testdata/golden/install.sh",
         "testdata/golden/install.ps1",
     ],
@@ -37,7 +38,7 @@ sh_test(
     name = "sh_n_test",
     srcs = ["tests/sh_n_test.sh"],
     args = ["$(locations :install_scripts)"],
-    data = [":install_scripts"],
+    data = [":install_scripts", "resolve_arg.sh"],
 )
 
 # Host end-to-end: render against archives built from the local binary, serve
@@ -226,7 +227,7 @@ sh_test(
     name = "ps1_parse_test",
     srcs = ["tests/ps1_parse_test.sh"],
     args = ["$(locations :install_scripts)"],
-    data = [":install_scripts"],
+    data = [":install_scripts", "resolve_arg.sh"],
     local = True,
     env_inherit = ["PATH"],
     timeout = "short",

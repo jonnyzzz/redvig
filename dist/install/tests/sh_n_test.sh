@@ -3,9 +3,12 @@
 # Args: the two rendered scripts; the script finds install.sh among them.
 set -eu
 
+. "$(dirname -- "$0")/resolve_arg.sh"
+
 for arg in "$@"; do
-  if [ "$(basename "$arg")" = "install.sh" ]; then
-    sh -n "$arg"
+  if [ "$(basename -- "$arg")" = "install.sh" ]; then
+    resolved=$(resolve_arg "$arg")
+    sh -n "$resolved"
     echo "OK: install.sh parses (sh -n)"
     exit 0
   fi

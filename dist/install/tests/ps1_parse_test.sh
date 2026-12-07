@@ -7,10 +7,12 @@
 # Args: the rendered scripts (install.ps1 among them).
 set -eu
 
+. "$(dirname -- "$0")/resolve_arg.sh"
+
 ps_path=
 for arg in "$@"; do
-  if [ "$(basename "$arg")" = "install.ps1" ]; then
-    ps_path="$arg"
+  if [ "$(basename -- "$arg")" = "install.ps1" ]; then
+    ps_path=$(resolve_arg "$arg")
     break
   fi
 done
@@ -27,10 +29,5 @@ fi
 
 # Tokenize with the full parser: both a parse error and Set-StrictMode-unsafe
 # content fail. The path is passed through the environment so quoting is safe.
-ps_path_parent=$(dirname "$ps_path")
-case "$ps_path_parent" in
-  /*) ;;
-  *) ps_path_parent="$PWD/$ps_path_parent" ;;
-esac
-PS_FILE="$ps_path_parent/$(basename "$ps_path")" \
+PS_FILE="$ps_path" \
   "$ps_exe" -NoProfile -Command "try { \$tokens = [System.Management.Automation.PSParser]::Tokenize([System.IO.File]::ReadAllText(\$env:PS_FILE), [ref]\$null); if (\$tokens -eq \$null) { throw 'no tokens' }; Write-Host 'OK: install.ps1 parses' } catch { Write-Error \$_; exit 1 }"

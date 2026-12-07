@@ -6,25 +6,37 @@
 # Args (any order): the two rendered scripts ($1, $2) + the two committed goldens.
 set -eu
 
+. "$(dirname -- "$0")/resolve_arg.sh"
+
 rendered_sh=
 rendered_ps=
 expected_sh=
 expected_ps=
 for arg in "$@"; do
-  case "$(basename "$arg")" in
-    install.sh)
-      case "$arg" in
-        */testdata/*) expected_sh="$arg" ;;
-        *) rendered_sh="$arg" ;;
-      esac
-      ;;
-    install.ps1)
-      case "$arg" in
-        */testdata/*) expected_ps="$arg" ;;
-        *) rendered_ps="$arg" ;;
-      esac
-      ;;
+  name=$(basename -- "$arg")
+  case "$name" in
+    install.sh|install.ps1) ;;
+    *) continue ;;
   esac
+  # The identity (rendered vs committed golden) comes from the raw arg, which
+  # is always package-relative (dist/install/...); the resolved path is only
+  # for reading the file.
+  is_golden=0
+  case "$arg" in
+    */testdata/*) is_golden=1 ;;
+  esac
+  resolved=$(resolve_arg "$arg")
+  if [ "$is_golden" = 1 ]; then
+    case "$name" in
+      install.sh) expected_sh="$resolved" ;;
+      install.ps1) expected_ps="$resolved" ;;
+    esac
+  else
+    case "$name" in
+      install.sh) rendered_sh="$resolved" ;;
+      install.ps1) rendered_ps="$resolved" ;;
+    esac
+  fi
 done
 
 for v in rendered_sh rendered_ps expected_sh expected_ps; do

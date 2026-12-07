@@ -26,7 +26,7 @@ HOME_DIR="$(mktemp -d /tmp/redvig-wget-home.XXXXXX)"
 trap 'teardown; rm -rf "$HOME_DIR" "$bin_dir"' EXIT
 
 # symlink every tool the script needs (except curl) into a restricted bin dir.
-for tool in sh uname tr command mv mkdir find rm chmod tar sha256sum shasum cut awk sort head dirname sed cat; do
+for tool in sh uname tr command mv mkdir find rm chmod tar gzip gunzip sha256sum shasum cut awk sort head dirname sed cat; do
   if command -v "$tool" >/dev/null 2>&1; then
     ln -s "$(command -v "$tool")" "$bin_dir/$tool"
   fi
