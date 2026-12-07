@@ -30,11 +30,13 @@ fn version_prints_exactly_the_version_file() {
 
 #[test]
 fn help_prints_usage_on_stdout_and_exits_zero() {
-    for flag in ["--help", "-h"] {
+    for flag in ["--help", "-h", "help"] {
         let out = run(&[flag]);
         assert!(out.status.success(), "{flag} should exit 0");
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(stdout.contains("Usage:"), "{flag} should print usage on stdout");
+        assert!(stdout.contains("Commands:"), "{flag} should list the commands");
+        assert!(stdout.contains("Exit codes:"), "{flag} should list the exit codes");
         assert!(out.stderr.is_empty());
     }
 }
@@ -46,6 +48,38 @@ fn no_args_prints_usage_on_stderr_and_exits_2() {
     assert!(out.stdout.is_empty(), "diagnostics never go to stdout");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("Usage:"), "usage should go to stderr");
+}
+
+#[test]
+fn short_v_prints_exactly_the_version_file() {
+    let out = run(&["-V"]);
+    assert!(out.status.success(), "-V should exit 0: {out:?}");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), EXPECTED_VERSION);
+    assert!(out.stderr.is_empty());
+}
+
+#[test]
+fn extra_args_after_version_exit_2() {
+    let out = run(&["--version", "extra"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("unexpected argument"));
+    assert!(stderr.contains("Usage:"));
+
+    let out = run(&["-V", "extra"]);
+    assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
+fn extra_args_after_help_exit_2() {
+    for flag in ["--help", "-h", "help"] {
+        let out = run(&[flag, "extra"]);
+        assert_eq!(out.status.code(), Some(2), "{flag} extra should exit 2");
+        assert!(out.stdout.is_empty());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("Usage:"));
+    }
 }
 
 #[test]
