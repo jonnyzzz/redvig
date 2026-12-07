@@ -68,7 +68,7 @@
         },
         {
           "name": "redvig:usage",
-          "value": "bundled"
+          "value": "build-tool"
         }
       ]
     }
