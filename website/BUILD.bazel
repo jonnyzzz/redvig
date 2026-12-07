@@ -19,6 +19,9 @@ hugo_site(
         "layouts/**",
         "static/**",
     ]),
+    # The rendered install scripts ship with the site: the site always ships
+    # the scripts it was tested with.
+    extra_scripts = ["//dist/install:install_scripts"],
     visibility = ["//visibility:public"],
     target_compatible_with = _WINDOWS_INCOMPATIBLE,
 )
