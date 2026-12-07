@@ -124,3 +124,35 @@ sh_test(
     timeout = "long",
     target_compatible_with = ["@platforms//os:linux"],
 )
+
+# Docker lanes: run the install one-liner inside ubuntu/debian/fedora/alpine
+# containers against the HTTPS side-car (musl static core, per-run test CA
+# mounted + trusted in-container). Needs Docker; excluded by the default tag
+# filter — CI runs it with --config=ci-linux.
+sh_test(
+    name = "docker_lanes",
+    srcs = ["tests/docker_lanes.sh"],
+    args = [
+        "$(location //cli:installgen)",
+        "$(location //cli:redvig_musl)",
+        "$(location //cli:VERSION)",
+        "$(location :install.sh.tmpl)",
+        "$(location :install.ps1.tmpl)",
+    ],
+    data = [
+        "//cli:installgen",
+        "//cli:redvig_musl",
+        "//cli:VERSION",
+        ":install.sh.tmpl",
+        ":install.ps1.tmpl",
+        "fixture-env.sh",
+    ],
+    local = True,
+    timeout = "long",
+    tags = ["requires-docker", "no-remote-exec"],
+    target_compatible_with = select({
+        "@platforms//os:osx": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)

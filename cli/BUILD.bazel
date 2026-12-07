@@ -102,6 +102,7 @@ rust_test(
 # filter.
 platform_transition_binary(
     name = "redvig_musl",
+    visibility = ["//visibility:public"],
     binary = ":redvig",
     platform = select({
         "@platforms//cpu:x86_64": "//platforms:linux_x86_64_musl",

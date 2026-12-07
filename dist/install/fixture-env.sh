@@ -20,6 +20,8 @@
 #   FIXTURE_SIZE      - size of the fixture archive
 #   CA_FILE           - test CA (chain cert)
 #   PORT              - the fixture server port (after start_server)
+#   SERVER_HOST       - the service name/host the baked URLs point at
+#   SERVER_PORT       - the port the baked URLs point at
 
 set -eu
 
@@ -38,17 +40,23 @@ detect_platform() {
 }
 
 setup_work() {
-  # $1 installgen, $2 redvig binary, $3 version, $4 template-sh, $5 template-ps
+  # $1 installgen, $2 redvig binary, $3 version, $4 template-sh, $5 template-ps,
+  # $6 platform (optional; default: detect from uname)
   installgen_bin="$1"
   redvig_bin="$2"
   version="$3"
   template_sh="$4"
   template_ps="$5"
+  platform_override="${6:-}"
 
   WORK_DIR="$(mktemp -d /tmp/redvig-e2e.XXXXXX)"
   mkdir -p "$WORK_DIR/fixtures"
 
-  detect_platform
+  if [ -n "$platform_override" ]; then
+    PLATFORM="$platform_override"
+  else
+    detect_platform
+  fi
 
   # The fixture archive holds the binary at the root, like the real release
   # archive (see specs/cli/rust.md). The file name must match the URL path the
@@ -57,14 +65,23 @@ setup_work() {
   chmod 0755 "$WORK_DIR/redvig"
   mkdir -p "$WORK_DIR/fixtures"
   fixture_filename="redvig-$version-$PLATFORM.tar.gz"
-  tar -czf "$WORK_DIR/fixtures/$fixture_filename" -C "$WORK_DIR" redvig
+  # BSD tar (macOS) stores xattr extended headers (e.g. com.apple.provenance)
+  # that Linux tar warns about; ask for a clean POSIX archive when supported.
+  if tar --version 2>&1 | grep -q 'bsdtar'; then
+    tar -czf "$WORK_DIR/fixtures/$fixture_filename" -C "$WORK_DIR" --no-xattrs --no-mac-metadata redvig
+  else
+    tar -czf "$WORK_DIR/fixtures/$fixture_filename" -C "$WORK_DIR" redvig
+  fi
   FIXTURE_SHA=$(sha_of "$WORK_DIR/fixtures/$fixture_filename")
   FIXTURE_SIZE=$(wc -c < "$WORK_DIR/fixtures/$fixture_filename" | tr -d ' ')
 
-  # Test CA + a server certificate for 127.0.0.1 / localhost.
+  # The side-car name is deterministic from the test PID, so it can be baked
+  # into the server cert's SAN even though the container starts later.
+  sidecar_name="redvig-side-car-$$"
+  # Test CA + a server certificate for the test endpoints.
   openssl req -x509 -newkey rsa:2048 -keyout "$WORK_DIR/ca.key" -out "$WORK_DIR/ca.crt" -days 1 -nodes -subj "/CN=redvig-test-ca" >/dev/null 2>&1
   openssl req -newkey rsa:2048 -keyout "$WORK_DIR/server.key" -out "$WORK_DIR/server.csr" -nodes -subj "/CN=127.0.0.1" >/dev/null 2>&1
-  printf '[san]\nsubjectAltName=IP:127.0.0.1,DNS:localhost\n' > "$WORK_DIR/server.ext"
+  printf '[san]\nsubjectAltName=IP:127.0.0.1,DNS:localhost,DNS:%s\n' "$sidecar_name" > "$WORK_DIR/server.ext"
   openssl x509 -req -in "$WORK_DIR/server.csr" -CA "$WORK_DIR/ca.crt" -CAkey "$WORK_DIR/ca.key" \
     -CAcreateserial -out "$WORK_DIR/server.crt" -days 1 -extensions san -extfile "$WORK_DIR/server.ext" >/dev/null 2>&1
 
@@ -102,7 +119,7 @@ ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 ctx.load_cert_chain(certfile=certfile, keyfile=keyfile)
 
 os.chdir(fixtures)
-listener = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+listener = http.server.ThreadingHTTPServer(("0.0.0.0", 0), Handler)
 port = listener.server_address[1]
 with open(port_file, "w") as f:
     f.write(str(port))
@@ -122,19 +139,32 @@ PY
     i=$((i + 1))
   done
   PORT=$(cat "$WORK_DIR/port")
+SERVER_HOST=127.0.0.1
+SERVER_PORT="$PORT"
 }
 
 # Write the fixture modules.json (all five platforms; only the detected one is
 # real, the rest are inert placeholders) and render the scripts.
 render_fixtures() {
-  python3 - "$WORK_DIR" "$PLATFORM" "$version" "$PORT" "$FIXTURE_SHA" "$FIXTURE_SIZE" <<'PY'
+  export WORK_DIR
+  export PLATFORM
+  export version
+  export FIXTURE_SHA
+  export FIXTURE_SIZE
+  export SERVER_HOST
+  export SERVER_PORT
+  python3 - "$WORK_DIR" <<'PY'
 import json
 import os
 import sys
 
-workdir, platform, version, port, sha, size = (
-    sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], int(sys.argv[6])
-)
+workdir = sys.argv[1]
+platform = os.environ["PLATFORM"]
+version = os.environ["version"]
+port = os.environ["SERVER_PORT"]
+host = os.environ["SERVER_HOST"]
+sha = os.environ["FIXTURE_SHA"]
+size = int(os.environ["FIXTURE_SIZE"])
 
 platforms = {
     "linux-x64": {"ext": "tar.gz", "path": "redvig"},
@@ -147,7 +177,7 @@ platforms = {
 rows = {}
 for key, spec in platforms.items():
     ext = spec["ext"]
-    url = "https://127.0.0.1:%s/redvig-%s-%s.%s" % (port, version, key, ext)
+    url = "https://%s:%s/redvig-%s-%s.%s" % (host, port, version, key, ext)
     if key == platform and not os.environ.get("TAMPER_SHA"):
         row = {
             "id": "redvig",
@@ -192,7 +222,70 @@ PY
   chmod 0755 "$WORK_DIR/install.sh"
 }
 
+
+# Start the fixture HTTPS side-car as a docker container, so the distro
+# containers can reach it (the host side-car cannot be reached from
+# containers, which run inside Docker Desktop's VM on macOS).
+# Args: $1 docker
+start_docker_sidecar() {
+  docker_bin="$1"
+  sidecar_network="redvig-install-net-$$"
+  image="redvig-install-sidecar-nginx"
+
+  if ! "$docker_bin" image inspect "$image" >/dev/null 2>&1; then
+    build_dir="$WORK_DIR/sidecar-build"
+    mkdir -p "$build_dir"
+    cat > "$build_dir/default.conf" <<'NGINX'
+server {
+  listen 443 ssl;
+  server_name _;
+  ssl_certificate /etc/nginx/server.crt;
+  ssl_certificate_key /etc/nginx/server.key;
+  root /usr/share/nginx/html;
+}
+NGINX
+    cat > "$build_dir/Dockerfile" <<'DOCKERFILE'
+FROM nginx:alpine
+COPY default.conf /etc/nginx/conf.d/default.conf
+DOCKERFILE
+    "$docker_bin" build -t "$image" "$build_dir" >/dev/null
+  fi
+
+  "$docker_bin" network create "$sidecar_network" >/dev/null
+  "$docker_bin" run -d --name "$sidecar_name" --network "$sidecar_network" \
+    -v "$WORK_DIR/fixtures:/usr/share/nginx/html:ro" \
+    -v "$WORK_DIR/server.crt:/etc/nginx/server.crt:ro" \
+    -v "$WORK_DIR/server.key:/etc/nginx/server.key:ro" \
+    "$image" >/dev/null
+
+  i=0
+  while [ "$i" -lt 60 ]; do
+    state=$("$docker_bin" inspect -f '{{.State.Running}}' "$sidecar_name" 2>/dev/null || echo false)
+    [ "$state" = "true" ] && break
+    sleep 1
+    i=$((i + 1))
+  done
+  if [ "$i" -ge 60 ]; then
+    echo "fixture side-car did not start" >&2
+    "$docker_bin" rm -f "$sidecar_name" >/dev/null 2>&1 || true
+    "$docker_bin" network rm "$sidecar_network" >/dev/null 2>&1 || true
+    exit 1
+  fi
+
+  SERVER_HOST="$sidecar_name"
+  SERVER_PORT=443
+  export SERVER_HOST SERVER_PORT
+}
+
+teardown_docker_sidecar() {
+  if [ -n "${docker_bin:-}" ] && [ -n "${sidecar_name:-}" ]; then
+    "$docker_bin" rm -f "$sidecar_name" >/dev/null 2>&1 || true
+    "$docker_bin" network rm "${sidecar_network:-}" >/dev/null 2>&1 || true
+  fi
+}
+
 teardown() {
+  teardown_docker_sidecar
   if [ -n "${server_pid:-}" ]; then
     kill "$server_pid" 2>/dev/null || true
   fi
