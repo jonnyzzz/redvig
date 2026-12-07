@@ -1,3 +1,4 @@
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//tools/install_scripts:defs.bzl", "install_scripts")
 
@@ -182,4 +183,46 @@ sh_test(
     env_inherit = ["PATH"],
     timeout = "long",
     target_compatible_with = ["@platforms//os:osx"],
+)
+
+# The release packager: takes the 5 CI-built binaries + the rendered scripts
+# and produces the 5 release archives (named per specs/distribution/modules.md)
+# plus install.sh/install.ps1 next to them. Publishing (GitHub Releases, the
+# website) is outside this PR — see the module-table landslide note.
+sh_binary(
+    name = "release_archives",
+    srcs = ["release_archives.sh"],
+    visibility = ["//visibility:public"],
+)
+
+# Self-test: 5 dummy binaries -> 5 archives (formats + contents) + rendered
+# scripts copied next to them. No network, no docker.
+sh_test(
+    name = "release_packager_test",
+    srcs = ["tests/release_packager_test.sh"],
+    args = [
+        "$(location :release_archives)",
+        "$(location //cli:VERSION)",
+    ],
+    data = [
+        ":release_archives",
+        "//cli:VERSION",
+    ],
+    local = True,
+    env_inherit = ["PATH"],
+    timeout = "long",
+)
+
+# shellcheck on the rendered install.sh (CI-only). Excluded by the default
+# tag filter; the ubuntu CI legs re-enable it and the runner ships shellcheck
+# (or the CI job installs it).
+sh_test(
+    name = "shellcheck",
+    srcs = ["tests/shellcheck_test.sh"],
+    args = ["$(locations :install_scripts)"],
+    data = [":install_scripts"],
+    local = True,
+    env_inherit = ["PATH"],
+    timeout = "short",
+    tags = ["requires-shellcheck"],
 )

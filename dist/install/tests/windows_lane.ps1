@@ -1,0 +1,333 @@
+# Windows native install-script lane (CI): runs the rendered install.ps1
+# against a local HTTPS fixture (the CI-built redvig.exe packaged as a zip,
+# served by the runner — no real network) under BOTH powershell.exe 5.1 and
+# pwsh 7. Checks: fresh install (launcher + ASCII + version stamp +
+# --version via the documented cmd.exe form), idempotent re-run, PATH
+# registry type preserved (REG_SZ and REG_EXPAND_SZ), and restoration of the
+# user's registry + environment around the whole run.
+#
+# Driver mode:  windows_lane.ps1 -Installgen <path> -RedvigExe <path> -VersionFile <path> -TemplateSh <path> -TemplatePs <path>
+# Inner mode:   windows_lane.ps1 -Inner -ShellName <'powershell.exe'|'pwsh'> -InstallUrl <url> -InstallPs1 <path> -Version <v>
+[CmdletBinding(DefaultParameterSetName = 'Driver')]
+param(
+  [Parameter(Mandatory = $true, ParameterSetName = 'Driver')] [string]$Installgen,
+  [Parameter(Mandatory = $true, ParameterSetName = 'Driver')] [string]$RedvigExe,
+  [Parameter(Mandatory = $true, ParameterSetName = 'Driver')] [string]$VersionFile,
+  [Parameter(Mandatory = $true, ParameterSetName = 'Driver')] [string]$TemplateSh,
+  [Parameter(Mandatory = $true, ParameterSetName = 'Driver')] [string]$TemplatePs,
+  [Parameter(Mandatory = $true, ParameterSetName = 'Inner')] [switch]$Inner,
+  [Parameter(Mandatory = $true, ParameterSetName = 'Inner')] [string]$ShellName,
+  [Parameter(Mandatory = $true, ParameterSetName = 'Inner')] [string]$InstallUrl,
+  [Parameter(Mandatory = $true, ParameterSetName = 'Inner')] [string]$InstallPs1,
+  [Parameter(Mandatory = $true, ParameterSetName = 'Inner')] [string]$Version
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+function Fail([string]$m) { Write-Error "FAIL: $m"; exit 1 }
+function Step([string]$m) { Write-Host "[windows-lane] $m" }
+
+# ============================================================================
+# inner mode — the shell under test
+# ============================================================================
+if ($Inner) {
+  $id = [System.Guid]::NewGuid().ToString('N').Substring(0, 8)
+  $tempRoot = Join-Path $env:TEMP "redvig-win-inner-$id"
+  if (Test-Path -LiteralPath $tempRoot) { Remove-Item -Recurse -Force $tempRoot }
+  New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
+  $installLogDir = $tempRoot
+
+  if ($PSVersionTable.PSVersion.Major -lt 7) {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+  }
+
+  function Invoke-Install {
+    param([string]$Label)
+    $cmdLine = "irm '$InstallUrl' | iex"
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $ShellName
+    $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -Command `"$cmdLine`""
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    if (-not $proc.WaitForExit(300000)) {
+      $proc.Kill()
+      $proc.WaitForExit()
+      Fail "install ($Label) did not exit within 5 minutes"
+    }
+    $out = $proc.StandardOutput.ReadToEnd()
+    $err = $proc.StandardError.ReadToEnd()
+    $log = ($out, $err) -join "`n"
+    return @{ ExitCode = $proc.ExitCode; Log = $log }
+  }
+
+  function Fresh-Home {
+    param([string]$Name)
+    $home = Join-Path $tempRoot $Name
+    New-Item -ItemType Directory -Path $home -Force | Out-Null
+    $env:USERPROFILE = $home
+    $env:HOME = $home
+    return $home
+  }
+
+  function Write-PathSentinel([string]$Path, [string]$Kind) {
+    $key = [Microsoft.Win32.RegistryKey]::OpenBaseKey('CurrentUser', 'Default').OpenSubKey('Environment', $true)
+    $kind = if ($Kind -eq 'String') { [Microsoft.Win32.RegistryValueKind]::String } else { [Microsoft.Win32.RegistryValueKind]::ExpandString }
+    $key.SetValue('Path', $Path, $kind)
+  }
+
+  function Get-PathEntry([string]$Regu) {
+    $key = [Microsoft.Win32.RegistryKey]::OpenBaseKey('CurrentUser', 'Default').OpenSubKey('Environment')
+    $kind = $key.GetValueKind('Path')
+    $value = $key.GetValue('Path', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+    return @{ Kind = $kind; Value = $value }
+  }
+
+  # ---- registry backup (the driver also restores; this is a belt and braces) -
+  # (inner restores nothing itself; the driver restores the true original.)
+
+  # ---- fresh install -------------------------------------------------------
+  $home = Fresh-Home "home-fresh"
+  Step "fresh install ($ShellName)"
+  $result = Invoke-Install "fresh"
+  if ($result.ExitCode -ne 0) { Fail "fresh install failed (exit $($result.ExitCode)): $($result.Log)" }
+  if ($result.Log -notmatch 'redvig binary is ready\.') { Fail "fresh install log must end with 'redvig binary is ready.': $($result.Log)" }
+
+  $launcher = Join-Path $home ".redvig\bin\redvig.cmd"
+  if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) { Fail "launcher missing: $launcher" }
+  $launcherBytes = [System.IO.File]::ReadAllBytes($launcher)
+  foreach ($b in $launcherBytes) { if ($b -gt 127) { Fail "launcher is not pure ASCII" } }
+  $launcherText = [System.IO.File]::ReadAllText($launcher)
+  if (-not $launcherText.Contains("rem redvig launcher version: $Version")) { Fail "launcher version stamp missing or wrong: $launcherText" }
+  if (-not $launcherText.Contains("\r\n")) { Fail "launcher must be CRLF" }
+
+  # --version through the documented cmd.exe form --
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = 'cmd.exe'
+  $psi.Arguments = '/d /s /c ""' + $launcher + '" --version"' 
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardOutput = $true
+  $proc = [System.Diagnostics.Process]::Start($psi)
+  $versionOut = $proc.StandardOutput.ReadToEnd().Trim()
+  $proc.WaitForExit()
+  if ($versionOut -ne $Version) { Fail "launcher --version = '$versionOut', expected '$Version'" }
+
+  # ---- idempotent re-run (same home) ----------------------------------------
+  Step "re-run"
+  $env:USERPROFILE = $home
+  $result = Invoke-Install "re-run"
+  if ($result.ExitCode -ne 0) { Fail "re-run failed (exit $($result.ExitCode)): $($result.Log)" }
+  if ($result.Log -notmatch 'already installed') { Fail "re-run must report 'already installed': $($result.Log)" }
+
+  # ---- REG_SZ preserved: absolute entry, unchanged type --------------------
+  Step "registry case: REG_SZ"
+  $regHome = Fresh-Home "home-regsz"
+  Write-PathSentinel "C:\Windows;C:\WINDOWS" "String"
+  $env:USERPROFILE = $regHome
+  $result = Invoke-Install "REG_SZ"
+  if ($result.ExitCode -ne 0) { Fail "REG_SZ install failed (exit $($result.ExitCode)): $($result.Log)" }
+  $now = Get-PathEntry "Path"
+  if ($now.Kind -ne [Microsoft.Win32.RegistryValueKind]::String) { Fail "REG_SZ: registry type changed to $($now.Kind)" }
+  $absEntry = Join-Path $regHome ".redvig\bin"
+  if (($now.Value -split ';') -notcontains $absEntry) { Fail "REG_SZ: absolute entry '$absEntry' missing from: $($now.Value)" }
+
+  # ---- REG_EXPAND_SZ preserved: %USERPROFILE% entry, unchanged type ---------
+  Step "registry case: REG_EXPAND_SZ"
+  $regHome2 = Fresh-Home "home-regexpand"
+  Write-PathSentinel "%USERPROFILE%\TempTools" "ExpandString"
+  $env:USERPROFILE = $regHome2
+  $result = Invoke-Install "REG_EXPAND_SZ"
+  if ($result.ExitCode -ne 0) { Fail "REG_EXPAND_SZ install failed (exit $($result.ExitCode)): $($result.Log)" }
+  $now2 = Get-PathEntry "Path"
+  if ($now2.Kind -ne [Microsoft.Win32.RegistryValueKind]::ExpandString) { Fail "REG_EXPAND_SZ: registry type changed to $($now2.Kind)" }
+  $expandEntry = '%USERPROFILE%\.redvig\bin'
+  if (($now2.Value -split ';') -notcontains $expandEntry) { Fail "REG_EXPAND_SZ: '$expandEntry' missing from: $($now2.Value)" }
+
+  Step "done ($ShellName)"
+  exit 0
+}
+
+# ============================================================================
+# driver mode — build the fixture, serve it, run both shells, restore
+# ============================================================================
+
+# The registry cases touch the real HKCU\Environment\Path of the CI user —
+# same opt-in contract as the CLI's real-registry test.
+if ($env:REDVIG_CI_REAL_REGISTRY -ne '1') {
+  Fail "REDVIG_CI_REAL_REGISTRY=1 is required — the lane writes to the user's real PATH registry (backup/restore is not enough for a developer machine)"
+}
+
+$version = (Get-Content -Path $VersionFile -Raw).Trim()
+if (-not $version) { Fail "empty version from $VersionFile" }
+Step "version: $version"
+
+$pyCmd = $null
+foreach ($cand in @('python3', 'python')) {
+  if (Get-Command $cand -ErrorAction SilentlyContinue) { $pyCmd = $cand; break }
+}
+if (-not $pyCmd) { Fail "python3/python not on PATH - needed to serve the fixture archive" }
+Step "python: $pyCmd"
+
+$platform = 'windows-x64'
+$archRaw = $env:PROCESSOR_ARCHITEW6432
+if (-not $archRaw) { $archRaw = $env:PROCESSOR_ARCHITECTURE }
+if ($archRaw -match '(?i)^(arm64|aarch64)$') { $platform = 'windows-arm64' }
+Step "platform: $platform"
+
+$rootWork = Join-Path $env:TEMP ("redvig-win-driver-" + [System.Guid]::NewGuid().ToString('N').Substring(0, 8))
+$workDir = Join-Path $rootWork "work"
+$fixtures = Join-Path $workDir "fixtures"
+New-Item -ItemType Directory -Path $fixtures -Force | Out-Null
+
+$serverProc = $null
+$backedUp = $false
+$origPathValue = $null
+$origPathKind = $null
+$origPathExisted = $false
+$scriptSelf = $MyInvocation.MyCommand.Path
+
+# registry backup (restored in finally)
+$envKey = [Microsoft.Win32.RegistryKey]::OpenBaseKey('CurrentUser', 'Default').OpenSubKey('Environment', $false)
+if ($envKey) {
+  $origPathValue = $envKey.GetValue('Path', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+  try { $origPathKind = $envKey.GetValueKind('Path') } catch { $origPathKind = $null }
+  $origPathExisted = $null -ne $origPathValue -and -not [string]::IsNullOrWhiteSpace($origPathValue)
+}
+$backedUp = $true
+Step "registry backup done (existed: $origPathExisted)"
+
+try {
+  # 1. fixture zip (CI-built redvig.exe at the archive root, like the real release archive)
+  $fixtureName = "redvig-$version-$platform.zip"
+  $zipDir = Join-Path $workDir "zip"
+  New-Item -ItemType Directory -Path $zipDir -Force | Out-Null
+  Copy-Item -LiteralPath $RedvigExe -Destination (Join-Path $zipDir "redvig.exe") -Force
+  $archivePath = Join-Path $fixtures $fixtureName
+  Compress-Archive -Path (Join-Path $zipDir "redvig.exe") -DestinationPath $archivePath -CompressionLevel Optimal -ErrorAction Stop
+  $hash = (Get-FileHash -Algorithm SHA256 -Path $archivePath).Hash.ToLowerInvariant()
+  $size = (Get-Item -LiteralPath $archivePath).Length
+  Step "fixture archive: $fixtureName ($size bytes)"
+
+  # 2. self-signed test cert, imported into CurrentUser\Root
+  $cert = New-SelfSignedCertificate -Subject 'CN=localhost' -DnsName 'localhost' -KeyUsage DigitalSignature -KeyExportPolicy Exportable -HashAlgorithm SHA256 -NotAfter (Get-Date).AddDays(1) -CertStoreLocation 'Cert:\CurrentUser\My'
+  $certPem = "-----BEGIN CERTIFICATE-----`r`n" + [Convert]::ToBase64String($cert.RawData) + "`r`n-----END CERTIFICATE-----`r`n"
+  $rsa = $cert.PrivateKey
+  if ($null -eq $rsa) { Fail "could not get the private key from the cert" }
+  $keyPem = "-----BEGIN RSA PRIVATE KEY-----`r`n" + [Convert]::ToBase64String($rsa.ExportRSAPrivateKey()) + "`r`n-----END RSA PRIVATE KEY-----"
+  $certFile = Join-Path $workDir "server.crt"
+  $keyFile = Join-Path $workDir "server.key"
+  Set-Content -LiteralPath $certFile -Value $certPem -NoNewline | Out-Null
+  Set-Content -LiteralPath $keyFile -Value $keyPem -NoNewline | Out-Null
+  Import-Certificate -FilePath $certFile -CertStoreLocation 'Cert:\CurrentUser\Root' | Out-Null
+  Step "test cert imported (CurrentUser\Root)"
+
+  # 3. python ssl server over the fixtures dir
+  $serverPy = Join-Path $workDir "server.py"
+  $serverSrc = @"
+import http.server, os, ssl, sys
+
+workdir = sys.argv[1]
+os.chdir(os.path.join(workdir, "fixtures"))
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+ctx.load_cert_chain(certfile=os.path.join(workdir, "server.crt"), keyfile=os.path.join(workdir, "server.key"))
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+listener = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+port = listener.server_address[1]
+with open(os.path.join(workdir, "port"), "w") as f:
+    f.write(str(port))
+listener.socket = ctx.wrap_socket(listener.socket, server_side=True)
+listener.serve_forever()
+"@
+  Set-Content -LiteralPath $serverPy -Value $serverSrc -NoNewline | Out-Null
+  $serverProc = Start-Process -FilePath $pyCmd -ArgumentList @($serverPy, $workDir) -PassThru -WindowStyle Hidden
+  $portFile = Join-Path $workDir "port"
+  $port = $null
+  for ($i = 0; $i -lt 100; $i++) {
+    if (Test-Path -LiteralPath $portFile) {
+      $raw = (Get-Content -LiteralPath $portFile -Raw).Trim()
+      if ($raw -match '^\d+$') { $port = [int]$raw; break }
+    }
+    Start-Sleep -Milliseconds 100
+  }
+  if ($null -eq $port) { Fail "fixture server did not start" }
+  Step "fixture server on 127.0.0.1:$port"
+
+  # 4. modules.json — all five platforms; only the host platform is real
+  $extFor = @{
+    'linux-x64'    = @{ ext = 'tar.gz'; path = 'redvig' }
+    'linux-arm64'  = @{ ext = 'tar.gz'; path = 'redvig' }
+    'macos-arm64'  = @{ ext = 'tar.gz'; path = 'redvig' }
+    'windows-x64'  = @{ ext = 'zip'; path = 'redvig.exe' }
+    'windows-arm64' = @{ ext = 'zip'; path = 'redvig.exe' }
+  }
+  $rows = @{}
+  foreach ($key in $extFor.Keys) {
+    $ext = $extFor[$key].ext
+    $url = "https://127.0.0.1:$port/redvig-$version-$key.$ext"
+    if ($key -eq $platform) {
+      $rows[$key] = @(@{ id = 'redvig'; version = $version; url = $url; sha256 = $hash; size = $size; format = $ext; path = $extFor[$key].path })
+    } else {
+      $rows[$key] = @(@{ id = 'redvig'; version = $version; url = $url; sha256 = ('0' * 64); size = 0; format = $ext; path = $extFor[$key].path })
+    }
+  }
+  $modulesJson = Join-Path $workDir "modules.json"
+  @{ platforms = $rows } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $modulesJson -Encoding ascii
+
+  # 5. render install.ps1 (install.sh rendered too, unchanged shape)
+  $installSh = Join-Path $workDir "install.sh"
+  $installPs1 = Join-Path $workDir "install.ps1"
+  & $Installgen render --version $version --modules $modulesJson --template-sh $TemplateSh --template-ps $TemplatePs --out-sh $installSh --out-ps $installPs1
+  if ($LASTEXITCODE -ne 0) { Fail "installgen render failed (exit $LASTEXITCODE)" }
+  Step "rendered install.ps1 and install.sh"
+
+  Copy-Item -LiteralPath $installPs1 -Destination (Join-Path $fixtures "install.ps1") -Force
+  $installUrl = "https://127.0.0.1:$port/install.ps1"
+
+  # 6. run both shells via the same script in inner mode
+  $failedShell = $null
+  foreach ($cmd in @('powershell.exe', 'pwsh')) {
+    $cmdInfo = Get-Command $cmd -ErrorAction SilentlyContinue
+    if (-not $cmdInfo) {
+      Fail "missing required shell: $cmd"
+    }
+    Step "spawning $cmd (inner)"
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $cmdInfo.Source
+    $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$scriptSelf`" -Inner -ShellName `"$cmd`" -InstallUrl `"$installUrl`" -InstallPs1 `"$installPs1`" -Version `"$version`""
+    $psi.UseShellExecute = $false
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    if (-not $proc.WaitForExit(300000)) {
+      $proc.Kill()
+      $failedShell = $cmd
+      break
+    }
+    if ($proc.ExitCode -ne 0) {
+      Write-Host "[windows-lane] $cmd FAILED (exit $($proc.ExitCode))"
+      $failedShell = $cmd
+      break
+    }
+  }
+
+  if ($failedShell) { Fail "$failedShell failed the install lane" }
+} finally {
+  if ($null -ne $serverProc) { Stop-Process -Id $serverProc.Id -Force -ErrorAction SilentlyContinue }
+  Remove-Item -Recurse -Force $rootWork -ErrorAction SilentlyContinue
+  if ($backedUp) {
+    if ($origPathExisted) {
+      $kind = if ($null -eq $origPathKind) { [Microsoft.Win32.RegistryValueKind]::ExpandString } else { $origPathKind }
+      [Microsoft.Win32.RegistryKey]::OpenBaseKey('CurrentUser', 'Default').OpenSubKey('Environment', $true).SetValue('Path', $origPathValue, $kind) | Out-Null
+    } else {
+      [Microsoft.Win32.RegistryKey]::OpenBaseKey('CurrentUser', 'Default').OpenSubKey('Environment', $true).DeleteValue('Path', $false)
+    }
+    Step "registry restored"
+  }
+}
+
+Step "OK: Windows native lane passed (powershell.exe 5.1 + pwsh 7)"
+exit 0
