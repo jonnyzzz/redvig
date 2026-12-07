@@ -1,6 +1,6 @@
 # Windows native install-script lane (CI): runs the rendered install.ps1
 # against a local HTTPS fixture (the CI-built redvig.exe packaged as a zip,
-# served by python over the runner — no real network) under BOTH
+# served by python over the runner -- no real network) under BOTH
 # powershell.exe 5.1 and pwsh 7. The fixture uses a test CA + server cert
 # generated with openssl (same shape as the POSIX host fixtures), imported
 # into CurrentUser\Root so Invoke-WebRequest trusts it. Checks: fresh install (launcher + ASCII + version stamp +
@@ -29,12 +29,12 @@ $ErrorActionPreference = 'Stop'
 
 # Throws instead of exiting: throwing from a try block always runs the finally
 # block, so teardown (work dir cleanup, registry/CA restore, server shutdown)
-# always runs — regardless of where the failure occurs.
+# always runs -- regardless of where the failure occurs.
 function Fail([string]$m) { Write-Error "FAIL: $m"; throw "FAIL: $m" }
 function Step([string]$m) { Write-Host "[windows-lane] $m" }
 
 # ============================================================================
-# inner mode — the shell under test
+# inner mode -- the shell under test
 # ============================================================================
 if ($Inner) {
   $id = [System.Guid]::NewGuid().ToString('N').Substring(0, 8)
@@ -81,7 +81,11 @@ if ($Inner) {
 
   function Write-PathSentinel([string]$Path, [string]$Kind) {
     $key = [Microsoft.Win32.RegistryKey]::OpenBaseKey('CurrentUser', 'Default').OpenSubKey('Environment', $true)
-    $kind = if ($Kind -eq 'String') { [Microsoft.Win32.RegistryValueKind]::String } else { [Microsoft.Win32.RegistryValueKind]::ExpandString }
+    if ($Kind -eq 'String') {
+      $kind = [Microsoft.Win32.RegistryValueKind]::String
+    } else {
+      $kind = [Microsoft.Win32.RegistryValueKind]::ExpandString
+    }
     $key.SetValue('Path', $Path, $kind)
   }
 
@@ -165,13 +169,13 @@ if ($Inner) {
 }
 
 # ============================================================================
-# driver mode — build the fixture, serve it, run both shells, restore
+# driver mode -- build the fixture, serve it, run both shells, restore
 # ============================================================================
 
-# The registry cases touch the real HKCU\Environment\Path of the CI user —
+# The registry cases touch the real HKCU\Environment\Path of the CI user --
 # same opt-in contract as the CLI's real-registry test.
 if ($env:REDVIG_CI_REAL_REGISTRY -ne '1') {
-  Fail "REDVIG_CI_REAL_REGISTRY=1 is required — the lane writes to the user's real PATH registry (backup/restore is not enough for a developer machine)"
+  Fail "REDVIG_CI_REAL_REGISTRY=1 is required -- the lane writes to the user's real PATH registry (backup/restore is not enough for a developer machine)"
 }
 
 $version = (Get-Content -Path $VersionFile -Raw).Trim()
@@ -284,7 +288,7 @@ listener.serve_forever()
   if ($null -eq $port) { Fail "fixture server did not start" }
   Step "fixture server on 127.0.0.1:$port"
 
-  # 4. modules.json — all five platforms; only the host platform is real
+  # 4. modules.json -- all five platforms; only the host platform is real
   $extFor = @{
     'linux-x64'    = @{ ext = 'tar.gz'; path = 'redvig' }
     'linux-arm64'  = @{ ext = 'tar.gz'; path = 'redvig' }
@@ -352,7 +356,11 @@ listener.serve_forever()
   }
   if ($backedUp) {
     if ($origPathExisted) {
-      $kind = if ($null -eq $origPathKind) { [Microsoft.Win32.RegistryValueKind]::ExpandString } else { $origPathKind }
+      if ($null -eq $origPathKind) {
+        $kind = [Microsoft.Win32.RegistryValueKind]::ExpandString
+      } else {
+        $kind = $origPathKind
+      }
       [Microsoft.Win32.RegistryKey]::OpenBaseKey('CurrentUser', 'Default').OpenSubKey('Environment', $true).SetValue('Path', $origPathValue, $kind) | Out-Null
     } else {
       [Microsoft.Win32.RegistryKey]::OpenBaseKey('CurrentUser', 'Default').OpenSubKey('Environment', $true).DeleteValue('Path', $false)
