@@ -590,18 +590,34 @@ try { $key.DeleteValue('Path', $false) } catch { }
     }
 
     /// The refreshed registry value, expanded against the temp home.
+    /// The host executable + the system root a real Windows console process
+    /// has. A cleared environment without these makes PowerShell itself
+    /// fail to start (env_clear strips SystemRoot), so both go back in.
+    fn windows_system_env() -> (std::path::PathBuf, String) {
+        let sysroot = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+        let mut exe = std::path::PathBuf::from(&sysroot);
+        exe.push("System32");
+        exe.push("WindowsPowerShell");
+        exe.push("v1.0");
+        exe.push("powershell.exe");
+        (exe, sysroot)
+    }
+
     fn expanded_user_path(home: &Path) -> String {
         let script = r#"
 $raw = [Environment]::GetEnvironmentVariable('Path','User')
 if ($null -eq $raw) { exit 1 }
 [Environment]::ExpandEnvironmentVariables($raw)
 "#;
-        let mut cmd = std::process::Command::new("powershell");
+        let (exe, sysroot) = windows_system_env();
+        let mut cmd = std::process::Command::new(exe);
         cmd.arg("-NoProfile")
             .arg("-NonInteractive")
             .arg("-Command")
             .arg(script)
             .env_clear()
+            .env("SystemRoot", &sysroot)
+            .env("WINDIR", &sysroot)
             .env("USERPROFILE", home.to_string_lossy().to_string())
             .env("HOME", home.to_string_lossy().to_string());
         let out = cmd.output().expect("powershell read failed");
@@ -612,12 +628,17 @@ if ($null -eq $raw) { exit 1 }
     /// A process started with the environment built from the refreshed
     /// registry finds redvig.
     fn find_redvig_in_refreshed_registry(home: &Path, expanded_path: &str) -> bool {
-        let mut cmd = std::process::Command::new("powershell");
+        // PATH is the refreshed registry value by design; the system root is
+        // re-added so PowerShell can start (a real console process has it).
+        let (exe, sysroot) = windows_system_env();
+        let mut cmd = std::process::Command::new(exe);
         cmd.arg("-NoProfile")
             .arg("-NonInteractive")
             .arg("-Command")
             .arg("Get-Command redvig -ErrorAction Stop | Select-Object -ExpandProperty Source")
             .env_clear()
+            .env("SystemRoot", &sysroot)
+            .env("WINDIR", &sysroot)
             .env("USERPROFILE", home.to_string_lossy().to_string())
             .env("PATH", expanded_path)
             .env("PATHEXT", ".COM;.EXE;.BAT;.CMD;.PS1");
