@@ -58,13 +58,13 @@ jobs:
             shell: bash
           - runner: windows-2025
             triple: x86_64-pc-windows-msvc
-            build: ./bazelw.cmd build //cli:redvig --config=ci
+            build: .\bazelw.cmd build //cli:redvig --config=ci
             artifact: redvig-windows-x86_64
             bin: bazel-bin/cli/redvig.exe
             shell: cmd
           - runner: windows-11-arm
             triple: aarch64-pc-windows-msvc
-            build: ./bazelw.cmd build //cli:redvig --config=ci
+            build: .\bazelw.cmd build //cli:redvig --config=ci
             artifact: redvig-windows-aarch64
             bin: bazel-bin/cli/redvig.exe
             shell: cmd
@@ -79,7 +79,7 @@ jobs:
           repository-cache: true
       - name: Run the CLI tests
         shell: ${{ matrix.shell }}
-        run: ${{ matrix.shell == 'cmd' && './bazelw.cmd test //cli/... --config=ci' || './bazelw test //cli/... --config=ci' }}
+        run: ${{ matrix.shell == 'cmd' && '.\bazelw.cmd test //cli/... --config=ci' || './bazelw test //cli/... --config=ci' }}
       - name: Build the binary
         shell: ${{ matrix.shell }}
         run: ${{ matrix.build }}
