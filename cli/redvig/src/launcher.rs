@@ -338,8 +338,10 @@ mod tests {
         ModuleEntry { id: id.to_string(), path: PathBuf::from(path) }
     }
 
+    static NEXT_TEMP_DIR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
     fn tempfile(name: &str) -> PathBuf {
-        let unique = format!("redvig-test-{name}-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos());
+        let unique = format!("redvig-test-{name}-{}-{}-{}", std::process::id(), NEXT_TEMP_DIR.fetch_add(1, std::sync::atomic::Ordering::Relaxed), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos());
         let dir = std::env::temp_dir().join(unique);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();

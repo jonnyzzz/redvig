@@ -242,10 +242,13 @@ mod tests {
     use crate::path_windows::PathRegistrar;
     use std::collections::HashMap;
 
+    static NEXT_TEMP_DIR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
     fn temp_dir(name: &str) -> PathBuf {
         let unique = format!(
-            "redvig-install-test-{name}-{}-{}",
+            "redvig-install-test-{name}-{}-{}-{}",
             std::process::id(),
+            NEXT_TEMP_DIR.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         );
         let dir = std::env::temp_dir().join(unique);
