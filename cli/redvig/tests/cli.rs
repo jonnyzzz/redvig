@@ -1,10 +1,27 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+use runfiles::Runfiles;
+
 fn binary_path() -> PathBuf {
+    // Bazel: REDVIG_BIN is an rlocationpath for the :redvig binary. Resolve it
+    // through the rules_rust runfiles library, which handles Windows runfiles
+    // layouts, .exe artifact names and forward-slash paths.
     if let Ok(p) = std::env::var("REDVIG_BIN") {
-        return PathBuf::from(p);
+        let repo = option_env!("REPOSITORY_NAME")
+            .expect("REPOSITORY_NAME is not set: REDVIG_BIN is only set by Bazel");
+        let r = Runfiles::create().expect("failed to locate Bazel runfiles");
+        let path = r
+            .rlocation_from(&p, repo)
+            .unwrap_or_else(|| panic!("failed to locate the redvig binary in runfiles: {p}"));
+        assert!(
+            path.exists(),
+            "redvig binary not found at {} (from runfile {p})",
+            path.display()
+        );
+        return path;
     }
+    // Cargo fallback: the binary under test is next to the test binary.
     if let Some(p) = option_env!("CARGO_BIN_EXE_redvig") {
         return PathBuf::from(p);
     }

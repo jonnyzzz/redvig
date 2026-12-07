@@ -30,8 +30,12 @@ rust_test(
     crate_name = "redvig_integration_test",
     compile_data = ["VERSION"],
     data = [":redvig"],
+    deps = ["@rules_rust//rust/runfiles"],
     env = {
-        "REDVIG_BIN": "$(rootpath :redvig)",
+        # rlocationpath, not rootpath: Windows has no runfiles symlink tree by
+        # default and the artifact name carries the .exe suffix, so the path is
+        # resolved via the rules_rust runfiles library at test time.
+        "REDVIG_BIN": "$(rlocationpath :redvig)",
     },
 )
 

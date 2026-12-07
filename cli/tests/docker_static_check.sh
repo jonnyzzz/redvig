@@ -26,10 +26,21 @@ if [ -z "$docker" ]; then
 fi
 
 bin="$1"
-# Resolve to an absolute path: the test's runfiles may be relative.
+# Resolve to a real absolute path: the test's runfiles may be relative and
+# contain symlinks into the sandbox execroot (the `file` and `docker` commands
+# below must see the actual ELF binary, not the symlink). Plain `readlink`
+# is POSIX enough for Linux and macOS.
 bin="$(cd "$(dirname "$bin")" && pwd -P)/$(basename "$bin")"
+while [ -L "$bin" ]; do
+  dir="$(cd "$(dirname "$bin")" && pwd -P)"
+  target="$(readlink "$bin")"
+  case "$target" in
+    /*) bin="$target" ;;
+    *) bin="$dir/$target" ;;
+  esac
+done
 
-file_out="$(file "$bin")"
+file_out="$(file -L "$bin")"
 case "$file_out" in
   *aarch64*|*arm64*) platform="linux/arm64" ;;
   *x86-64*|*x86_64*) platform="linux/amd64" ;;

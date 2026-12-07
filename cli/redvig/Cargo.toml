@@ -9,3 +9,8 @@ description = "Static tools to boost AI coding"
 [[bin]]
 name = "redvig"
 path = "src/main.rs"
+
+[dev-dependencies]
+# Runfiles lookup for the integration test: the same crate the Bazel build
+# links via @rules_rust//rust/runfiles (both are runfiles 0.3.0).
+runfiles = "0.3.0"
