@@ -448,10 +448,15 @@ mod windows_tests {
 
             let out = run_install_fresh(&home, &core);
             let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+            assert!(out.status.success(), "install failed in {scenario}: {out:?}\n{stderr}");
 
             // Everything is captured before the restore: no assertion may run
             // after the runner's Path has been restored.
             let (final_kind, final_value) = read_user_path();
+            assert!(
+                final_kind.as_deref().map(|k| k != "MISSING").unwrap_or(false),
+                "install did not register the user PATH in {scenario}: {final_kind:?}\n{stderr}"
+            );
             let expanded = expanded_user_path(&home);
             let found_redvig = find_redvig_in_refreshed_registry(&home, &expanded);
             // A second install must add nothing.
@@ -462,7 +467,6 @@ mod windows_tests {
             write_user_path(saved_kind.as_deref(), saved_value.as_deref());
             restore_guard.done.set(true);
 
-            assert!(out.status.success(), "install failed in {scenario}: {out:?}\n{stderr}");
             assert!(second_out.status.success(), "second install failed in {scenario}: {second_out:?}");
 
             let bin_dir_display = bin_dir.to_string_lossy().to_string();
@@ -574,6 +578,13 @@ try { $key.DeleteValue('Path', $false) } catch { }
         assert!(out.status.success(), "powershell write failed: {out:?}\n{}", String::from_utf8_lossy(&out.stderr));
     }
 
+    /// The host's system root (the child CLI spawns its PowerShell registration
+    /// by full path through the PATH entry below; PowerShell itself needs the
+    /// system root to start, so it goes back in even though env_clear stripped it).
+    fn windows_system_root() -> String {
+        std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string())
+    }
+
     /// Run `redvig install redvig` with a fresh temp home and the real registrar.
     fn run_install_fresh(home: &Path, core: &Path) -> std::process::Output {
         let mut cmd = Command::new(binary_path());
@@ -581,6 +592,8 @@ try { $key.DeleteValue('Path', $false) } catch { }
             .env_clear()
             .env("HOME", home.to_string_lossy().to_string())
             .env("USERPROFILE", home.to_string_lossy().to_string())
+            .env("SystemRoot", windows_system_root())
+            .env("WINDIR", windows_system_root())
             // powershell.exe is found through PATH; the child must see it.
             .env("PATH", "C:\\Windows\\System32\\WindowsPowerShell\\v1.0;C:\\Windows\\System32")
             .env("REDVIG_MODULES", "redvig")
@@ -594,7 +607,7 @@ try { $key.DeleteValue('Path', $false) } catch { }
     /// has. A cleared environment without these makes PowerShell itself
     /// fail to start (env_clear strips SystemRoot), so both go back in.
     fn windows_system_env() -> (std::path::PathBuf, String) {
-        let sysroot = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+        let sysroot = windows_system_root();
         let mut exe = std::path::PathBuf::from(&sysroot);
         exe.push("System32");
         exe.push("WindowsPowerShell");
