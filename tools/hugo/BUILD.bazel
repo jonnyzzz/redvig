@@ -1,5 +1,12 @@
 load(":defs.bzl", "hugo_binary", "hugo_toolchain")
 
+# The website is Linux-only (see specs/build/bazel.md): the hugo_binary symlink is
+# only needed for the dev server, which does not run on Windows.
+_WINDOWS_INCOMPATIBLE = select({
+    "@platforms//os:windows": ["@platforms//:incompatible"],
+    "//conditions:default": [],
+})
+
 # Hugo is a pinned release binary per platform (see extensions.bzl), picked by toolchain
 # resolution for the machine that runs the build.
 toolchain_type(name = "toolchain_type")
@@ -9,6 +16,7 @@ exports_files(["hugo_build.sh"])
 hugo_binary(
     name = "hugo",
     visibility = ["//visibility:public"],
+    target_compatible_with = _WINDOWS_INCOMPATIBLE,
 )
 
 [

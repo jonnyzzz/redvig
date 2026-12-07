@@ -2,6 +2,15 @@ load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//tools/hugo:defs.bzl", "hugo_site")
 
+# The website is built and deployed on Linux only (see specs/build/bazel.md):
+# the site, the site check and the dev server all run POSIX sh scripts, which
+# Bazel on Windows cannot execute. Skip them on Windows hosts; they still
+# build on Linux and macOS.
+_WINDOWS_INCOMPATIBLE = select({
+    "@platforms//os:windows": ["@platforms//:incompatible"],
+    "//conditions:default": [],
+})
+
 # The production site for redvig.dev, as a directory: bazel-bin/website/site/
 hugo_site(
     name = "site",
@@ -11,6 +20,7 @@ hugo_site(
         "static/**",
     ]),
     visibility = ["//visibility:public"],
+    target_compatible_with = _WINDOWS_INCOMPATIBLE,
 )
 
 sh_test(
@@ -25,6 +35,7 @@ sh_test(
         ":site",
         "//licenses",
     ],
+    target_compatible_with = _WINDOWS_INCOMPATIBLE,
 )
 
 # Live-reload preview: bazel run //website:dev [-- PORT]
@@ -33,4 +44,5 @@ sh_binary(
     srcs = ["dev.sh"],
     args = ["$(rootpath //tools/hugo)"],
     data = ["//tools/hugo"],
+    target_compatible_with = _WINDOWS_INCOMPATIBLE,
 )

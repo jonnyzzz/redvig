@@ -70,8 +70,11 @@ We considered and dropped two alternatives:
 - **Building Hugo from source with `rules_go`.** This would be the most hermetic, but it adds a large
   Go dependency graph and a slow first build for no gain over checksum-pinned releases.
 
-Windows note: the `hugo_site` action is a POSIX `sh` script, so Windows builds need Bazel's MSYS2
-`bash`, which GitHub's Windows runners have. The Windows Hugo toolchains are already registered.
+Windows note: the `hugo_site` action is a POSIX `sh` script, so the website is built and deployed on
+Linux only (`pages.yml`). The website targets (`//website:site`, `//website:site_test`,
+`//website:dev`) and the `//tools/hugo:hugo` symlink are marked incompatible with Windows, so
+`//...` on Windows skips them cleanly; they still build on Linux and macOS. The Windows Hugo
+toolchains stay registered, so resolution on Linux and macOS is unchanged.
 
 ## Next: install scripts and their tests
 
