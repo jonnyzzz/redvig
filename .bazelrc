@@ -25,3 +25,17 @@ common:ci --color=yes
 common:ci --show_timestamps
 
 try-import %workspace%/user.bazelrc
+
+# Per-runner CI configs: re-enable only the tags the runner has.
+# requires-network is never re-enabled here — the release workflow enables it
+# with its own filter. OS-specific lanes are additionally guarded by
+# target_compatible_with, so no test runs on an OS it was not written for.
+build:ci-linux --build_tag_filters=-requires-network
+test:ci-linux --test_tag_filters=-requires-network
+
+build:ci-macos --build_tag_filters=-requires-docker,-requires-shellcheck,-requires-pwsh,-requires-network
+test:ci-macos --test_tag_filters=-requires-docker,-requires-shellcheck,-requires-pwsh,-requires-network
+
+build:ci-windows --build_tag_filters=-requires-docker,-requires-shellcheck,-requires-network
+test:ci-windows --test_tag_filters=-requires-docker,-requires-shellcheck,-requires-network
+
