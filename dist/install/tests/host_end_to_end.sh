@@ -58,4 +58,15 @@ if grep -q "downloading" "$WORK_DIR/err2.log"; then
   fail "re-run must not download: $(cat "$WORK_DIR/err2.log")"
 fi
 
-echo "OK: host e2e passed (layout + launcher + version + idempotent re-run)"
+# -- a spaced HOME: the staging-dir cleanup must not treat the path as a word list --
+log "spaced home install"
+spaced_home="$HOME_DIR/space home"
+mkdir -p "$spaced_home"
+HOME="$spaced_home" "$WORK_DIR/install.sh" < /dev/null > "$WORK_DIR/out3.log" 2> "$WORK_DIR/err3.log" \
+  || fail "spaced-home install failed:\n$(cat "$WORK_DIR/err3.log")"
+module_dir="$spaced_home/.redvig/binaries/redvig-$PLATFORM-$version-$sha12"
+[ -f "$module_dir/redvig" ] || fail "missing spaced module dir '$module_dir'"
+[ -d "$spaced_home" ] || fail "spaced home vanished (cleanup deleted the wrong path?)"
+[ ! -e "$HOME_DIR/space" ] || fail "a sibling of the spaced home was deleted: '$HOME_DIR/space'"
+
+echo "OK: host e2e passed (layout + launcher + version + idempotent re-run + spaced home)"

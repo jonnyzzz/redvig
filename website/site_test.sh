@@ -7,6 +7,13 @@ site=$1
 shift
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
+# The site must ship the rendered install scripts (the install_scripts rule
+# renders them; the website build takes them as inputs).
+test -s "$site/install.sh" || fail 'missing rendered install.sh'
+test -s "$site/install.ps1" || fail 'missing rendered install.ps1'
+grep -q 'redvig-release: version=' "$site/install.sh" || fail 'install.sh has no release header line'
+grep -q 'redvig-release: version=' "$site/install.ps1" || fail 'install.ps1 has no release header line'
+
 for page in index.html pricing/index.html plugin-testing/index.html; do
   test -s "$site/$page" || fail "missing page $page"
 done

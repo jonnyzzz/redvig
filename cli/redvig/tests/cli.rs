@@ -382,6 +382,28 @@ mod windows_tests {
         std::fs::remove_dir_all(&home).ok();
     }
 
+    /// Restores the real user Path on drop, swallowing failures: the restore
+    /// must run even when a panic is in flight (a failed or panicking
+    /// assertion, an unexpected exit), and must never panic itself. The guard
+    /// is disarmed once the restore has run.
+    struct PathRestoreGuard {
+        kind: Option<String>,
+        value: Option<String>,
+        done: std::cell::Cell<bool>,
+    }
+
+    impl Drop for PathRestoreGuard {
+        fn drop(&mut self) {
+            if self.done.get() {
+                return;
+            }
+            self.done.set(true);
+            let _ = std::panic::catch_unwind(|| {
+                write_user_path(self.kind.as_deref(), self.value.as_deref())
+            });
+        }
+    }
+
     /// CI-only: run the real PowerShell registry snippet against the real user
     /// Path. Skipped elsewhere. Covers the spec's three cases (Path missing,
     /// REG_SZ, REG_EXPAND_SZ containing %USERPROFILE% and an entry longer than
@@ -403,8 +425,14 @@ mod windows_tests {
         let bin_dir = home.join(".redvig").join("bin");
 
         for scenario in ["missing", "reg_sz", "reg_expand_sz_long"] {
-            // The original value and type are saved up front.
+            // The original value and type are saved up front, and a restore
+            // guard keeps them in place no matter where the scenario unwinds.
             let (saved_kind, saved_value) = read_user_path();
+            let restore_guard = PathRestoreGuard {
+                kind: saved_kind.clone(),
+                value: saved_value.clone(),
+                done: std::cell::Cell::new(false),
+            };
 
             // Install with a fresh user profile, the PATH left as the scenario dictates.
             let (initial_kind, initial_value) = match scenario {
@@ -432,6 +460,7 @@ mod windows_tests {
 
             // Restore whatever was there originally, in its original shape.
             write_user_path(saved_kind.as_deref(), saved_value.as_deref());
+            restore_guard.done.set(true);
 
             assert!(out.status.success(), "install failed in {scenario}: {out:?}\n{stderr}");
             assert!(second_out.status.success(), "second install failed in {scenario}: {second_out:?}");

@@ -36,14 +36,27 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 
 touched_homes=
 cleanup() {
-  for d in $touched_homes; do rm -rf "$d" 2>/dev/null; done
+  # Home dirs may contain spaces; accumulate newline-separated and split on
+  # the newline only.
+  if [ -n "$touched_homes" ]; then
+    OLD_IFS=$IFS
+    IFS='
+'
+    for d in $touched_homes; do
+      if [ -n "$d" ]; then
+        rm -rf "$d" 2>/dev/null
+      fi
+    done
+    IFS=$OLD_IFS
+  fi
   teardown
 }
 trap 'cleanup' EXIT
 
 fresh_home() {
   h="$(mktemp -d /tmp/redvig-macos-home.XXXXXX)"
-  touched_homes="$touched_homes $h"
+  touched_homes="$touched_homes${touched_homes:+
+}$h"
   echo "$h"
 }
 

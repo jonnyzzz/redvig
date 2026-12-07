@@ -6,6 +6,8 @@ on:
     paths:
       - website/**
       - tools/**
+      - dist/**
+      - cli/**
       - MODULE.bazel
       - MODULE.bazel.lock
       - .bazelrc

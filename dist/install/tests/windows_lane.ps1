@@ -27,7 +27,10 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-function Fail([string]$m) { Write-Error "FAIL: $m"; exit 1 }
+# Throws instead of exiting: throwing from a try block always runs the finally
+# block, so teardown (work dir cleanup, registry/CA restore, server shutdown)
+# always runs — regardless of where the failure occurs.
+function Fail([string]$m) { Write-Error "FAIL: $m"; throw "FAIL: $m" }
 function Step([string]$m) { Write-Host "[windows-lane] $m" }
 
 # ============================================================================
@@ -39,6 +42,8 @@ if ($Inner) {
   if (Test-Path -LiteralPath $tempRoot) { Remove-Item -Recurse -Force $tempRoot }
   New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
   $installLogDir = $tempRoot
+  $exitCode = 0
+  try {
 
   if ($PSVersionTable.PSVersion.Major -lt 7) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -148,7 +153,15 @@ if ($Inner) {
   if (($now2.Value -split ';') -notcontains $expandEntry) { Fail "REG_EXPAND_SZ: '$expandEntry' missing from: $($now2.Value)" }
 
   Step "done ($ShellName)"
-  exit 0
+  } catch {
+    # The finally block below runs (teardown) regardless of the failure
+    # path; the exit code is chosen from the error.
+    $exitCode = 1
+  } finally {
+    # Remove the inner-mode scratch root (temp profiles + logs).
+    Remove-Item -Recurse -Force $tempRoot -ErrorAction SilentlyContinue
+  }
+  exit $exitCode
 }
 
 # ============================================================================
@@ -188,6 +201,7 @@ $backedUp = $false
 $origPathValue = $null
 $origPathKind = $null
 $origPathExisted = $false
+$testCaThumb = $null
 $scriptSelf = $MyInvocation.MyCommand.Path
 
 # registry backup (restored in finally)
@@ -231,7 +245,8 @@ try {
   if ($LASTEXITCODE -ne 0) { Fail "openssl signing failed (exit $LASTEXITCODE)" }
   $certFile = $serverCrt
   $keyFile = $serverKey
-  Import-Certificate -FilePath $caCrt -CertStoreLocation 'Cert:\CurrentUser\Root' | Out-Null
+  $importedCa = Import-Certificate -FilePath $caCrt -CertStoreLocation 'Cert:\CurrentUser\Root'
+  $testCaThumb = ($importedCa | Select-Object -First 1).Thumbprint
   Step "test CA imported (CurrentUser\Root)"
 
   # 3. python ssl server over the fixtures dir
@@ -329,6 +344,12 @@ listener.serve_forever()
 } finally {
   if ($null -ne $serverProc) { Stop-Process -Id $serverProc.Id -Force -ErrorAction SilentlyContinue }
   Remove-Item -Recurse -Force $rootWork -ErrorAction SilentlyContinue
+  if ($testCaThumb) {
+    # Remove the test CA imported into the user root store; it is not part of
+    # the user's machine and must not outlive this run.
+    try { Remove-Item "Cert:\CurrentUser\Root\$testCaThumb" -ErrorAction Stop }
+    catch { Write-Host "[windows-lane] could not remove the test CA ($testCaThumb): $($_.Exception.Message)" }
+  }
   if ($backedUp) {
     if ($origPathExisted) {
       $kind = if ($null -eq $origPathKind) { [Microsoft.Win32.RegistryValueKind]::ExpandString } else { $origPathKind }

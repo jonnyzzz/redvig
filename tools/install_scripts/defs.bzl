@@ -25,6 +25,8 @@ def _install_scripts_impl(ctx):
     args.add("--out-ps")
     args.add(out_ps.path)
 
+    # installgen validates the VERSION file (MAJOR.MINOR.PATCH, no leading
+    # zeros) before baking it in: a bad VERSION makes the build fail here.
     ctx.actions.run(
         executable = ctx.executable._installgen,
         arguments = [args],

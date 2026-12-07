@@ -151,11 +151,8 @@ sh_test(
     local = True,
     timeout = "long",
     tags = ["requires-docker", "no-remote-exec"],
-    target_compatible_with = select({
-        "@platforms//os:osx": [],
-        "@platforms//os:linux": [],
-        "//conditions:default": ["@platforms//:incompatible"],
-    }),
+    # Layer 2 is Linux-only (specs/build/bazel.md): containers.
+    target_compatible_with = ["@platforms//os:linux"],
 )
 
 # macOS native lane: fresh installs from sh/bash/zsh + the PATH scenarios from
@@ -195,22 +192,46 @@ sh_binary(
     visibility = ["//visibility:public"],
 )
 
-# Self-test: 5 dummy binaries -> 5 archives (formats + contents) + rendered
-# scripts copied next to them. No network, no docker.
+# Self-test: 5 dummy binaries -> 5 archives (formats + contents, including
+# THIRD-PARTY-NOTICES.txt generated from /licenses) + rendered scripts copied
+# next to them. No network, no docker.
 sh_test(
     name = "release_packager_test",
     srcs = ["tests/release_packager_test.sh"],
     args = [
         "$(location :release_archives)",
         "$(location //cli:VERSION)",
+        "$(locations //licenses:licenses)",
     ],
     data = [
         ":release_archives",
         "//cli:VERSION",
+        "//licenses:licenses",
     ],
     local = True,
     env_inherit = ["PATH"],
+    # Needs tar/unzip/python3 — POSIX hosts only.
+    target_compatible_with = select({
+        "@platforms//os:osx": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
     timeout = "long",
+)
+
+# PowerShell parse check on the rendered install.ps1. Needs powershell.exe or
+# pwsh on the host — the Windows legs of CI re-enable requires-pwsh; everywhere
+# else the target is excluded.
+sh_test(
+    name = "ps1_parse_test",
+    srcs = ["tests/ps1_parse_test.sh"],
+    args = ["$(locations :install_scripts)"],
+    data = [":install_scripts"],
+    local = True,
+    env_inherit = ["PATH"],
+    timeout = "short",
+    tags = ["requires-pwsh"],
+    target_compatible_with = ["@platforms//os:windows"],
 )
 
 # shellcheck on the rendered install.sh (CI-only). Excluded by the default
@@ -225,4 +246,6 @@ sh_test(
     env_inherit = ["PATH"],
     timeout = "short",
     tags = ["requires-shellcheck"],
+    # shellcheck is Linux/macOS CI-only; the runner is Linux-only today.
+    target_compatible_with = ["@platforms//os:linux"],
 )
