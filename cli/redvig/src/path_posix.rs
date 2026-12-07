@@ -3,6 +3,10 @@
 //! the marker-guarded profile block. Path problems are warnings, never
 //! failures.
 
+// Copyright 2025-2026 Eugene Petrenko (mcp@jonnyzzz.com); Copyright 2025-2026 JetBrains.
+// Use of this source code is governed by the Apache 2.0 license.
+// Adapted from mcp-steroid's BinLauncher.kt (Apache-2.0) — modified for the Rust core.
+
 use std::path::{Component, Path, PathBuf};
 
 #[cfg(unix)]
@@ -86,6 +90,8 @@ pub fn ensure_path(
     let home_abs = normalize_lexically(home);
     let bin_dir_abs = normalize_lexically(bin_dir);
     let launcher_abs = normalize_lexically(launcher);
+    // The redvig home directory: the only place a "ours" symlink may point.
+    let redvig_home_abs = normalize_lexically(&home.join(crate::home::HOME_DIR));
 
     // Already on PATH? Nothing to do.
     for entry in path_entries {
@@ -120,7 +126,9 @@ pub fn ensure_path(
             if is_symlink {
                 if let Ok(target) = std::fs::read_link(&link) {
                     let resolved = resolve_symlink(&link, &target);
-                    if resolved.starts_with(&home_abs) {
+                    // Replace only a symlink that points into ~/.redvig;
+                    // anything else is a different tool's file, left alone.
+                    if resolved.starts_with(&redvig_home_abs) {
                         // Already our symlink: replace when stale, else done.
                         if resolved == launcher_abs {
                             return PathOutcome { messages, ..PathOutcome::default() }; // already linked correctly
@@ -132,7 +140,7 @@ pub fn ensure_path(
                         // The symlink lives in an already-on-PATH directory.
                         return PathOutcome { changed: true, messages: Vec::new(), ..PathOutcome::default() };
                     }
-                    // A symlink pointing outside the home is foreign: leave it.
+                    // A symlink pointing outside ~/.redvig is foreign: leave it.
                     messages.push(format!("left the foreign symlink `{}` in place", link.display()));
                     let mut profile = profile_block_step(home, shell, zdotdir, is_macos);
                     messages.append(&mut profile.messages);
@@ -179,7 +187,19 @@ fn profile_block_step(home: &Path, shell: Option<&str>, zdotdir: Option<&Path>, 
         }
         ProfileChoice::File(profile) => {
             let block = profile_block();
-            let existing = std::fs::read_to_string(&profile).unwrap_or_default();
+            let existing = match std::fs::read_to_string(&profile) {
+                Ok(s) => s,
+                Err(e) => {
+                    if e.kind() == std::io::ErrorKind::NotFound {
+                        String::new() // the file does not exist yet
+                    } else {
+                        // Unreadable profile: keep it, report, never overwrite
+                        // the user's existing content.
+                        outcome.messages.push(format!("could not read profile {}: {e}; leaving it untouched", profile.display()));
+                        return outcome;
+                    }
+                }
+            };
             if existing.contains(PROFILE_MARKER) {
                 return outcome; // idempotent
             }
@@ -335,6 +355,50 @@ mod tests {
         let out2 = ensure_path(&home, &bin, &launcher, &path_entries, Some("/bin/bash"), None, false);
         assert!(!out2.changed);
         assert_eq!(fs::read_to_string(&profile).unwrap(), after1);
+        fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn foreign_symlink_under_home_is_left_alone_and_profile_block_runs() {
+        // A symlink in a $HOME PATH dir pointing at a file under $HOME but
+        // outside ~/.redvig is not ours: leave it and fall through to the
+        // profile-block step (binary-contract §2, POSIX branch).
+        let (home, bin) = home_setup();
+        let launcher = launcher_path(&home, &bin);
+        fs::write(&launcher, "#!/bin/sh\n").unwrap();
+        let localbin = home.join(".local/bin");
+        fs::create_dir_all(&localbin).unwrap();
+        let foreign = home.join("binaries/old/redvig");
+        fs::create_dir_all(foreign.parent().unwrap()).unwrap();
+        fs::write(&foreign, "foreign\n").unwrap();
+        symlink(&foreign, localbin.join("redvig")).unwrap();
+        let path_entries = vec![localbin.to_string_lossy().to_string()];
+        let out = ensure_path(&home, &bin, &launcher, &path_entries, Some("/bin/bash"), None, false);
+        // The foreign symlink is left in place; the profile block runs.
+        assert_eq!(fs::read_link(localbin.join("redvig")).unwrap(), foreign);
+        assert!(out.changed, "profile block should be added: {out:?}");
+        let profile = fs::read_to_string(home.join(".profile")).unwrap();
+        assert!(profile.contains("# >>> redvig >>>"));
+        fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unreadable_profile_is_kept_and_reported() {
+        use std::os::unix::fs::PermissionsExt;
+        let (home, bin) = home_setup();
+        let launcher = launcher_path(&home, &bin);
+        fs::write(&launcher, "#!/bin/sh\n").unwrap();
+        let profile = home.join(".profile");
+        fs::write(&profile, "echo hi\n").unwrap();
+        fs::set_permissions(&profile, fs::Permissions::from_mode(0o000)).unwrap();
+        let path_entries: Vec<String> = vec![];
+        let out = ensure_path(&home, &bin, &launcher, &path_entries, Some("/bin/bash"), None, false);
+        // The file is left untouched (unreadable or not), and a message is shown.
+        fs::set_permissions(&profile, fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(fs::read_to_string(&profile).unwrap(), "echo hi\n");
+        let msg = out.messages.join("\n");
+        assert!(msg.contains("could not read profile"), "{msg}");
         fs::remove_dir_all(&home).unwrap();
     }
 
