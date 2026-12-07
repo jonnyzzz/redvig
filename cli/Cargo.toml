@@ -1,5 +1,5 @@
 [workspace]
-members = ["redvig"]
+members = ["redvig", "installgen"]
 resolver = "3"
 
 [workspace.package]

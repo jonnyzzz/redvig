@@ -1,0 +1,159 @@
+# redvig-release: version=@@VERSION@@ script=install.ps1
+$ErrorActionPreference = 'Stop'
+$ProgressPreferencePrev = $ProgressPreference
+$ProgressPreference = 'SilentlyContinue'
+try {
+  & {
+
+    Set-StrictMode -Version Latest
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+    $Version = '@@VERSION@@'
+
+    function Write-Log([string]$m) { [Console]::Error.WriteLine("$m") }
+    function Fail([string]$m) { Write-Log "ERROR: $m"; exit 1 }
+
+    # -- home resolution: USERPROFILE -> HOME -> GetFolderPath (so pwsh-on-Linux
+    # test runs can locate it too). --
+    $InstallRoot = $env:USERPROFILE
+    if (-not $InstallRoot) { $InstallRoot = $env:HOME }
+    if (-not $InstallRoot) { $InstallRoot = [Environment]::GetFolderPath('UserProfile') }
+    if (-not $InstallRoot) { Fail 'cannot resolve user home (USERPROFILE/HOME/UserProfile all empty)' }
+
+    $RedvigHome = Join-Path $InstallRoot '.redvig'
+    $BinDir = Join-Path $RedvigHome 'bin'
+    $BinariesDir = Join-Path $RedvigHome 'binaries'
+
+    # -- platform detection (REDVIG_OS / REDVIG_CPU override both, for tests) --
+    $os = $env:REDVIG_OS
+    if (-not $os) { $os = 'windows' }
+    $arch = $env:REDVIG_CPU
+    if (-not $arch) {
+      # PROCESSOR_ARCHITECTURE / PROCESSOR_ARCHITEW6432 are Windows-native env vars set on EVERY
+      # PowerShell host (5.1 and 7.x) on every Windows build. Do NOT read
+      # [RuntimeInformation]::OSArchitecture as the primary lookup: on the .NET Framework 4.6.x that
+      # ships with base Windows 10 the property is missing entirely, and Set-StrictMode Latest turns
+      # that into a hard PropertyNotFoundStrict abort. PROCESSOR_ARCHITEW6432 comes first because
+      # WoW64 (32-bit PS on 64-bit Windows) sets PROCESSOR_ARCHITECTURE=x86 but exposes the real host
+      # arch in ARCHITEW6432.
+      $archRaw = $env:PROCESSOR_ARCHITEW6432
+      if (-not $archRaw) { $archRaw = $env:PROCESSOR_ARCHITECTURE }
+      if (-not $archRaw) {
+        # Reached only on non-Windows (pwsh Core on Linux/macOS) where neither env var is set.
+        # Guarded so a missing property in some future strict mode cannot re-introduce a hard abort.
+        try { $archRaw = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() }
+        catch { Fail "cannot detect CPU architecture: PROCESSOR_ARCHITECTURE unset and RuntimeInformation lookup threw ($($_.Exception.Message))" }
+      }
+      switch -Regex ($archRaw) {
+        '^(?i)ARM64$'       { $arch = 'arm64' }
+        '^(?i)(AMD64|X64)$' { $arch = 'x64' }
+        '^(?i)IA32$|^(?i)X86$' { $arch = 'x86' }
+        default             { $arch = $archRaw }
+      }
+    }
+    $platform = "$os-$arch"
+    Write-Log "platform: $platform"
+
+    # -- module table (baked at release time) --
+@@PLATFORM_TABLE_PS@@
+    $mods = $Table[$platform]
+    if ($null -eq $mods) { Fail "redvig does not support $os/$arch" }
+
+    # -- home layout (the script owns binaries/ only; the core owns bin/) --
+    New-Item -ItemType Directory -Force -Path $BinariesDir | Out-Null
+
+    # -- sweep stale staging dirs older than 24 h --
+    Get-ChildItem -Path $BinariesDir -Filter '.tmp.*' -ErrorAction SilentlyContinue |
+      Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) } |
+      ForEach-Object { Remove-Item -Recurse -Force $_.FullName -ErrorAction SilentlyContinue }
+
+    # -- per-module install --
+    $absPaths = @{}
+    foreach ($m in $mods) {
+      $sha12 = $m.sha256.Substring(0, 12)
+      $target = Join-Path $BinariesDir "$($m.id)-$platform-$($m.version)-$sha12"
+
+      if (Test-Path $target) {
+        Write-Log "already installed: $($m.id)-$platform-$($m.version)-$sha12"
+        $absPaths[$m.id] = Join-Path $target $m.path
+        continue
+      }
+
+      $tmpZip = Join-Path $BinariesDir ".tmp.$PID.$($m.id).zip"
+      $tmpUnpack = Join-Path $BinariesDir ".tmp.$PID.$($m.id).unpack"
+      Remove-Item -Recurse -Force $tmpZip, $tmpUnpack -ErrorAction SilentlyContinue
+      New-Item -ItemType Directory -Force -Path $tmpUnpack | Out-Null
+
+      Write-Log "downloading $($m.id) ($($m.url))..."
+      Invoke-WebRequest -Uri $m.url -OutFile $tmpZip -UseBasicParsing
+      $actual = (Get-FileHash -Algorithm SHA256 -Path $tmpZip).Hash.ToLowerInvariant()
+      if ($actual -ne $m.sha256) { Fail "SHA-256 mismatch for $($m.id): expected $($m.sha256), got $actual" }
+      Write-Log "SHA-256 verified: $($m.sha256)"
+
+      Expand-Archive -Path $tmpZip -DestinationPath $tmpUnpack -Force
+
+      $modulePath = Join-Path $tmpUnpack $m.path
+      if (-not (Test-Path $modulePath)) { Fail "'$($m.path)' not found inside the $($m.id) archive" }
+
+      # Promote the staging tree into its content-addressed target, tolerating a concurrent install
+      # winning the race. NB: unlike POSIX `mv`, PowerShell Move-Item nests the source INTO an existing
+      # destination dir instead of failing, so after a move that succeeded we must detect+clean the
+      # nested result (the TOCTOU between Test-Path and Move-Item).
+      $nested = Join-Path $target (Split-Path $tmpUnpack -Leaf)
+      try {
+        Move-Item -Path $tmpUnpack -Destination $target -ErrorAction Stop
+        if (Test-Path $nested) { Write-Log "another install finished first; using existing tree"; Remove-Item -Recurse -Force $nested }
+      } catch {
+        if (Test-Path $target) { Write-Log "another install finished first; using existing tree"; Remove-Item -Recurse -Force $tmpUnpack -ErrorAction SilentlyContinue }
+        else { Fail "could not move unpacked tree into place: $target" }
+      }
+      Remove-Item -Force $tmpZip -ErrorAction SilentlyContinue
+
+      Write-Log "installed $($m.id)-$platform-$($m.version)-$sha12"
+      $absPaths[$m.id] = Join-Path $target $m.path
+    }
+
+    # -- hand off to the core with the module variables set only for that child --
+    $coreId = 'redvig'
+    if (-not $absPaths.ContainsKey($coreId)) { Fail "no core module ('redvig') was installed" }
+
+    $modIds = @()
+    $envNames = @{}
+    $prevValues = @{}
+    foreach ($m in $mods) {
+      $modIds += $m.id
+      $var = 'REDVIG_MODULE_' + ($m.id.ToUpper() -replace '-', '_')
+      $envNames[$m.id] = $var
+      $prevValues[$var] = [Environment]::GetEnvironmentVariable($var, 'Process')
+    }
+
+    Write-Log "registering redvig (redvig install redvig)..."
+    $prevModules = $env:REDVIG_MODULES
+    $exitCode = -1
+    foreach ($m in $mods) {
+      $env:[$envNames[$m.id]] = $absPaths[$m.id]
+    }
+    $env:REDVIG_MODULES = ($modIds -join ' ')
+    try {
+      $null | & $absPaths[$coreId] install redvig
+      $exitCode = $LASTEXITCODE
+    } finally {
+      foreach ($var in $envNames.Values) {
+        if ($prevValues[$var] -eq $null) { Remove-Item "Env:$var" -ErrorAction SilentlyContinue }
+        else { $env:[$var] = $prevValues[$var] }
+      }
+      if ($null -eq $prevModules) { Remove-Item Env:REDVIG_MODULES -ErrorAction SilentlyContinue }
+      else { $env:REDVIG_MODULES = $prevModules }
+    }
+    if ($exitCode -ne 0) { Fail "'redvig install redvig' failed (exit $exitCode) - the launcher could not register itself" }
+
+    # -- add the bin dir to this session's PATH (the install script owns no other PATH handling) --
+    if (($env:PATH -split ';') -notcontains $BinDir) { $env:PATH = "$BinDir;$env:PATH" }
+    Write-Log "redvig binary is ready."
+
+  }
+}
+finally {
+  # Restore the caller's progress preference so `irm | iex` leaves the session as it found it.
+  $ProgressPreference = $ProgressPreferencePrev
+}
