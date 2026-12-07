@@ -36,7 +36,7 @@ case "$os-$cpu" in
 esac
 
 asset="bazelisk-$os-$cpu"
-cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/bazelisk/$bazelisk_version"
+cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/redvig/bazelisk/$bazelisk_version"
 bazelisk="$cache_dir/$asset"
 
 file_sha256() {
