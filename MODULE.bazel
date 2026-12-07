@@ -16,6 +16,10 @@ bazel_dep(name = "rules_rust", version = "0.75.0")
 RUST_EDITION = "2024"
 RUST_VERSION = "1.99.1"
 
+# Release profile (rust.md): the toolchain's opt mode strips symbols.
+# fastbuild is deliberately left unstripped so test binaries stay debuggable.
+OPT_STRIP_LEVEL = {"dbg": "none", "fastbuild": "none", "opt": "symbols"}
+
 rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
 rust.toolchain(
     edition = RUST_EDITION,
@@ -27,9 +31,10 @@ rust.toolchain(
 # These calls replace the default rust_repository_set for the exec triples we
 # need musl support from (the default registration is popped), so each of
 # them must also re-register the native (non-musl) target. The first call
-# needs all of the attrs; subsequent calls of the same name only set name,
-# target_compatible_with, and target_triple (see the rules_rust
-# cross_compile_musl example).
+# carries the toolchain attrs (edition, exec_triple, versions); the musl
+# calls of the same name add their own target_compatible_with, target_triple
+# and strip_level (the rules_rust extension merges opt_level/strip_level
+# per target_triple in later calls).
 rust.repository_set(
     name = "rust_linux_x86_64",
     edition = RUST_EDITION,
@@ -41,6 +46,7 @@ rust.repository_set(
     ],
     target_triple = "x86_64-unknown-linux-gnu",
     versions = [RUST_VERSION],
+    strip_level = OPT_STRIP_LEVEL,
 )
 rust.repository_set(
     name = "rust_linux_x86_64",
@@ -50,6 +56,7 @@ rust.repository_set(
         "@platforms//os:linux",
     ],
     target_triple = "x86_64-unknown-linux-musl",
+    strip_level = OPT_STRIP_LEVEL,
 )
 rust.repository_set(
     name = "rust_linux_x86_64",
@@ -59,6 +66,7 @@ rust.repository_set(
         "@platforms//os:linux",
     ],
     target_triple = "aarch64-unknown-linux-musl",
+    strip_level = OPT_STRIP_LEVEL,
 )
 rust.repository_set(
     name = "rust_linux_aarch64",
@@ -71,6 +79,7 @@ rust.repository_set(
     ],
     target_triple = "aarch64-unknown-linux-gnu",
     versions = [RUST_VERSION],
+    strip_level = OPT_STRIP_LEVEL,
 )
 rust.repository_set(
     name = "rust_linux_aarch64",
@@ -80,6 +89,7 @@ rust.repository_set(
         "@platforms//os:linux",
     ],
     target_triple = "aarch64-unknown-linux-musl",
+    strip_level = OPT_STRIP_LEVEL,
 )
 rust.repository_set(
     name = "rust_macos_aarch64",
@@ -91,6 +101,7 @@ rust.repository_set(
     ],
     target_triple = "aarch64-apple-darwin",
     versions = [RUST_VERSION],
+    strip_level = OPT_STRIP_LEVEL,
 )
 rust.repository_set(
     name = "rust_macos_aarch64",
@@ -100,6 +111,7 @@ rust.repository_set(
         "@platforms//os:linux",
     ],
     target_triple = "x86_64-unknown-linux-musl",
+    strip_level = OPT_STRIP_LEVEL,
 )
 rust.repository_set(
     name = "rust_macos_aarch64",
@@ -109,6 +121,7 @@ rust.repository_set(
         "@platforms//os:linux",
     ],
     target_triple = "aarch64-unknown-linux-musl",
+    strip_level = OPT_STRIP_LEVEL,
 )
 
 # Windows static binaries (MSVC): built natively on the windows-2025 and
@@ -126,6 +139,7 @@ rust.repository_set(
     ],
     target_triple = "x86_64-pc-windows-msvc",
     versions = [RUST_VERSION],
+    strip_level = OPT_STRIP_LEVEL,
 )
 rust.repository_set(
     name = "rust_windows_aarch64",
@@ -137,6 +151,7 @@ rust.repository_set(
     ],
     target_triple = "aarch64-pc-windows-msvc",
     versions = [RUST_VERSION],
+    strip_level = OPT_STRIP_LEVEL,
 )
 
 use_repo(rust, "rust_toolchains")
@@ -164,9 +179,22 @@ register_toolchains("//tools/hugo:all")
 # rules_rust. The Cargo.lock in the cli/ workspace root is the single source of
 # truth: the exact versions and checksums come from there.
 crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
+# Cover every target triple this repo builds with. The Linux musl triples are
+# intentionally absent: rules_rust has no `@rules_rust//rust/platform:*-unknown-linux-musl`
+# config setting, so naming them here would put dead labels in the generated
+# select and break every platform. The musl builds are matched through the generic
+# linux-gnu config settings instead, the same way rules_rust matches aarch64-unknown-linux-gnu.
 crate.from_cargo(
     name = "crates",
     cargo_lockfile = "//cli:Cargo.lock",
     manifests = ["//cli:Cargo.toml"],
+    supported_platform_triples = [
+        "aarch64-apple-darwin",
+        "aarch64-unknown-linux-gnu",
+        "aarch64-pc-windows-msvc",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu",
+        "x86_64-unknown-nixos-gnu",
+    ],
 )
 use_repo(crate, "crates")

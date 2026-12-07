@@ -134,9 +134,9 @@ sh_test(
 # The install lane: build the musl binary and run `redvig install redvig`
 # inside ubuntu/debian/fedora/alpine containers as a non-root user with
 # bash/zsh/sh, then check a fresh login shell finds `redvig --version`.
-# Needs Docker; excluded by the default tag filter — CI runs it with
-# --test_tag_filters=requires-docker. macOS and Linux hosts only (the musl
-# binary is skipped on Windows hosts, like the other musl targets).
+# Needs Docker; excluded by the default tag filter — CI re-enables it with the
+# per-runner ci-linux config. macOS and Linux hosts only (the musl binary is
+# skipped on Windows hosts, like the other musl targets).
 sh_test(
     name = "docker_install",
     srcs = ["tests/docker_install.sh"],

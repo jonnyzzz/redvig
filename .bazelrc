@@ -30,12 +30,23 @@ try-import %workspace%/user.bazelrc
 # requires-network is never re-enabled here — the release workflow enables it
 # with its own filter. OS-specific lanes are additionally guarded by
 # target_compatible_with, so no test runs on an OS it was not written for.
-build:ci-linux --build_tag_filters=-requires-network
-test:ci-linux --test_tag_filters=-requires-network
+# ci-linux re-enables requires-docker + requires-shellcheck only (pwsh lanes
+# need Windows, and docker/shellcheck are Linux-only).
+build:ci-linux --build_tag_filters=-requires-network,-requires-pwsh
+test:ci-linux --test_tag_filters=-requires-network,-requires-pwsh
 
+# ci-macos re-enables nothing today — shellcheck is Linux-only, and no other
+# tagged lane needs anything special on macOS.
 build:ci-macos --build_tag_filters=-requires-docker,-requires-shellcheck,-requires-pwsh,-requires-network
 test:ci-macos --test_tag_filters=-requires-docker,-requires-shellcheck,-requires-pwsh,-requires-network
 
+# ci-windows re-enables requires-pwsh only.
 build:ci-windows --build_tag_filters=-requires-docker,-requires-shellcheck,-requires-network
 test:ci-windows --test_tag_filters=-requires-docker,-requires-shellcheck,-requires-network
 
+# Release profile: fat LTO, one codegen unit, symbols stripped, opt-level 3
+# (the toolchain's opt mode). CI builds the binary with --config=release.
+# Tests and plain local builds stay on the default fastbuild.
+build:release --compilation_mode=opt
+build:release --@rules_rust//rust/settings:lto=fat
+build:release --@rules_rust//rust/settings:codegen_units=1

@@ -35,9 +35,10 @@ jobs:
 
   cli:
     # Matrix build of the redvig CLI for every target triple. Each runner
-    # runs the hermetic test suite (with the per-runner CI config that
-    # re-enables only the tags the runner has), builds for its own native
-    # triple, and uploads the binary. Linux legs additionally build the
+    # runs the test suite with the per-runner CI config that re-enables only
+    # the tags the runner has (Linux legs re-enable requires-docker and
+    # requires-shellcheck, so the Docker lanes run exactly once here), builds
+    # for its own native triple, and uploads the binary. Linux legs build the
     # static musl binary (*-unknown-linux-musl), which is what ships.
     needs: [version]
     runs-on: ${{ matrix.runner }}
@@ -48,32 +49,32 @@ jobs:
           - runner: ubuntu-24.04
             triple: x86_64-unknown-linux-musl
             bin: bazel-bin/cli/redvig
-            build: ./bazelw build //cli:redvig --config=ci --platforms=//platforms:linux_x86_64_musl
+            build: ./bazelw build //cli:redvig --config=ci --config=release --platforms=//platforms:linux_x86_64_musl
             test: ./bazelw test --config=ci --config=ci-linux //...
             osarch: linux-x64
           - runner: ubuntu-24.04-arm
             triple: aarch64-unknown-linux-musl
             bin: bazel-bin/cli/redvig
-            build: ./bazelw build //cli:redvig --config=ci --platforms=//platforms:linux_aarch64_musl
+            build: ./bazelw build //cli:redvig --config=ci --config=release --platforms=//platforms:linux_aarch64_musl
             test: ./bazelw test --config=ci --config=ci-linux //...
             osarch: linux-arm64
           - runner: macos-15
             triple: aarch64-apple-darwin
             bin: bazel-bin/cli/redvig
-            build: ./bazelw build //cli:redvig --config=ci
+            build: ./bazelw build //cli:redvig --config=ci --config=release
             test: ./bazelw test --config=ci --config=ci-macos //...
             osarch: macos-arm64
           - runner: windows-2025
             triple: x86_64-pc-windows-msvc
             bin: bazel-bin/cli/redvig.exe
-            build: .\bazelw.cmd build //cli:redvig --config=ci
+            build: .\bazelw.cmd build //cli:redvig --config=ci --config=release
             test: .\bazelw.cmd test --config=ci --config=ci-windows //...
             osarch: windows-x64
             registry-test: "1"
           - runner: windows-11-arm
             triple: aarch64-pc-windows-msvc
             bin: bazel-bin/cli/redvig.exe
-            build: .\bazelw.cmd build //cli:redvig --config=ci
+            build: .\bazelw.cmd build //cli:redvig --config=ci --config=release
             test: .\bazelw.cmd test --config=ci --config=ci-windows //...
             osarch: windows-arm64
             registry-test: "1"
@@ -116,33 +117,21 @@ jobs:
             exit 1
           fi
           echo "--version OK: $actual"
+      # The release profile (fat LTO, one codegen unit, symbols stripped,
+      # opt-level 3) must hold: the uploaded binary is asserted stripped.
+      - name: Assert the binary is stripped (Linux)
+        if: contains(matrix.runner, 'ubuntu')
+        shell: bash
+        run: |
+          out="$(file ${{ matrix.bin }})"
+          echo "$out"
+          ! echo "$out" | grep -qi "debug_info"
+      # NOTE: the artifact is intentionally the raw binary for now — the
+      # archive (binary + THIRD-PARTY-NOTICES.txt) is a packaging step in the
+      # archive-build PR; see specs/build/bazel.md §How CI builds the archives.
       - name: Upload the binary
         uses: actions/upload-artifact@v7
         with:
           name: redvig-${{ needs.version.outputs.version }}-${{ matrix.osarch }}
           path: ${{ matrix.bin }}
           retention-days: 30
-
-  cli-docker:
-    # The Docker lanes on the two Linux legs: the musl static check (binary
-    # runs on alpine, debian, fedora) and the install lane (install redvig
-    # inside ubuntu, debian, fedora and alpine as a non-root user, then a
-    # fresh login shell finds redvig --version).
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-24.04
-          - runner: ubuntu-24.04-arm
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: bazel-contrib/setup-bazel@0.19.2
-        with:
-          bazelisk-cache: true
-          disk-cache: cli-docker-${{ matrix.runner }}
-          repository-cache: true
-      - name: Run the Docker lanes
-        run: ./bazelw test --config=ci --config=ci-linux //cli:docker_static_check //cli:docker_install
