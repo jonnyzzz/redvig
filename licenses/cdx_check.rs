@@ -8,41 +8,28 @@
 // Copyright 2025-2026 Eugene Petrenko (mcp@jonnyzzz.com); Copyright 2025-2026 JetBrains.
 // Use of this source code is governed by the Apache 2.0 license.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use runfiles::find_runfiles_dir;
+use runfiles::Runfiles;
 use serde_json::Value;
 
 const ALLOWED_USAGE: [&str; 5] = ["bundled", "downloaded", "derived-source", "build-tool", "website"];
 
-/// The directory the main repo's runfiles live under (the `_main` canonical
-/// name in bzlmod), read from the `_repo_mapping` next to the runfiles tree.
-fn main_repo_dir(dir: &Path, repo: &str) -> PathBuf {
-    let mapping = std::fs::read_to_string(dir.join("_repo_mapping")).unwrap_or_default();
-    for line in mapping.lines() {
-        let mut parts = line.splitn(3, ',');
-        let _source_repo = parts.next().unwrap_or("");
-        let apparent = parts.next().unwrap_or("");
-        let target = parts.next().unwrap_or("");
-        if !apparent.is_empty() && !target.is_empty() && apparent == repo {
-            return PathBuf::from(target);
-        }
-    }
-    // `_main` is the universal canonical name of the main workspace.
-    PathBuf::from("_main")
-}
-
 /// Paths of every `licenses/*.cdx.json` passed via the CDX_FILES env var.
-/// Resolved through the Bazel runfiles tree, like the binary in the CLI
-/// integration test.
+/// Resolved through the Bazel runfiles tree like the binary in the CLI
+/// integration test: rlocationpaths carry the repo alias, which the rules_rust
+/// runfiles library resolves for both directory- and manifest-based runfiles
+/// (Windows uses the latter).
 fn data_files() -> Vec<PathBuf> {
     let raw = std::env::var("CDX_FILES").expect("CDX_FILES is not set: only Bazel sets this");
     let repo = option_env!("REPOSITORY_NAME").expect("REPOSITORY_NAME is not set: only Bazel sets this");
-    let dir = find_runfiles_dir().expect("failed to locate Bazel runfiles");
-    let main_dir = main_repo_dir(&dir, repo);
+    let r = Runfiles::create().expect("failed to locate Bazel runfiles");
     raw.split(' ')
         .filter(|s| !s.trim().is_empty())
-        .map(|p| dir.join(&main_dir).join(p))
+        .map(|p| {
+            r.rlocation_from(p, repo)
+                .unwrap_or_else(|| panic!("failed to locate license file in runfiles: {p}"))
+        })
         .collect()
 }
 
@@ -55,7 +42,7 @@ fn str_field<'a>(obj: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 /// Collect every validation error for one file. Empty means valid.
-fn check(fpath: &Path) -> Vec<String> {
+fn check(fpath: &std::path::Path) -> Vec<String> {
     let mut errors = Vec::new();
 
     let text = match std::fs::read_to_string(fpath) {

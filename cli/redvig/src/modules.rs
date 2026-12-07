@@ -174,9 +174,13 @@ mod tests {
 
     #[test]
     fn nonexistent_path_is_rejected() {
+        // A unique absolute path we never create: absolute on every platform,
+        // and guaranteed nonexistent.
+        let path = tempdir_path("modules-nonexistent").join("redvig");
+        let _ = std::fs::remove_dir_all(&path);
         let err = load_modules(
             "redvig",
-            vars(&[("REDVIG_MODULE_REDVIG", "/no-such-dir/redvig")]),
+            vars(&[("REDVIG_MODULE_REDVIG", path.to_str().unwrap())]),
         )
         .unwrap_err();
         assert!(

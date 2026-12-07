@@ -23,5 +23,5 @@ rust_test(
         "@rules_rust//rust/runfiles",
     ],
     data = [":licenses"],
-    env = {"CDX_FILES": "$(rootpaths :licenses)"},
+    env = {"CDX_FILES": "$(rlocationpaths :licenses)"},
 )
