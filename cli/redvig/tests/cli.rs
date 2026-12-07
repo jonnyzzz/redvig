@@ -326,3 +326,111 @@ fn version_and_help_never_leak_to_stdout_on_error_paths() {
     assert!(out.stdout.is_empty());
     assert_eq!(out.status.code(), Some(2));
 }
+#[cfg(windows)]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn cmd_launcher_is_ascii_crlf_and_idempotent() {
+        let home = temp_home("cmd-launcher");
+        let binaries = home.join("binaries/redvig-windows-x86_64-0.1.0-abcdef123456");
+        std::fs::create_dir_all(&binaries).unwrap();
+        let core = binaries.join("redvig.exe");
+        std::fs::write(&core, "fake core\n").unwrap();
+        let extra = [
+            ("REDVIG_MODULES", "redvig"),
+            ("REDVIG_MODULE_REDVIG", core.to_str().unwrap()),
+        ];
+        let out = run_with_home(&home, &["install", "redvig"], &extra);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "install failed: {out:?}\n{stderr}");
+        let launcher = home.join(".redvig/bin/redvig.cmd");
+        assert!(launcher.is_file(), "launcher must be written");
+        let raw = std::fs::read(&launcher).unwrap();
+        assert!(raw.iter().all(|b| *b < 0x80), "launcher must be pure ASCII");
+        assert!(String::from_utf8_lossy(&raw).contains("\r\n"), "launcher must be CRLF");
+        let content = String::from_utf8(raw).unwrap();
+        assert!(content.contains("rem redvig launcher version: "), "{content}");
+        assert!(content.contains("set \"REDVIG_MODULE_REDVIG=%~dp0.."), "{content}");
+        assert!(content.contains("\"%REDVIG_MODULE_REDVIG%\" %*"), "{content}");
+
+        // Idempotent: a second run leaves the file untouched.
+        let before = content.clone();
+        let out2 = run_with_home(&home, &["install", "redvig"], &extra);
+        assert!(out2.status.success(), "second install failed: {out2:?}");
+        let after = String::from_utf8_lossy(&std::fs::read(&launcher).unwrap()).to_string();
+        assert_eq!(before, after, "run twice must not change the file");
+
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    /// CI-only: run the real PowerShell registry snippet. Skipped elsewhere.
+    #[test]
+    fn real_registry_path_registration_on_ci() {
+        if std::env::var("REDVIG_CI_REAL_REGISTRY").ok().as_deref() != Some("1") {
+            return; // skipped everywhere except the CI Windows runner
+        }
+        // Read the user PATH before the install.
+        let out = std::process::Command::new("powershell")
+            .arg("-NoProfile")
+            .arg("-NonInteractive")
+            .arg("-Command")
+            .arg("[Environment]::GetEnvironmentVariable('Path','User')")
+            .output()
+            .expect("powershell failed");
+        let before = String::from_utf8_lossy(&out.stdout).to_string();
+
+        let home = temp_home("real-registry");
+        let binaries = home.join("binaries/redvig-windows-x86_64-0.1.0-abcdef123456");
+        std::fs::create_dir_all(&binaries).unwrap();
+        let core = binaries.join("redvig.exe");
+        std::fs::write(&core, "fake core\n").unwrap();
+        let extra = [
+            ("REDVIG_MODULES", "redvig"),
+            ("REDVIG_MODULE_REDVIG", core.to_str().unwrap()),
+            // Do NOT set REDVIG_NO_PATH_REGISTRATION: this test exercises the real snippet.
+        ];
+        let mut cmd = Command::new(binary_path());
+        cmd.args(["install", "redvig"])
+            .env_clear()
+            .env("HOME", home.to_string_lossy().to_string())
+            .env("USERPROFILE", home.to_string_lossy().to_string())
+            .env("PATH", "C:\\Windows"); // keep it empty-ish
+        for (k, v) in &extra {
+            cmd.env(k, v);
+        }
+        cmd.env_remove("REDVIG_NO_PATH_REGISTRATION");
+        let out = cmd.output().expect("install failed to run");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "install failed: {out:?}\n{stderr}");
+
+        // The temp bin dir must now appear in the user PATH.
+        let out = std::process::Command::new("powershell")
+            .arg("-NoProfile")
+            .arg("-NonInteractive")
+            .arg("-Command")
+            .arg("[Environment]::GetEnvironmentVariable('Path','User')")
+            .output()
+            .expect("powershell failed");
+        let after = String::from_utf8_lossy(&out.stdout).to_string();
+        let bin_dir = home.join(".redvig").join("bin").to_string_lossy().to_string();
+        assert!(
+            after.to_lowercase().contains(&bin_dir.to_lowercase()),
+            "the temp bin dir must be registered on the user PATH:\n{after}"
+        );
+
+        // Restore the original value.
+        let mut cmd = Command::new("powershell");
+        cmd.arg("-NoProfile")
+            .arg("-NonInteractive")
+            .arg("-Command")
+            .arg(format!(
+                "[Environment]::SetEnvironmentVariable('Path', '{}', 'User')",
+                before.trim_end_matches('\r').replace('\'', "''")
+            ))
+            .output()
+            .expect("restore failed");
+
+        std::fs::remove_dir_all(&home).ok();
+    }
+}
