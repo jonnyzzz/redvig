@@ -1,7 +1,9 @@
 # Windows native install-script lane (CI): runs the rendered install.ps1
 # against a local HTTPS fixture (the CI-built redvig.exe packaged as a zip,
-# served by the runner — no real network) under BOTH powershell.exe 5.1 and
-# pwsh 7. Checks: fresh install (launcher + ASCII + version stamp +
+# served by python over the runner — no real network) under BOTH
+# powershell.exe 5.1 and pwsh 7. The fixture uses a test CA + server cert
+# generated with openssl (same shape as the POSIX host fixtures), imported
+# into CurrentUser\Root so Invoke-WebRequest trusts it. Checks: fresh install (launcher + ASCII + version stamp +
 # --version via the documented cmd.exe form), idempotent re-run, PATH
 # registry type preserved (REG_SZ and REG_EXPAND_SZ), and restoration of the
 # user's registry + environment around the whole run.
@@ -210,18 +212,27 @@ try {
   $size = (Get-Item -LiteralPath $archivePath).Length
   Step "fixture archive: $fixtureName ($size bytes)"
 
-  # 2. self-signed test cert, imported into CurrentUser\Root
-  $cert = New-SelfSignedCertificate -Subject 'CN=localhost' -DnsName 'localhost' -KeyUsage DigitalSignature -KeyExportPolicy Exportable -HashAlgorithm SHA256 -NotAfter (Get-Date).AddDays(1) -CertStoreLocation 'Cert:\CurrentUser\My'
-  $certPem = "-----BEGIN CERTIFICATE-----`r`n" + [Convert]::ToBase64String($cert.RawData) + "`r`n-----END CERTIFICATE-----`r`n"
-  $rsa = $cert.PrivateKey
-  if ($null -eq $rsa) { Fail "could not get the private key from the cert" }
-  $keyPem = "-----BEGIN RSA PRIVATE KEY-----`r`n" + [Convert]::ToBase64String($rsa.ExportRSAPrivateKey()) + "`r`n-----END RSA PRIVATE KEY-----"
-  $certFile = Join-Path $workDir "server.crt"
-  $keyFile = Join-Path $workDir "server.key"
-  Set-Content -LiteralPath $certFile -Value $certPem -NoNewline | Out-Null
-  Set-Content -LiteralPath $keyFile -Value $keyPem -NoNewline | Out-Null
-  Import-Certificate -FilePath $certFile -CertStoreLocation 'Cert:\CurrentUser\Root' | Out-Null
-  Step "test cert imported (CurrentUser\Root)"
+  # 2. test CA + server cert via openssl (identical to the POSIX fixture lanes),
+  # imported into CurrentUser\Root so Invoke-WebRequest trusts the chain.
+  $opensslCmd = Get-Command openssl -ErrorAction SilentlyContinue
+  if (-not $opensslCmd) { Fail "openssl not on PATH - needed to generate the test CA (install Git for Windows, or use a runner image that ships it)" }
+  $caCrt = Join-Path $workDir "ca.crt"
+  $caKey = Join-Path $workDir "ca.key"
+  $serverCrt = Join-Path $workDir "server.crt"
+  $serverKey = Join-Path $workDir "server.key"
+  $serverCsr = Join-Path $workDir "server.csr"
+  $extFile = Join-Path $workDir "server.ext"
+  openssl req -x509 -newkey rsa:2048 -keyout $caKey -out $caCrt -days 1 -nodes -subj "/CN=redvig-test-ca" 2>$null | Out-Null
+  if ($LASTEXITCODE -ne 0) { Fail "openssl CA generation failed (exit $LASTEXITCODE)" }
+  openssl req -newkey rsa:2048 -keyout $serverKey -out $serverCsr -nodes -subj "/CN=127.0.0.1" 2>$null | Out-Null
+  if ($LASTEXITCODE -ne 0) { Fail "openssl server CSR failed (exit $LASTEXITCODE)" }
+  Set-Content -LiteralPath $extFile -Value "[san]`r`nsubjectAltName=IP:127.0.0.1`r`n" -Encoding ascii -NoNewline
+  openssl x509 -req -in $serverCsr -CA $caCrt -CAkey $caKey -CAcreateserial -out $serverCrt -days 1 -extensions san -extfile $extFile 2>$null | Out-Null
+  if ($LASTEXITCODE -ne 0) { Fail "openssl signing failed (exit $LASTEXITCODE)" }
+  $certFile = $serverCrt
+  $keyFile = $serverKey
+  Import-Certificate -FilePath $caCrt -CertStoreLocation 'Cert:\CurrentUser\Root' | Out-Null
+  Step "test CA imported (CurrentUser\Root)"
 
   # 3. python ssl server over the fixtures dir
   $serverPy = Join-Path $workDir "server.py"
