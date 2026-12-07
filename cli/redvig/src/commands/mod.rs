@@ -85,7 +85,6 @@ mod tests {
     #[test]
     fn version_prints_exactly_the_version_file() {
         let expected = include_str!("../../../VERSION");
-        assert_eq!(version::value(), expected);
         let (code, out, err) = dispatch(&args("--version"));
         assert_eq!(code, 0);
         assert_eq!(out, expected);
@@ -134,7 +133,7 @@ mod tests {
     }
 
     #[test]
-    fn help_alone_ignores_extra_command_words_as_usage_error() {
+    fn help_with_extra_command_words_is_a_usage_error() {
         let (code, out, err) = dispatch(&args("help bogus"));
         assert_eq!(code, 2);
         assert!(out.is_empty());

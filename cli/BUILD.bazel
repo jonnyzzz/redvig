@@ -47,6 +47,14 @@ platform_transition_binary(
         "@platforms//cpu:x86_64": "//platforms:linux_x86_64_musl",
         "//conditions:default": "//platforms:linux_aarch64_musl",
     }),
+    # Linux and macOS hosts only: the musl transition target is skipped on
+    # Windows hosts (where the musl toolchain can't be resolved) via pattern
+    # expansion, and is still built explicitly elsewhere.
+    target_compatible_with = select({
+        "@platforms//os:osx": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
 )
 
 sh_test(
@@ -54,8 +62,11 @@ sh_test(
     srcs = ["tests/docker_static_check.sh"],
     args = ["$(rootpath :redvig_musl)"],
     data = [":redvig_musl"],
-    # No target_compatible_with: the musl binary is built via a platform
-    # transition for the host's CPU, so the check itself runs on the host
-    # (macOS and Linux alike; it is not a Layer 2 script-lane test).
+    # Linux and macOS hosts only (see redvig_musl); skipped on Windows hosts.
+    target_compatible_with = select({
+        "@platforms//os:osx": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
     tags = ["requires-docker", "no-remote-exec"],
 )
