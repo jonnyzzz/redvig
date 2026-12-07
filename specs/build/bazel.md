@@ -16,9 +16,10 @@ which reads `.bazelversion` and downloads that Bazel. We commit a tiny wrapper a
 | `bazelw` (POSIX `sh`) and `bazelw.cmd` (Windows) | Download Bazelisk `v1.31.0` for this OS and CPU, check its SHA-256, cache it in `~/.cache/redvig/bazelisk/` (`%LOCALAPPDATA%\redvig\bazelisk\` on Windows), and run it with the given arguments |
 | `.bazelversion` | Pins Bazel (`9.3.3`). Bazelisk downloads it into `~/.cache/bazelisk/` and checks Bazel's signature |
 
-What the machine needs: `sh`, `curl` or `wget`, and `sha256sum` or `shasum`. No Docker, no Hugo, no
-JDK, no Rust. The toolchain is pinned and fetched by Bazel ([rust.md](../cli/rust.md)). These are the
-same tools the install scripts need ([install-scripts.md](../distribution/install-scripts.md)).
+What the machine needs: `sh`, `curl` or `wget`, and `sha256sum` or `shasum`. No toolchains to install —
+the Hugo binary and the Rust toolchain (pinned, both fetched by Bazel) are the only toolchains, so the
+machine needs nothing else. These are the same tools the install scripts need
+([install-scripts.md](../distribution/install-scripts.md)).
 
 To upgrade: change `.bazelversion`. To upgrade Bazelisk: change the version and the four (plus two
 Windows) hashes in the wrappers, using the `digest` values from the GitHub release.
@@ -33,23 +34,30 @@ BUILD.bazel                     the root package
 tools/hugo/                     Hugo toolchain: pinned binaries (extensions.bzl), rules (defs.bzl), action script
 tools/install_scripts/defs.bzl  the Starlark `install_scripts` rule definition
 website/BUILD.bazel             //website:site, //website:site_test, //website:dev
-cli/                            Rust workspace: redvig (the core), installgen (the generator), testing (the fake core)
-dist/install/                   install.sh / install.ps1 templates, the module table, the `install_scripts` rule usage, the rendered outputs, and their tests (//dist/install:*_test)
+cli/                            Rust workspace: redvig (the core), installgen (the generator), testing
+                                (the fake cores), VERSION (the release version)
+dist/install/                   install.sh / install.ps1 templates, the module table, the `install_scripts` rule usage, the rendered outputs, their tests (//dist/install:*_test), and the committed `.sig` files (//dist/install/release:*)
+licenses/                       one CycloneDX file per third-party component + the licenses:*_test checks
 ```
 
 | Target | What it does |
 |---|---|
 | `//website:site` | The production site as a directory, `bazel-bin/website/site/` |
-| `//website:site_test` | Checks pages, `CNAME`, and assets in the built site |
+| `//website:site_test` | Checks pages, `CNAME`, assets, and each committed `.sig` (`//dist/install/release`) against the rendered script it ships with |
 | `//website:dev` | `bazel run` it for the live-reload preview (`-- PORT` to change the port) |
 | `//cli/redvig` | The core binary, one per target (toolchain-pinned, static musl for Linux) |
 | `//cli/redvig:test` | The Rust unit tests, one per target |
-| `//cli/installgen` | The install-script generator binary |
+| `//cli/installgen` | The install-script generator binary — `render` (pure) and `validate` (release-time) modes |
 | `//cli/installgen:test` | The generator's own unit tests |
-| `//cli/testing:fake_core` | The test-only fake core (Windows script-test fixture) |
+| `//cli/testing:fake_core` | The test-only fake core, Windows script-test fixture (named `redvig.exe`) |
+| `//cli/testing:fake_core_sh` | The test-only POSIX fake core, a tiny executable `sh` script (named `redvig`) |
 | `//dist/install:install.sh` / `//dist/install:install.ps1` | The rendered install scripts, from `dist/install/` by `//cli/installgen` via the `install_scripts` rule |
 | `//licenses:*_test` | The CycloneDX 1.6 schema and required-fields checks on `licenses/*.cdx.json` |
 | `//dist/install:*_test` | The script-lane and lint tests on the rendered scripts (`sh -n`, shellcheck, PSScriptAnalyzer, Docker lanes) |
+
+(The `//licenses:*_test` target lives in the target state here; the `licenses/BUILD.bazel` it needs —
+with an actual `*_test` rule, not just the committed filegroup — lands with the first implementation PR,
+as do every other Rust target.)
 
 ## How the website builds
 
@@ -91,11 +99,12 @@ The [test strategy](../distribution/test-strategy.md) maps onto Bazel like this:
 
 | Piece | Bazel shape |
 |---|---|
-| `render(templates, version, modules)` generator | A Rust binary target (`//cli/installgen`) and a Starlark rule `install_scripts(templates, module_table)` (`tools/install_scripts/defs.bzl`) that calls it and checks the output |
-| Rendered `install.sh` / `install.ps1` | Outputs of that rule (`//dist/install:install.sh`, `//dist/install:install.ps1`). `//website:site` takes them as inputs, so the site always ships the scripts it was tested with |
+| `render(templates, version, modules)` generator | A Rust binary target (`//cli/installgen`, `render` mode) and a Starlark rule `install_scripts(templates, module_table)` (`tools/install_scripts/defs.bzl`) that calls it and checks the output. The build runs `render` only — it never downloads, never checks `path` against archive bytes, and never touches the network |
+| `validate` the archives | The release-time mode of `//cli/installgen` — given the archives (local files or downloaded URLs), checks size, SHA-256, `path` existence, and the license id — a release-workflow step tagged `requires-network`, never part of a Bazel target |
+| Rendered `install.sh` / `install.ps1` | Outputs of that rule (`//dist/install:install.sh`, `//dist/install:install.ps1`). `//website:site` takes them as inputs, so the site always ships the scripts it was tested with — the rendered scripts are the only source; nothing is committed to `website/static/` for them. The site test checks each committed `.sig` (`//dist/install/release`) against the rendered script it ships with — once signing lands; until then no `.sig` is published and auto-update is off |
 | Layer 1: Rust unit tests, script text, licenses | `rules_rust` tests (`//cli/...`, `//licenses:*_test`), on every OS. They are hermetic and cacheable |
 | Layer 1b: script lint (`sh -n`) | A plain `sh_test` (`//dist/install:*_test`), on every OS. It is hermetic and cacheable |
-| Layer 1b: script lint (shellcheck, PSScriptAnalyzer) | `sh_test` wrapping the host tool, tagged `requires-shellcheck` / `requires-pwsh` and carrying `target_compatible_with` (`linux`/`macos` / `windows`). They run in CI where the tools are present; `sh -n` and the CycloneDX checks run everywhere |
+| Layer 1b: script lint (shellcheck, PSScriptAnalyzer) | `sh_test` wrapping the host tool, tagged `requires-shellcheck` / `requires-pwsh` and carrying `target_compatible_with` (`linux` / `windows` — shellcheck runs on Linux only, because the scripts are identical everywhere). The `sh_test` carries `local = True` and `env_inherit = ["PATH"]`, so the host tool is found under `--incompatible_strict_action_env`; the first implementation PR verifies one real target early. They run in CI where the tools are present; `sh -n` and the CycloneDX checks run everywhere |
 | Layer 2: container lanes (ubuntu, debian, fedora, alpine) | `sh_test` with `tags = ["requires-docker", "no-remote-exec"]`, `target_compatible_with = ["@platforms//os:linux"]`, and images pinned by digest. This is where Docker belongs: the container is the thing under test. Find `docker` through a repository rule that also passes `DOCKER_HOST` and `DOCKER_CONTEXT` |
 | Layer 3: native macOS | Tests with `target_compatible_with = ["@platforms//os:macos"]`. They are skipped elsewhere and run on the macOS runner |
 | Layer 4: native Windows | Tests with `target_compatible_with = ["@platforms//os:windows"]`. `powershell.exe` and `pwsh` come from the host, tagged `requires-pwsh` |
@@ -103,24 +112,27 @@ The [test strategy](../distribution/test-strategy.md) maps onto Bazel like this:
 
 ## Test selection: tags and CI configs
 
-Four tags are defined and used in exactly this file and in [test-strategy.md](../distribution/test-strategy.md):
+Four tags are defined and used in exactly this file and in [test-strategy.md](../distribution/test-strategy.md),
+plus `manual` on the Layer 5 targets, which keeps them out of wildcard expansion:
 
 - `requires-docker` — needs a Docker daemon. Layer 2.
-- `requires-shellcheck` — needs `shellcheck` on the host. Layer 1b lint on Linux/macOS.
+- `requires-shellcheck` — needs `shellcheck` on the host. Layer 1b lint on Linux.
 - `requires-pwsh` — needs `pwsh` (or `powershell.exe`) on the host. Layer 1b lint and Layer 4 lanes on Windows.
-- `requires-network` — reaches the network. Layer 5, release checks only.
+- `requires-network` — reaches the network. Layer 5 and `installgen validate`, release checks only.
 
 `.bazelrc` excludes them by default (`build --build_tag_filters=...` and `test --test_tag_filters=...`),
 so plain `./bazelw test //...` is hermetic and passes on a dev machine with no extra tools. CI passes
 `--config=ci` for the shared settings (lockfile check, color, timestamps) plus a per-runner config that
 re-enables only what the runner has — `--config=ci-linux` on the Linux runners (re-enables
-`requires-docker` and `requires-shellcheck`), `--config=ci-macos` on macOS (re-enables
-`requires-shellcheck`), `--config=ci-windows` on Windows (re-enables `requires-pwsh`). `requires-network`
-is never re-enabled by a per-runner config — the release workflow enables it with its own filter.
+`requires-docker` and `requires-shellcheck`), `--config=ci-macos` on macOS (re-enables nothing today —
+shellcheck is Linux-only, and nothing else needs a tagged lane), `--config=ci-windows` on Windows
+(re-enables `requires-pwsh`). `requires-network` is never re-enabled by a per-runner config — the release
+workflow enables it with its own filter.
 
 OS-specific tests also carry `target_compatible_with` (e.g. Layer 3 and 4), so a test never runs on an
-OS it was not written for even when a tag is re-enabled. No other tags are used; a test that needs a
-tool is either tagged or is written to be skipped on that OS.
+OS it was not written for even when a tag is re-enabled. No other tags are used beyond the `manual`
+marker on the release checks; a test that needs a tool is either tagged or is written to be skipped on
+that OS.
 
 The CI matrix is `./bazelw test --config=ci --config=ci-<os> //...` on the runner that matches each
 target (`ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15`, `windows-2025`, `windows-11-arm`), each with the
@@ -131,12 +143,16 @@ through `--config=ci`.
 ### The generator: Rust binary, not a Starlark rule
 
 The generator is a Rust binary (`//cli/installgen`), and the Bazel side is a thin rule that passes
-the templates, `VERSION`, and the module table to it. The alternative — a Starlark/shell macro that
-renders the scripts — was dropped: the render logic is real (escaping literals for shell and
-PowerShell, rejecting bad module tables, checking placeholders, enforcing ASCII), it has unit tests,
-and it must stay in lockstep with `cli/redvig`'s version constant. One language for both binaries, one
-set of tests, one Bazel target graph. A ShellRule would duplicate that logic in a second language and
-be untestable.
+the templates, `VERSION`, and the module table to its `render` mode. The alternative — a
+Starlark/shell macro that renders the scripts — was dropped: the render logic is real (escaping
+literals for shell and PowerShell, rejecting bad module tables, checking placeholders, enforcing
+ASCII), it has unit tests, and it must stay in lockstep with `cli/redvig`'s version constant. One
+language for both binaries, one set of tests, one Bazel target graph. A ShellRule would duplicate that
+logic in a second language and be untestable.
+
+The `validate` mode — given the release archives, checking size, SHA-256, `path` existence, and the
+license id — is separate, release-time, and runs in the release workflow (tagged `requires-network`);
+it is never a Bazel action.
 
 ### The core
 
@@ -175,14 +191,23 @@ same target builds all five archives; the triple comes from the toolchain config
 `THIRD-PARTY-NOTICES.txt` generated from `/licenses`, and uploads it as a workflow artifact. The
 archive name and the binary's `--version` output both come from the `VERSION` constant.
 
+On Linux, the unpacked binary is also asserted static — `ldd` / `file` on the unpacked binary — before
+it is packaged (this is the [ldd / file] check named in [rust.md](../cli/rust.md)).
+
 ## CI
 
 - `.github/workflows/ci.yml` (as committed, on this branch) runs `./bazelw test --config=ci //...` on
   `ubuntu-latest` only. The first implementation PR must rewrite it as the five-runner matrix above,
   with `--config=ci --config=ci-<os>` on each runner, the archive build and upload of the section
   above, and the Layer 5-free hermetic default. Until then, the specs describe the target state.
-- `.github/workflows/pages.yml` builds and tests `//website/...` and uploads `bazel-bin/website/site/`.
-- Both use `bazel-contrib/setup-bazel` only for its caches (Bazelisk, disk, and repository caches). The
-  build itself still goes through `./bazelw`.
+- `.github/workflows/pages.yml` builds and tests `//website/...` (which builds the rendered scripts
+  and checks each committed `.sig` against the rendered script) and uploads
+  `bazel-bin/website/site/`. Its `paths:` include `website/**`, `dist/**`, `cli/**`, and `tools/**`, so
+  script or generator changes trigger a rebuild.
+- A separate release workflow runs the `requires-network` release checks: `installgen validate` over
+  the release archives, the vendor signatures, the previous-release-verifier `.sig` check, and the
+  deploy-blocking CI checks — all manual, all tagged `requires-network`.
+- Both workflows use `bazel-contrib/setup-bazel` only for its caches (Bazelisk, disk, and repository
+  caches). The build itself still goes through `./bazelw`.
 - Later, a remote cache (for example BuildBuddy, EngFlow, or `bazel-remote`) can be added with a
   `--config=remote` block in `.bazelrc`.

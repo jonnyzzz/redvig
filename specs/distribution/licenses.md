@@ -39,4 +39,6 @@ earlier private projects, needs no file.
   with the `usage: bundled` file.
 - The components our build and release use, each with the `usage: build-tool` file: the pinned Hugo
   release binary (`tools/hugo/extensions.bzl`), `rules_rust`, `crate_universe`, the pinned Rust
-  toolchain, `rules_shell`, Bazelisk and Bazel, and OpenSSH (used by the release to sign).
+  toolchain, `rules_shell`, Bazelisk and Bazel, the toolchain wrapper (`bazelw`),
+  `bazel-contrib/setup-bazel` (used by the CI and Pages workflows), and OpenSSH (used by the release
+  to sign).

@@ -11,13 +11,26 @@ runtime module ships.
 
 ## Module table
 
-The table lives at `dist/install/modules.json` — the generator's release-time input, baked into the
-rendered scripts by the `install_scripts` rule (see [../build/bazel.md](../build/bazel.md)). One
-top-level `platforms` map, keyed by platform id (`linux-x64`, `linux-arm64`, `macos-arm64`,
-`windows-x64`, `windows-arm64`); each value is an ordered list of rows with exactly the fields below.
-The generator validates the rows and the build fails on a bad id, a non-HTTPS or `latest` URL, an
-unknown `format`, `zip` outside Windows, an absolute or `..` `path`, a `path` missing from the archive,
-or a third-party module without a `license` id.
+The table lives at `dist/install/modules.json` — baked into the rendered scripts by the
+`install_scripts` rule (see [../build/bazel.md](../build/bazel.md)). One top-level `platforms` map,
+keyed by platform id (`linux-x64`, `linux-arm64`, `macos-arm64`, `windows-x64`, `windows-arm64`); each
+value is an ordered list of rows with exactly the fields below. The canonical archive URL for our own (the core) modules is
+`https://github.com/jonnyzzz/redvig/releases/download/v<version>/redvig-<version>-<os>-<arch>.<format>`
+(`.zip` on Windows, `.tar.gz` elsewhere) — an implementer should not guess a different pattern;
+third-party vendor modules carry the vendor's own fixed `https://` URL.
+
+The generator has two modes (see [install-scripts.md](install-scripts.md) § Generation):
+
+- `installgen render` — pure: templates + `VERSION` + this table → the scripts. It runs in the Bazel
+  `install_scripts` rule. It reads nothing off the network, and nothing off disk beyond the declared
+  inputs. It validates the rows and fails the build on a bad id, a non-HTTPS or `latest` URL, an
+  unknown `format`, `zip` outside Windows, an absolute or `..` `path`, or a third-party module without
+  a `license` id. It does **not** check `path` against archive bytes — it has none.
+- `installgen validate` — release-time only: given the archives (local files or downloaded URLs),
+  checks the file size, the SHA-256, that `path` exists in the unpacked archive, and that a
+  third-party module's `license` id has a file in `/licenses`. It is a release-workflow step tagged
+  `requires-network` (when URLs are used); Layer 1 tests it against the fixture archives under
+  `cli/installgen/testdata/`. It does not run in the Bazel build.
 
 The release bakes into the scripts a list of modules for each supported platform:
 
@@ -31,9 +44,8 @@ The release bakes into the scripts a list of modules for each supported platform
 | `path` | A relative path inside the unpacked archive. For the core, the binary's relative name (`redvig` / `redvig.exe`). |
 | `license` | For third-party modules: the id of its file in `/licenses`. |
 
-When the release is built, the generator downloads every archive, checks its hash, rejects absolute or
-`..` paths, and checks that `path` exists. A third-party runtime archive must also pass the vendor's
-signature check.
+Release-time `validate` (and the release workflow) also verify the third-party archives against the
+vendor's signature; v1 ships none, but the step exists.
 
 ## Handoff to the core
 

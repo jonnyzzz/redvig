@@ -23,20 +23,24 @@ returns 0 on success and non-zero on failure. In order:
 1. **Check** that `REDVIG_MODULES` contains `redvig` and every listed module path exists.
 2. **Put `~/.redvig/bin` on `PATH`** (platform rules below). A `PATH` problem is reported as a warning
    and does not fail the command. Agents start the launcher by its absolute path.
-3. **Newer-launcher guard:** if the existing launcher's `redvig launcher version:` line names a newer
-   version — or a version that cannot be parsed as `MAJOR.MINOR.PATCH` (any dev/pre-release stamp,
-   for example a `SNAPSHOT` build), which is newer than any release — keep it and exit 0. The guard
-   prints nothing: there is no "next steps" tail in this path, and the launcher is already in place.
+3. **Newer-launcher guard:** if the existing launcher's `redvig launcher version:` line is missing,
+   the launcher is corrupt or pre-migration and is rewritten. If the line names a newer version — or a
+   version that cannot be parsed as `MAJOR.MINOR.PATCH` (any dev/pre-release stamp, for example a
+   `SNAPSHOT` build), which is newer than any release — keep it and exit 0. The guard prints nothing:
+   there is no "next steps" tail in this path, and the launcher is already in place.
 4. **Write the launcher** ([launcher.md](launcher.md)) as the last step: write
    `bin/redvig.new.<random>` (Windows: `bin/redvig.cmd.new.<random>`), set it executable, then rename
    it over the old file in one step. If the rename fails, retry a few times, then keep the old launcher
    and exit non-zero.
 5. **Print** the launcher path and the MCP server command line (`<launcher> mcp`). This is the only
    "next steps" text; the scripts print none, and nothing is printed that refers to a command not in
-   v1.
+   v1. The PATH warning (step 2) and the new-terminal notice (step 4) are allowed on stderr and are
+   not "next steps" text.
 
-It never registers redvig with an agent and never touches an IDE. Those are separate explicit
-commands.
+It never registers redvig with an agent and never touches an IDE. Agent registration is a separate
+explicit command and is not in v1: `redvig install <x>` for any `x` other than `redvig` is not an
+install target — it prints `ERROR: unknown install target: <x>` with the usage text on stderr and
+exits 2. `redvig install` with no argument is a missing-argument usage error.
 
 ### macOS (and Linux)
 
@@ -58,7 +62,8 @@ commands.
      export PATH="$HOME/.redvig/bin:$PATH"
      # <<< redvig <<<
      ```
-  4. Print that a new terminal is needed when step 2 or 3 changed something.
+  4. Print that a new terminal is needed when step 3 changed something (the profile edit). Step 2's
+     symlink lives in an already-on-PATH directory, so it needs no new terminal.
 - The binary needs no Gatekeeper handling: files downloaded by `curl` carry no quarantine attribute.
 
 ### Windows
@@ -69,12 +74,12 @@ commands.
   1. Read the user `Path` from `HKCU\Environment` **unexpanded**
      (`RegistryKey.GetValue('Path', '', 'DoNotExpandEnvironmentNames')`), together with its type. If the
      value is missing, treat it as empty with type `REG_EXPAND_SZ`.
-  2. Split the stored value on `;` and drop every segment that resolves to `<profile>\.redvig\bin`
-     (expand the segment's environment references, compare case-insensitively, ignoring a trailing
-     `\` — this matches the raw stored form `%USERPROFILE%\.redvig\bin` and any expanded or absolute
-     form of the same directory). If the surviving segments, with the canonical entry appended, are
-     exactly the original value — exactly one matching segment in the canonical form — stop.
-     Otherwise continue with the surviving segments.
+  2. Split the stored value on `;`; drop empty segments and every segment that resolves to
+     `<profile>\.redvig\bin` (expand the segment's environment references, compare case-insensitively,
+     ignoring a trailing `\` — this matches the raw stored form `%USERPROFILE%\.redvig\bin` and any
+     expanded or absolute form of the same directory). If the surviving segments, with the canonical
+     entry appended, are exactly the original value, stop — the entry is already there. Otherwise
+     continue with the surviving segments, appending the canonical entry at the end (step 3).
   3. Append the entry — the raw `%USERPROFILE%\.redvig\bin` for `REG_EXPAND_SZ` (storing the expanded
      path there would break `%USERPROFILE%` being kept unexpanded), the absolute path for `REG_SZ`,
      whose references are never expanded — and write the value back **with its original type**

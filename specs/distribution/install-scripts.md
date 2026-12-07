@@ -18,13 +18,24 @@ environment (except that `install.ps1` adds `~\.redvig\bin` to the current sessi
 
 ## Generation
 
-At release time the scripts are rendered from `install.sh.tmpl` and `install.ps1.tmpl` (in `dist/install/`)
-plus the module table (`dist/install/modules.json`) and the `VERSION` constant. The templates
-hold all the logic; the generator fills in only the version and the module table. Every value is
-written as a quoted literal, escaped for the script's language. Generation fails if a placeholder is
-left over, a platform is missing, or the output contains non-ASCII bytes (PowerShell 5.1 misreads
-UTF-8 without a BOM). Rendering does no network or disk access, so tests can render real scripts from
-test data.
+The generator (`cli/installgen`) has two modes:
+
+- `installgen render` — pure: templates + `VERSION` + the module table (`dist/install/modules.json`) →
+  the scripts. It runs in the Bazel `install_scripts` rule (see [../build/bazel.md](../build/bazel.md))
+  and is the only thing the build does. It reads no files off disk beyond its declared inputs and
+  never reaches the network; Layer 1 tests it.
+- `installgen validate` — release-time only: given the archives (local files or downloaded URLs), it
+  checks the file size, the SHA-256, that `path` exists in the unpacked archive, and that a
+  third-party module's `license` id has a file in `/licenses`. It is a release-workflow step tagged
+  `requires-network` (when URLs are used); Layer 1 tests it against the fixture archives committed
+  under `cli/installgen/testdata/`.
+
+`render` reads `install.sh.tmpl` and `install.ps1.tmpl` (in `dist/install/`) plus the `VERSION`
+constant and the module table. The templates hold all the logic; the generator fills in only the
+version and the module table, writing every value as a quoted literal, escaped for the script's
+language. Rendering fails if a placeholder is left over, a platform is missing, or the output
+contains non-ASCII bytes (PowerShell 5.1 misreads UTF-8 without a BOM). Layer 1 tests `render` with
+real scripts from test data.
 
 ## `install.sh` (POSIX `sh`)
 
@@ -33,7 +44,9 @@ test data.
 - `set -eu`. All messages go to stderr.
 - Platform from `uname -s` / `uname -m` (`REDVIG_OS` / `REDVIG_CPU` override it, for tests). On Linux,
   the core is a static musl build, so musl and glibc are both fine and neither is rejected; the binary
-  runs on either.
+  runs on either. If the platform is not in the baked table — an unsupported OS/arch, e.g. macOS x64 or
+  a 32-bit arch — the script prints one line `ERROR: redvig does not support <os>/<arch>` to stderr and
+  exits 1, installing nothing.
 - Needs `curl` or `wget`, `sha256sum` or `shasum`, and `unzip` or `tar`. If any is missing, it prints
   what to install and exits.
 - For each module:
@@ -53,7 +66,9 @@ test data.
 - `$ProgressPreference = 'SilentlyContinue'` while it runs (the progress bar makes downloads crawl).
   The old value is restored in `finally`, because `irm | iex` runs in the caller's session.
 - CPU from `PROCESSOR_ARCHITEW6432`, then `PROCESSOR_ARCHITECTURE`. (`RuntimeInformation` is missing
-  on the .NET that base Windows 10 ships.) `REDVIG_OS` / `REDVIG_CPU` override both, for tests.
+  on the .NET that base Windows 10 ships.) `REDVIG_OS` / `REDVIG_CPU` override both, for tests. If the
+  platform is not in the baked table, the script prints one line `ERROR: redvig does not support
+  <os>/<arch>` to stderr and exits 1, installing nothing.
 - Uses `Invoke-WebRequest -UseBasicParsing`, `Get-FileHash`, and `Expand-Archive`. `Move-Item` puts
   the source inside an existing directory instead of failing, so the script checks for that case.
 - Hands off with `$null | & $start install redvig`, checks `$LASTEXITCODE` on the next line, then adds

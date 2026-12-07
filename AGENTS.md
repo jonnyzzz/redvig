@@ -10,7 +10,9 @@
 
 - **Bazel is the root build system** for the whole repository: the website now, then the install scripts and their tests, and the Rust core. See [specs/build/bazel.md](specs/build/bazel.md).
 - Always run Bazel through the committed wrapper, `./bazelw` (`bazelw.cmd` on Windows). Never ask anyone to install Bazel. The wrapper pins Bazelisk by SHA-256, and `.bazelversion` pins Bazel.
-- `./bazelw test //...` builds and tests everything. CI runs the same command with `--config=ci`.
+- `./bazelw test //...` builds and tests the hermetic default — Layer 1 unit tests plus the `sh -n`
+  lint, with nothing requiring a host tool or network. CI runs `--config=ci --config=ci-<os>` on each
+  runner, re-enabling the tagged lanes that runner supports (Docker, shellcheck, pwsh).
 - Bazel 9 has no built-in shell rules. Load `sh_binary` and `sh_test` from `@rules_shell`.
 - Commit `MODULE.bazel.lock`. CI fails when it is stale.
 

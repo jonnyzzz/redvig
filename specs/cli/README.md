@@ -24,7 +24,6 @@ are what each command owes.
 | `redvig --help` / `redvig -h` / `redvig help` | none | the usage text on stdout | 0 | The usage lists the commands below |
 | `redvig mcp` | none | MCP frames on stdout, diagnostics on stderr | 0 | stdio MCP server, see below. The only long-lived command |
 | `redvig install redvig` | none | launcher path and the MCP command line on stderr | 0 | the binary-contract, see [../distribution/binary-contract.md](../distribution/binary-contract.md) §2 |
-| `redvig install <agent>` | one name | — | 2 | **not in v1** (listed below) |
 
 ## `redvig mcp`
 
@@ -47,13 +46,16 @@ After a successful install it prints, on stderr and nothing else: the launcher p
 (`~/.redvig/bin/redvig`, or `%USERPROFILE%\.redvig\bin\redvig.cmd` on Windows) and the MCP command
 line — `<launcher> mcp` (Windows:
 `cmd.exe /d /s /c ""<USERPROFILE>\.redvig\bin\redvig.cmd" mcp"`). That is the only "next steps" text.
-It never prints a command that is not in v1. The install scripts print nothing more.
+It never prints a command that is not in v1. A PATH warning and the new-terminal notice are allowed
+on stderr and are not "next steps" text. The install scripts print nothing more.
 
-## `redvig install <agent>` — not in v1
+## `redvig install <x>` — unknown target
 
-Agent registration is a separate explicit command, not part of the install. In v1 the command is
-listed in the help text but is not implemented: it prints `redvig install <agent> is not in v1` on
-stderr and exits `2`. Do not add it to the usage line or to the install output as if it worked.
+Agent registration is a separate explicit command, not part of the install, and it is not in v1: it
+is not in the help text, not in the usage line, and not in the install output. `redvig install <x>`
+for any `x` other than `redvig` — any name, anything — is not an install target: it prints
+`ERROR: unknown install target: <x>` plus the usage text on stderr and exits `2`. `redvig install`
+with no argument at all is a missing-argument usage error: the usage text on stderr, exit `2`.
 
 ## `redvig --help` and unknown commands
 
@@ -68,12 +70,11 @@ No command takes options in v1, except the two that are global and always honour
 - `--version` / `-V`: print the version and exit.
 - `--help` / `-h`: print usage and exit.
 
-Anything else is a usage error: exit `2` with usage on stderr. There is no `--devrig-config`, no
-`--no-updates`, no `--json`, no `init`, no `backend`, no `config` — those choices belong to the
-product, not to v1.
+Anything else is a usage error: exit `2` with usage on stderr. There is no `--no-updates`, no
+`--json`, no `init`, no `backend`, no `config` — those choices belong to the product, not to v1.
 
 ## Tests
 
 Every rule here has a test in [../distribution/test-strategy.md](../distribution/test-strategy.md):
 the version and help output, the exit codes, the MCP stub's three answers and the error for any other
-method, the `install <agent>` refusal, and the stdout/stderr split on every path.
+method, the unknown-install-target refusal, and the stdout/stderr split on every path.

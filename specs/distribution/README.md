@@ -4,7 +4,7 @@ How redvig is installed, launched, updated, and how its third-party licenses are
 
 | Spec | What it defines |
 |---|---|
-| [install-scripts.md](install-scripts.md) | `install.sh` / `install.ps1`, generated per release |
+| [install-scripts.md](install-scripts.md) | `install.sh` / `install.ps1`, rendered by the build |
 | [modules.md](modules.md) | A release as a set of per-platform modules (core, ...) |
 | [home-layout.md](home-layout.md) | `~/.redvig` on disk |
 | [launcher.md](launcher.md) | `~/.redvig/bin/redvig`, written by the binary |

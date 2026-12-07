@@ -27,19 +27,24 @@ cli/
 ├── redvig/             the core binary (a `bin` crate)
 │   ├── Cargo.toml
 │   └── src/main.rs …
-├── installgen/         the install-script generator (a `bin` crate)
+├── installgen/         the install-script generator (a `bin` crate): `render` mode (pure — what the
+│                       Bazel `install_scripts` rule runs) and `validate` mode (release-time — checks
+│                       the archives)
 │   ├── Cargo.toml
 │   └── src/main.rs …
-└── testing/            the test-only fake core (`//cli/testing:fake_core`): prints its arguments and
-                        environment, exits with the code from an env var; the `redvig.exe` fixture on
-                        Windows script lanes
+└── testing/            the test-only fake cores (`//cli/testing:fake_core_sh` — a POSIX `sh` script
+                        named `redvig`; `//cli/testing:fake_core` — a Rust binary named `redvig.exe`
+                        for Windows script lanes): prints arguments and environment, exits with the
+                        code in `REDVIG_FAKE_CORE_EXIT`
 ```
 
 - `cli/redvig` is the core: the CLI of the [README.md](README.md) and the distribution rules (the
   launcher writer, `install redvig`, the updater, the signature verifier, the MCP stub).
 - `cli/installgen` renders `install.sh` and `install.ps1` from the templates in `dist/install/`
-  (see [../build/bazel.md](../build/bazel.md)). It shares nothing but the templates with the core; it
-  has its own unit tests.
+  (the `render` mode; see [../build/bazel.md](../build/bazel.md)) and validates the release archives
+  (the `validate` mode). It shares nothing but the templates with the core; it has its own unit
+  tests — `render` against real templates, `validate` against the fixture archives committed under
+  `cli/installgen/testdata/`.
 - A `Cargo.toml` workspace always exists, so `cargo test` works for developers without Bazel. Bazel
   is still the root build: `./bazelw` is the only way to build or test in CI.
 - The `VERSION` file is read at build time, never at run time, and never hand-copied into sources:
@@ -69,7 +74,8 @@ Archives are unpacked as they are, so the module `path` is the binary's relative
 
 - Release profile: `lto = "fat"`, `codegen-units = 1`, `strip = "symbols"`, `opt-level = 3`.
 - Static check: the Linux archives are static (no shared-library references). This is asserted in CI
-  (`ldd` / `file` on the unpacked binary) and in the release checks.
+  (`ldd` / `file` on the unpacked binary, see [../build/bazel.md](../build/bazel.md) § How CI builds the
+  archives) and in the release checks (Layer 5, [../distribution/test-strategy.md](../distribution/test-strategy.md)).
 - A release build's `--version` output and the archive name both come from `VERSION`; a test asserts
   they agree.
 

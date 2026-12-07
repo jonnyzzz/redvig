@@ -24,8 +24,11 @@ common:ci --show_timestamps
 # front for the lockfile check and timestamps.
 build:ci-linux --build_tag_filters=-requires-pwsh,-requires-network
 test:ci-linux --test_tag_filters=-requires-pwsh,-requires-network
-build:ci-macos --build_tag_filters=-requires-docker,-requires-pwsh,-requires-network
-test:ci-macos --test_tag_filters=-requires-docker,-requires-pwsh,-requires-network
+# ci-macos is intentionally empty: shellcheck is Linux-only (the scripts are identical everywhere) and
+# no other tagged lane applies to the macOS runner. Keeping the config named means the matrix can
+# pass `--config=ci-macos` uniformly.
+build:ci-macos
+test:ci-macos
 build:ci-windows --build_tag_filters=-requires-docker,-requires-shellcheck,-requires-network
 test:ci-windows --test_tag_filters=-requires-docker,-requires-shellcheck,-requires-network
 

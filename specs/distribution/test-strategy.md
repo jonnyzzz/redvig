@@ -23,8 +23,8 @@ document.
 |---|---|---|
 | Layer 1: Rust unit tests (generator, CLI, signature, updater, binary contract, licenses) | `./bazelw test //...` and CI, on all five targets | `//cli/...` and `//licenses:*_test` |
 | Layer 1b: script lint (`sh -n`) | `./bazelw test //...` and CI, on all five targets | `//dist/install:*_test` |
-| Layer 1b: script lint (shellcheck, PSScriptAnalyzer, the PowerShell parser) | CI only, the runners that have the tools | `//dist/install:*_test`, tagged `requires-shellcheck` / `requires-pwsh` |
-| Layer 2: Docker lanes (Linux install) | CI only, Linux runners (needs a Docker daemon) | `//dist/install:*_test` tagged `requires-docker` |
+| Layer 1b: script lint (shellcheck, PSScriptAnalyzer, the PowerShell parser) | CI only; shellcheck on Linux, PSScriptAnalyzer and the parser check on Windows | `//dist/install:*_test`, tagged `requires-shellcheck` / `requires-pwsh` |
+| Layer 2: Docker lanes (Linux install) | CI only, Linux runners (needs a Docker daemon; each runner runs its native-arch lanes — no QEMU) | `//dist/install:*_test` tagged `requires-docker` |
 | Layer 3: native macOS | CI only (macos-15) | `macos`-compatible test targets |
 | Layer 4: native Windows | CI only (windows-2025, windows-11-arm) | `windows`-compatible test targets |
 | Layer 5: release checks | CI only, release workflow | release workflow steps |
@@ -38,7 +38,7 @@ the container and native lanes run only in CI because they need a daemon, a real
 | Seam | Used by |
 |---|---|
 | `render(templates, version, modules) -> scripts`, pure | generator and all script lanes |
-| A fake core (script lanes): on POSIX platforms a tiny executable `sh` script; on Windows a test-only Rust binary, `//cli/testing:fake_core`. Same name as the real binary (`redvig` / `redvig.exe`); it prints its arguments and environment and exits with the code from an env var | script lanes |
+| A fake core (script lanes): on POSIX platforms a tiny executable `sh` script, `//cli/testing:fake_core_sh`; on Windows a test-only Rust binary, `//cli/testing:fake_core`. Same name as the real binary (`redvig` / `redvig.exe`); it prints its arguments and environment and exits with the code in `REDVIG_FAKE_CORE_EXIT` | script lanes |
 | Updater with injectable HTTP, clock, random jitter, process spawner, pid-liveness check, home, and key set | updater unit tests |
 | `REDVIG_OS` / `REDVIG_CPU` | script lanes for other platforms |
 | A fixture installer that starts a child and a grandchild and then hangs | native timeout tests |
@@ -50,17 +50,21 @@ the container and native lanes run only in CI because they need a daemon, a real
   `VERSION` is a dev build: it never auto-updates and never verifies signatures (the compiled-in
   release keys are unused).
 - `--help` prints usage on stdout, exits 0. Unknown command prints usage on stderr, exits 2. Bad
-  arguments and `install <agent>` exit 2 with the right message on stderr.
+  arguments exit 2 with the right message on stderr. `redvig install <x>` for any `x` other than
+  `redvig` prints `ERROR: unknown install target: <x>` plus the usage text on stderr and exits 2;
+  `redvig install` with no argument is a missing-argument usage error (usage on stderr, exit 2).
 - `redvig mcp` answers `initialize`, `tools/list` (empty), `ping` with valid frames on stdout, answers
   anything else with a `-32601` error, and exits 0 on clean stdin EOF. Nothing but MCP frames on
   stdout, on every path.
-- `install redvig` never reads stdin and never prompts; its stderr output names the launcher path and the MCP server command line (`<launcher> mcp`), and nothing else.
+- `install redvig` never reads stdin and never prompts; its stderr output names the launcher path and the MCP server command line (`<launcher> mcp`), and nothing else. Warnings and notices (the PATH warning, the new-terminal notice) are allowed on stderr and are not "next steps" text.
 
 **Generator and module table** ([modules.md](modules.md), [install-scripts.md](install-scripts.md)):
-every platform present; `redvig` required; bad `id`, non-HTTPS or `latest` URL, unknown `format`,
-`zip`-only on Windows, absolute or `..` `path`, and a `path` missing from the archive are all rejected;
-no leftover placeholders; ASCII only; values with `'`, spaces, or `$` still produce working scripts; the
-header version equals `VERSION`; a third-party module without a `license` file is rejected.
+`render` is pure — every platform present; `redvig` required; bad `id`, non-HTTPS or `latest` URL,
+unknown `format`, `zip`-only on Windows, absolute or `..` `path`, and a third-party module without a
+`license` id are all rejected; no leftover placeholders; ASCII only; values with `'`, spaces, or `$`
+still produce working scripts; the header version equals `VERSION`. `validate`, run against the
+fixture archives committed under `cli/installgen/testdata/`, rejects a wrong size, a wrong SHA-256, a
+`path` missing from the archive, and a license id with no file in `/licenses`.
 
 **Script text:** `install.sh` ends with `main "$@"` and has only definitions before it; `$ProgressPreference`
 is set before the first download and restored in `finally`; no `RuntimeInformation` lookup outside `try`;
@@ -71,7 +75,7 @@ lives in Layer 1b, where pwsh is present).
 **Signature** ([signing.md](signing.md)): a valid signature from either built-in key is accepted.
 Rejected: one changed byte; an unknown key; wrong namespace; `SSHSIG` version other than 1; hash other
 than `sha512`; non-ed25519 keys; a key in the signature that differs from the built-in one; a truncated,
-garbage, or over-16-KiB `.sig`; a script over 1 MiB; a missing header, a bad version (`1.4`, `01.4.0`),
+garbage, or larger-than-16-KiB `.sig` (exactly 16 KiB is allowed); a script over 1 MiB; a missing header, a bad version (`1.4`, `01.4.0`),
 or a wrong `script=` value. The header is never read before verification. A real `ssh-keygen -Y sign`
 signature verifies (committed fixture). The verifier code path has no call to `ssh-keygen` and no way
 to load keys at runtime (checked by a test that lists the compiled-in keys).
@@ -95,7 +99,9 @@ to load keys at runtime (checked by a test that lists the compiled-in keys).
 - `install redvig` fails before writing anything when a module path is missing;
 - an unlisted `REDVIG_MODULE_X` is ignored, and the binary never lists `binaries/`;
 - it is idempotent;
-- the newer-launcher guard keeps a newer launcher;
+- the newer-launcher guard keeps a newer launcher, rewrites a launcher with a missing header (the
+  self-heal), and keeps a launcher whose header cannot be parsed (a dev/pre-release stamp is newer
+  than any release);
 - a failed rename keeps the old launcher;
 - the POSIX launcher is mode `0755` and the Windows launcher is pure ASCII with CRLF;
 - a `PATH` problem only warns.
@@ -115,27 +121,34 @@ Modelled on the mcp-steroid installer-gen integration tests. The CycloneDX check
 (licenses); it is not repeated here.
 
 - `sh -n` on the rendered `install.sh`, on every OS (a `sh_test`; on Windows it runs through the host's
-  MSYS2 `sh`).
-- shellcheck on the rendered `install.sh` — Linux and macOS CI runners, tagged `requires-shellcheck`,
-  `target_compatible_with = ["@platforms//os:linux", "@platforms//os:macos"]`.
+  MSYS2 `sh` — the first implementation PR verifies one real target early, and if the route fails, the
+  POSIX-only `sh_test` route needs a Windows-native check instead).
+- shellcheck on the rendered `install.sh` — Linux CI runners only (the scripts are identical everywhere),
+  tagged `requires-shellcheck`, `target_compatible_with = ["@platforms//os:linux"]`.
 - PSScriptAnalyzer and the PowerShell parser check on the rendered `install.ps1` — Windows CI runners,
   tagged `requires-pwsh`, `target_compatible_with = ["@platforms//os:windows"]`. The parser check is
   what makes the whole file load; the `Invoke-MyCommands`-style checks in the templates stay, as tests.
-- Both PowerShell checks are an `sh_test` that invokes the host `pwsh` (or `powershell.exe`); Bazel 9 has
-  no built-in PowerShell rule, so no new toolchain is needed.
+- Both host-tool checks are `sh_test`s that invoke the host `shellcheck` / `pwsh` (or `powershell.exe`)
+  with `local = True` and `env_inherit = ["PATH"]`, so the tool is found under `--incompatible_strict_action_env`.
+  Bazel 9 has no built-in PowerShell rule, so no new toolchain is needed.
 
 ## Layer 2: script lanes in containers (CI: Linux x64 and arm64, minutes)
 
-An HTTPS side-car serves the fixture archives. The fake core stands in for redvig (POSIX `sh` script).
-Docker images are pinned by digest, and the lanes are `bazel test` targets tagged `requires-docker`
-with `target_compatible_with = ["@platforms//os:linux"]`; they run only in CI, on the Linux runners.
-Lanes per distro, x64 and arm64:
+An HTTPS side-car serves the fixture archives. The fake core stands in for redvig (POSIX `sh` script,
+`//cli/testing:fake_core_sh`). Docker images are pinned by digest (the ubuntu/debian/fedora/alpine base,
+by digest), and each lane is a `bazel test` target tagged `requires-docker` with
+`target_compatible_with = ["@platforms//os:linux"]`; they run only in CI, on the Linux runners. Each
+runner runs its native-arch lanes — `ubuntu-24.04` x64, `ubuntu-24.04-arm` arm64 — with no QEMU
+emulation. The test images carry the test CA: the fixture images are built on the pinned base images
+and add the CA to the system trust store, so the installer's own `curl`/`wget` trust the side-car
+without any flag; the CA is never shipped outside the tests. Lanes per distro, x64 and arm64:
 
 - **ubuntu, dash:** a release with the core module. A fresh install downloads the archive once, the
   directory name is right, the handoff gets the module variables with stdin at EOF, and stdout stays
   empty. A second run downloads nothing.
-- **debian, fedora, alpine:** the same install, including the musl-based image on alpine where the
-  static musl core must run (this proves musl is accepted, not refused).
+- **debian, fedora, alpine:** the same install, including the musl-based image on alpine (the official
+  alpine arm64 image runs the arm64 lane) where the static musl core must run (this proves musl is
+  accepted, not refused).
 - **Failure cases** (each distro):
   - `wget` only;
   - `unzip` missing: fails before any download;
@@ -143,10 +156,14 @@ Lanes per distro, x64 and arm64:
   - a script cut off halfway runs nothing;
   - two installers at once: one directory, both exit 0;
   - a fake core that fails: the script fails and the launcher is unchanged;
+  - an unsupported platform (`REDVIG_OS` / `REDVIG_CPU` set to an OS/arch that is not in the baked
+    table, e.g. `linux`/`i386`): the script prints `ERROR: redvig does not support <os>/<arch>`, exits 1,
+    and installs nothing;
   - `.tmp.*` older than 24 h is removed, and newer ones are kept.
-- **Update end to end, with the real core:** install A; serve a signed B; start `redvig mcp`: B is
-  installed, the launcher points at B, and the restart notice appears. Then serve a script signed by an
-  unknown key and one with an older version: nothing runs.
+- **Update end to end, with a debug core build carrying the test-key seam** (not the release artifact):
+  install A; serve a signed B; start `redvig mcp`: B is installed, the launcher points at B, and the
+  restart notice appears. Then serve a script signed by an unknown key and one with an older version:
+  nothing runs.
 - **Timeout:** the fixture installer hangs; after the (test-shortened) timeout, the child and the
   grandchild are gone before the marker is removed, and the next check retries.
 
@@ -159,14 +176,16 @@ Lanes per distro, x64 and arm64:
 - The launcher runs the bundled core binary; it always sets `REDVIG_MODULES` and
   `REDVIG_MODULE_REDVIG`, overriding any inherited values, and it does not change the caller's
   environment in any other way.
-- Update end to end and the timeout test, as in layer 2, with the macOS build.
+- Update end to end and the timeout test, as in layer 2, with a macOS debug build carrying the
+  test-key seam (not the release artifact).
 
 ## Layer 4: native Windows (`windows-2025` and `windows-11-arm`, CI)
 
 Run everything under both `powershell.exe` 5.1 and `pwsh` 7, with a spaced profile and a non-ASCII
 profile. The fake core is the test-only Rust binary `//cli/testing:fake_core` — named `redvig.exe`,
-printing its arguments and environment, exiting with the code from an env var. (A batch file named
-`redvig.exe` cannot be executed by the install script or the launcher, so the fixture cannot be a script.)
+printing its arguments and environment, exiting with the code in `REDVIG_FAKE_CORE_EXIT`. (A batch
+file named `redvig.exe` cannot be executed by the install script or the launcher, so the fixture cannot
+be a script.) The update tests run a debug build carrying the test-key seam, not the release artifact.
 
 - `irm <local https>/install.ps1 | iex` with the real core: the install succeeds; the output never
   contains `The property 'OSArchitecture' cannot be found`; the caller's `$ProgressPreference` and
@@ -176,7 +195,9 @@ printing its arguments and environment, exiting with the code from an env var. (
   environment in any other way.
 - A fake core that exits 42 makes the script fail.
 - Failure cases: a tampered archive, a corrupt archive, and an archive missing `path` leave no
-  directory; two installers at once both succeed.
+  directory; two installers at once both succeed; an unsupported platform (`REDVIG_OS` / `REDVIG_CPU`
+  set to an OS/arch not in the baked table) prints `ERROR: redvig does not support <os>/<arch>`, exits 1,
+  and installs nothing.
 - **PATH:** the test saves the user `Path` and restores it afterwards. It runs three times: with `Path`
   missing, as `REG_SZ`, and as `REG_EXPAND_SZ` containing `%USERPROFILE%` and an entry longer than 1024
   characters. Afterwards the entry appears once, the type and every other entry are unchanged, and
@@ -190,14 +211,17 @@ printing its arguments and environment, exiting with the code from an env var. (
   and from an interactive `cmd.exe`, with the supported argument characters; the core receives the same
   arguments and the exit code passes through. The caller's environment is unchanged afterwards. The
   launcher is replaced while another `cmd.exe` runs it.
-- Update end to end through `powershell.exe -File` on a `.ps1` file in the profile, and the timeout
-  test (child and grandchild killed).
+- Update end to end through `powershell.exe -File` on the downloaded `.ps1` in `~/.redvig/update/`,
+  and the timeout test (child and grandchild killed).
 
 ## Layer 5: release checks (every release, real network)
 
 - Resolve the vendor modules and check their vendor signatures (none in v1, but the step exists).
+- `installgen validate` over the release archives — local files or downloaded URLs — checking size,
+  SHA-256, `path` existence, and the license id; tagged `requires-network`.
 - Download every module URL in the new scripts and compare hashes.
-- Each core archive's binary version equals `redvig --version` of that build.
+- Each core archive's binary is static on Linux (`ldd` / `file` on the unpacked binary) and its binary
+  version equals `redvig --version` of that build.
 - Verify both `.sig` files with the verifier from the **previous** release's binary, which is what
   installed copies will run.
 - The CI checks before deploy ([release-process.md](release-process.md)).
@@ -206,6 +230,7 @@ printing its arguments and environment, exiting with the code from an env var. (
 
 - Layers 1 and 1b must pass on every PR (`./bazelw test //...` locally; the per-runner CI configs in CI).
 - Layer 2 must pass on every PR (CI; needs a Docker daemon).
-- Layers 3 and 4 must pass before merging any change to the templates, the generator, the module table,
-  the core's binary, the updater, or the binary contract.
+- Layers 3 and 4 run on every PR (CI; `target_compatible_with`, one per runner) and must pass before
+  merging any change to the templates, the generator, the module table, the core's binary, the updater,
+  or the binary contract.
 - Layer 5 must pass before the website commit of a release.
