@@ -13,6 +13,8 @@
 - `./bazelw test //...` builds and tests everything. CI runs the same command with `--config=ci`.
 - Bazel 9 has no built-in shell rules. Load `sh_binary` and `sh_test` from `@rules_shell`.
 - Commit `MODULE.bazel.lock`. CI fails when it is stale.
+- The CLI workspace lives at `cli/` (Rust, `cli/Cargo.toml`, core crate at `cli/redvig/`). `cargo test` from `cli/` works for developers; Bazel is still the build.
+- `//cli:docker_static_check` is Docker-gated and excluded from default runs: run it with `--test_tag_filters=requires-docker`. The Bazel test sandbox scrubs the environment, so on macOS also pass `--test_env=HOME=$HOME` (the docker CLI finds Docker Desktop's context via `~/.docker/config.json`).
 
 ## Website
 
