@@ -10,6 +10,12 @@
 
 set -eu
 
+# The baked module table (below) is read through eval() at runtime with a
+# dynamic index, so mod_* assignments are invisible to the static analyzer:
+# they appear unused (SC2034) and the eval-indirected references look
+# undefined (SC2154). That is the intended design; record it once here.
+# shellcheck disable=SC2034,SC2154
+
 VERSION='0.1.0'
 
 log()  { printf '%s\n' "$*" >&2; }
