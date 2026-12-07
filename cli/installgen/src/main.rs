@@ -98,6 +98,33 @@ struct ValidTable {
     platforms: BTreeMap<String, Vec<ValidRow>>,
 }
 
+/// A strict release version: MAJOR.MINOR.PATCH, decimal, no leading zeros
+/// (`1.4.0` is valid; `01.4.0` is not), exactly the form the VERSION file and
+/// the headers of the rendered scripts carry.
+fn is_strict_release_version(v: &str) -> bool {
+    fn valid_component(part: &str) -> bool {
+        !part.is_empty()
+            && part.chars().all(|c| c.is_ascii_digit())
+            && (part.len() == 1 || !part.starts_with('0'))
+    }
+    let parts: Vec<&str> = v.split('.').collect();
+    parts.len() == 3 && parts.iter().all(|p| valid_component(p))
+}
+
+/// The archive filename for a module row: the basename of the row's URL, which
+/// is the release archive name (`redvig-<version>-<platform>.<format>`).
+fn archive_filename(row: &ValidRow, what: &str) -> Result<String, String> {
+    let url = row.url.trim();
+    let basename = url.rsplit('/').next().unwrap_or("");
+    if basename.is_empty() {
+        return Err(format!("{what}: url '{url}' has no file name"));
+    }
+    if basename.contains('\0') || basename.contains('/') || basename.contains('\\') {
+        return Err(format!("{what}: url '{url}' has a non-plain file name ('{basename}')"));
+    }
+    Ok(basename.to_string())
+}
+
 fn is_valid_id(id: &str) -> bool {
     let mut chars = id.chars();
     match chars.next() {
@@ -433,6 +460,11 @@ fn render_mode(flags: BTreeMap<String, Vec<String>>) -> Result<(), String> {
     if version.is_empty() {
         return Err("the version is empty".into());
     }
+    if !is_strict_release_version(&version) {
+        return Err(format!(
+            "the version '{version}' must be MAJOR.MINOR.PATCH (decimal, no leading zeros)"
+        ));
+    }
     let modules_path = flag_value(&flags, "modules")?;
     let template_sh_path = flag_value(&flags, "template-sh")?;
     let template_ps_path = flag_value(&flags, "template-ps")?;
@@ -457,14 +489,6 @@ fn render_mode(flags: BTreeMap<String, Vec<String>>) -> Result<(), String> {
 
 // ---------------------------------------------------------------------------
 // validation (release-time)
-
-fn extension_for(format: &str) -> Result<&'static str, String> {
-    match format {
-        "zip" => Ok("zip"),
-        "tar.gz" => Ok("tar.gz"),
-        other => Err(format!("unknown archive format '{other}'")),
-    }
-}
 
 /// Compute the SHA-256 of a file with the host's `sha256sum`/`shasum`.
 fn sha256_of(path: &Path) -> Result<String, String> {
@@ -530,8 +554,8 @@ fn validate_mode(flags: BTreeMap<String, Vec<String>>) -> Result<(), String> {
         for row in rows {
             checked += 1;
             let what = format!("{platform}/{id}", id = row.id);
-            let ext = extension_for(&row.format)?;
-            let archive = archives_dir.join(format!("{platform}-{}.{}", row.id, ext));
+            let filename = archive_filename(&row, &what)?;
+            let archive = archives_dir.join(filename);
             if !archive.is_file() {
                 problems.push(format!("{what}: missing archive '{}'", archive.display()));
                 continue;
@@ -815,5 +839,189 @@ mod tests {
         assert_eq!(regex_placeholder("@@LEFTOVER@@").as_deref(), Some("@@LEFTOVER@@"));
         assert_eq!(regex_placeholder("a@@B@@b").as_deref(), Some("@@B@@"));
         assert_eq!(regex_placeholder("@@has-dashes@@"), None);
+    }
+}
+
+#[cfg(test)]
+mod committed_fixture_tests {
+    //! Drive validate_mode against the committed fixtures and the committed
+    //! manifest (specs/distribution/test-strategy.md, Layer 1: "the
+    //! fixture archives and the modules.json manifest committed under
+    //! cli/installgen/testdata/").
+    //!
+    //! Bazel resolves the files through the runfiles tree (bare relative
+    //! paths, POSIX hosts only); plain cargo reads them via CARGO_MANIFEST_DIR.
+    //! These lanes need the host's tar/unzip, so they are POSIX-only.
+
+    use super::*;
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    fn fixture_files() -> Vec<PathBuf> {
+        if let Ok(raw) = std::env::var("INSTALLGEN_TEST_FIXTURE_FILES") {
+            if !raw.trim().is_empty() {
+                let repo = option_env!("REPOSITORY_NAME").expect("REPOSITORY_NAME is not set: only Bazel sets this");
+                let r = runfiles::Runfiles::create().expect("failed to locate Bazel runfiles");
+                let files: Vec<PathBuf> = raw
+                    .split(' ')
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|p| r.rlocation_from(p, repo).unwrap_or_else(|| panic!("failed to locate {p} in runfiles")))
+                    .collect();
+                return files;
+            }
+        }
+        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let mut files = vec![manifest.join("testdata/modules.json")];
+        for entry in fs::read_dir(manifest.join("testdata/fixtures")).unwrap() {
+            files.push(entry.unwrap().path());
+        }
+        files
+    }
+
+    fn licenses_dir() -> PathBuf {
+        if let Ok(raw) = std::env::var("INSTALLGEN_TEST_LICENSE_FILES") {
+            if !raw.trim().is_empty() {
+                let repo = option_env!("REPOSITORY_NAME").expect("REPOSITORY_NAME is not set: only Bazel sets this");
+                let r = runfiles::Runfiles::create().expect("failed to locate Bazel runfiles");
+                let files: Vec<PathBuf> = raw
+                    .split(' ')
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|p| r.rlocation_from(p, repo).unwrap_or_else(|| panic!("failed to locate {p} in runfiles")))
+                    .collect();
+                if let Some(first) = files.first() {
+                    if let Some(dir) = first.parent() {
+                        return dir.to_path_buf();
+                    }
+                }
+            }
+        }
+        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        manifest.join("../../licenses")
+    }
+
+    fn committed_testdata() -> (PathBuf, PathBuf, PathBuf) {
+        let files = fixture_files();
+        let mut modules = None;
+        let mut fixtures = None;
+        for f in &files {
+            if f.file_name().map(|n| n == "modules.json").unwrap_or(false) {
+                modules = Some(f.clone());
+            } else {
+                fixtures = Some(f.parent().unwrap().to_path_buf());
+            }
+        }
+        (
+            modules.expect("no modules.json among the committed fixture files"),
+            fixtures.expect("no fixture archives among the committed fixture files"),
+            licenses_dir(),
+        )
+    }
+
+    fn flags(modules: &Path, archives_dir: &Path, licenses_dir: &Path) -> BTreeMap<String, Vec<String>> {
+        let mut f = BTreeMap::new();
+        f.insert("modules".to_string(), vec![modules.to_string_lossy().to_string()]);
+        f.insert("archives-dir".to_string(), vec![archives_dir.to_string_lossy().to_string()]);
+        f.insert("licenses-dir".to_string(), vec![licenses_dir.to_string_lossy().to_string()]);
+        f
+    }
+
+    /// Remove its own directory when dropped so failures don't leak temp files.
+    struct TempDir {
+        path: PathBuf,
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn temp_manifest(original: &Path, tag: &str, edit: impl FnOnce(&mut serde_json::Value)) -> (TempDir, PathBuf) {
+        let text = fs::read_to_string(original).unwrap();
+        let mut json: serde_json::Value = serde_json::from_str(&text).unwrap();
+        edit(&mut json);
+        let dir = std::env::temp_dir().join(format!("installgen-test-{}-{tag}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("modules.json");
+        fs::write(&path, serde_json::to_string_pretty(&json).unwrap()).unwrap();
+        (TempDir { path: dir }, path)
+    }
+
+    #[test]
+    fn committed_fixtures_validate_ok() {
+        if cfg!(windows) {
+            return; // POSIX lanes only (needs host tar/unzip)
+        }
+        let (modules, fixtures, licenses) = committed_testdata();
+        let f = flags(&modules, &fixtures, &licenses);
+        validate_mode(f).unwrap();
+    }
+
+    #[test]
+    fn validate_mode_rejects_wrong_size() {
+        if cfg!(windows) { return; }
+        let (modules, fixtures, licenses) = committed_testdata();
+        let (_guard, temp) = temp_manifest(&modules, "wrong-size", |json| {
+            let row = json["platforms"]["linux-x64"]
+                .as_array_mut().unwrap().iter_mut()
+                .find(|r| r["id"] == "redvig").unwrap();
+            row["size"] = serde_json::json!(row["size"].as_u64().unwrap() + 1);
+        });
+        let err = validate_mode(flags(&temp, &fixtures, &licenses)).unwrap_err();
+        assert!(err.contains("size mismatch"), "{err}");
+    }
+
+    #[test]
+    fn validate_mode_rejects_wrong_sha256() {
+        if cfg!(windows) { return; }
+        let (modules, fixtures, licenses) = committed_testdata();
+        let (_guard, temp) = temp_manifest(&modules, "wrong-sha256", |json| {
+            let row = json["platforms"]["linux-x64"]
+                .as_array_mut().unwrap().iter_mut()
+                .find(|r| r["id"] == "redvig").unwrap();
+            row["sha256"] = serde_json::json!("0".repeat(64));
+        });
+        let err = validate_mode(flags(&temp, &fixtures, &licenses)).unwrap_err();
+        assert!(err.contains("SHA-256 mismatch"), "{err}");
+    }
+
+    #[test]
+    fn validate_mode_rejects_missing_path() {
+        if cfg!(windows) { return; }
+        let (modules, fixtures, licenses) = committed_testdata();
+        let (_guard, temp) = temp_manifest(&modules, "missing-path", |json| {
+            let row = json["platforms"]["linux-x64"]
+                .as_array_mut().unwrap().iter_mut()
+                .find(|r| r["id"] == "redvig").unwrap();
+            row["path"] = serde_json::json!("no/such/file");
+        });
+        let err = validate_mode(flags(&temp, &fixtures, &licenses)).unwrap_err();
+        assert!(err.contains("not found in"), "{err}");
+    }
+
+    #[test]
+    fn validate_mode_rejects_license_id_with_no_file() {
+        if cfg!(windows) { return; }
+        let (modules, fixtures, licenses) = committed_testdata();
+        let (_guard, temp) = temp_manifest(&modules, "bad-license", |json| {
+            let rows = json["platforms"]["linux-x64"].as_array_mut().unwrap();
+            let row = rows.iter_mut().find(|r| r["id"] == "jdk").unwrap();
+            row["license"] = serde_json::json!("no-such-license");
+        });
+        let err = validate_mode(flags(&temp, &fixtures, &licenses)).unwrap_err();
+        assert!(err.contains("no-such-license"), "{err}");
+        assert!(err.contains("has no file"), "{err}");
+    }
+
+    #[test]
+    fn strict_release_version_validation() {
+        assert!(is_strict_release_version("0.1.0"));
+        assert!(is_strict_release_version("1.10.20"));
+        assert!(!is_strict_release_version("01.4.0"));
+        assert!(!is_strict_release_version("1.4"));
+        assert!(!is_strict_release_version("1.4.0.0"));
+        assert!(!is_strict_release_version(""));
+        assert!(!is_strict_release_version("1.x.0"));
+        assert!(!is_strict_release_version("1.02.0"));
     }
 }

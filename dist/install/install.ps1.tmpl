@@ -131,7 +131,7 @@ try {
     $prevModules = $env:REDVIG_MODULES
     $exitCode = -1
     foreach ($m in $mods) {
-      $env:[$envNames[$m.id]] = $absPaths[$m.id]
+      [Environment]::SetEnvironmentVariable($envNames[$m.id], $absPaths[$m.id], 'Process')
     }
     $env:REDVIG_MODULES = ($modIds -join ' ')
     try {
@@ -139,10 +139,10 @@ try {
       $exitCode = $LASTEXITCODE
     } finally {
       foreach ($var in $envNames.Values) {
-        if ($prevValues[$var] -eq $null) { Remove-Item "Env:$var" -ErrorAction SilentlyContinue }
-        else { $env:[$var] = $prevValues[$var] }
+        if ($prevValues[$var] -eq $null) { [Environment]::SetEnvironmentVariable($var, $null, 'Process') }
+        else { [Environment]::SetEnvironmentVariable($var, $prevValues[$var], 'Process') }
       }
-      if ($null -eq $prevModules) { Remove-Item Env:REDVIG_MODULES -ErrorAction SilentlyContinue }
+      if ($null -eq $prevModules) { [Environment]::SetEnvironmentVariable('REDVIG_MODULES', $null, 'Process') }
       else { $env:REDVIG_MODULES = $prevModules }
     }
     if ($exitCode -ne 0) { Fail "'redvig install redvig' failed (exit $exitCode) - the launcher could not register itself" }

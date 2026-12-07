@@ -36,11 +36,28 @@ have_any() { for _c in "$@"; do command -v "$_c" >/dev/null 2>&1 && return 0; do
 
 staging_dirs=''
 cleanup() {
-  for d in $staging_dirs; do rm -rf "$d" 2>/dev/null || true; done
+  # Staging paths may contain spaces; accumulate newline-separated and split
+  # on the newline only.
+  if [ -z "$staging_dirs" ]; then
+    return 0
+  fi
+  OLD_IFS=$IFS
+  IFS='
+'
+  for d in $staging_dirs; do
+    if [ -n "$d" ]; then
+      rm -rf "$d" 2>/dev/null || true
+    fi
+  done
+  IFS=$OLD_IFS
 }
 trap cleanup EXIT
 
 main() {
+  if [ "$#" -gt 0 ]; then
+    fail "unknown argument: $1"
+  fi
+
   # -- platform detection (REDVIG_OS / REDVIG_CPU override, for tests) --
   os=${REDVIG_OS:-}
   arch=${REDVIG_CPU:-}
@@ -141,9 +158,19 @@ main() {
     sha_file() { shasum -a 256 "$1" | awk '{print $1}'; }
   fi
 
+  # -- home preflight: HOME must be set and absolute, so every path below is real --
+  home=${HOME:-}
+  if [ -z "$home" ]; then
+    fail "HOME is not set (or empty) - cannot install"
+  fi
+  case "$home" in
+    /*) ;;
+    *)  fail "HOME must be an absolute path: '$home'" ;;
+  esac
+
   # -- home layout --
   # The script owns binaries/ only; the core owns bin/ (the launcher).
-  REDVIG_HOME="$HOME/.redvig"
+  REDVIG_HOME="$home/.redvig"
   BINARIES_DIR="$REDVIG_HOME/binaries"
 
   # -- sweep stale staging dirs older than 24 h --
@@ -169,7 +196,8 @@ main() {
     mkdir -p "$tmp_dir"
     # staging dir created inside the loop (the unsupported/bad-tool paths must
     # create no directories at all).
-    staging_dirs="$staging_dirs $tmp_dir"
+    staging_dirs="$staging_dirs${staging_dirs:+
+}$tmp_dir"
 
     log "downloading $mod_id ($mod_url)..."
     fetch "$mod_url" "$tmp_dir/archive" || fail "download failed: $mod_url"
@@ -185,6 +213,10 @@ main() {
 
     [ -e "$tmp_dir/$mod_path" ] || fail "'$mod_path' not found inside the $mod_id archive"
     chmod +x "$tmp_dir/$mod_path" 2>/dev/null || true
+
+    # The archive itself is not part of the module; drop it before the tree is
+    # moved into place (the ps1 equivalent removes the tmp zip likewise).
+    rm -f "$tmp_dir/archive"
 
     promote_tree "$tmp_dir" "$mod_target"
     log "installed $mod_id-$key-$mod_version-$sha12"
