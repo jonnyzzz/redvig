@@ -130,3 +130,14 @@ hugo = use_extension("//tools/hugo:extensions.bzl", "hugo")
 use_repo(hugo, "hugo_darwin", "hugo_linux_amd64", "hugo_linux_arm64", "hugo_windows_amd64", "hugo_windows_arm64")
 
 register_toolchains("//tools/hugo:all")
+
+# Crates come from Cargo.lock via the crate_universe extension vendored into
+# rules_rust. The Cargo.lock in the cli/ workspace root is the single source of
+# truth: the exact versions and checksums come from there.
+crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
+crate.from_cargo(
+    name = "crates",
+    cargo_lockfile = "//cli:Cargo.lock",
+    manifests = ["//cli:Cargo.toml"],
+)
+use_repo(crate, "crates")
