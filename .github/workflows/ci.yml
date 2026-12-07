@@ -33,13 +33,30 @@ jobs:
           echo "suffix=${suffix}" >> "$GITHUB_OUTPUT"
           echo "version=${major}.${suffix}" >> "$GITHUB_OUTPUT"
 
+  # The site plus the whole test suite, hermetic (no Docker, no shellcheck,
+  # no pwsh, no network) — what the specs call the default lane.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+      - name: Build and test everything
+        run: ./bazelw test --config=ci //...
+
   cli:
     # Matrix build of the redvig CLI for every target triple. Each runner
     # runs the test suite with the per-runner CI config that re-enables only
     # the tags the runner has (Linux legs re-enable requires-docker and
-    # requires-shellcheck, so the Docker lanes run exactly once here), builds
-    # for its own native triple, and uploads the binary. Linux legs build the
-    # static musl binary (*-unknown-linux-musl), which is what ships.
+    # requires-shellcheck; the Docker lanes are also run by the cli-docker
+    # job), builds for its own native triple, and uploads the binary.
+    # Linux legs build the static musl binary (*-unknown-linux-musl), which is
+    # what ships.
     needs: [version]
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -135,3 +152,29 @@ jobs:
           name: redvig-${{ needs.version.outputs.version }}-${{ matrix.osarch }}
           path: ${{ matrix.bin }}
           retention-days: 30
+
+  cli-docker:
+    # Docker lanes on the two Linux runners: the musl static check (binary
+    # runs on alpine, debian, fedora) and the install lane (install redvig
+    # inside ubuntu, debian, fedora and alpine as a non-root user, then a
+    # fresh login shell finds redvig --version). Linux hosts only: the musl
+    # transition targets are skipped on Windows hosts, and the per-runner
+    # ci-linux config is what re-enables the requires-docker tag.
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+          - runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-cache: true
+          disk-cache: cli-docker-${{ matrix.runner }}
+          repository-cache: true
+      - name: Run the Docker lanes
+        run: ./bazelw test --config=ci --config=ci-linux //cli:docker_static_check //cli:docker_install
