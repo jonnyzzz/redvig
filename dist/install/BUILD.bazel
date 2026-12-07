@@ -1,0 +1,126 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//tools/install_scripts:defs.bzl", "install_scripts")
+
+# The rendered install scripts: the only source of the published install.sh and
+# install.ps1. Built from the templates by //cli:installgen (render mode).
+install_scripts(
+    name = "install_scripts",
+    version_file = "//cli:VERSION",
+    modules_json = "//dist/install:modules.json",
+    template_sh = "//dist/install:install.sh.tmpl",
+    template_ps = "//dist/install:install.ps1.tmpl",
+    visibility = ["//visibility:public"],
+)
+
+# Golden-file test: the rendered scripts must equal the committed goldens
+# byte for byte. A template or module-table change must regenerate them (a
+# reviewed diff, not an accidental one).
+sh_test(
+    name = "golden_test",
+    srcs = ["tests/golden_test.sh"],
+    args = [
+        "$(locations :install_scripts)",
+        "$(location testdata/golden/install.sh)",
+        "$(location testdata/golden/install.ps1)",
+    ],
+    data = [
+        ":install_scripts",
+        "testdata/golden/install.sh",
+        "testdata/golden/install.ps1",
+    ],
+)
+
+# sh -n on the rendered install.sh, on every OS (Windows runs it through the
+# host's MSYS2 sh).
+sh_test(
+    name = "sh_n_test",
+    srcs = ["tests/sh_n_test.sh"],
+    args = ["$(locations :install_scripts)"],
+    data = [":install_scripts"],
+)
+
+# Host end-to-end: render against archives built from the local binary, serve
+# from a localhost HTTPS server, run install.sh with a temp HOME. Linux/macOS
+# only (needs python3, openssl, curl and the host toolchain).
+sh_test(
+    name = "host_end_to_end",
+    srcs = ["tests/host_end_to_end.sh"],
+    args = [
+        "$(location //cli:installgen)",
+        "$(location //cli:redvig)",
+        "$(location //cli:VERSION)",
+        "$(location :install.sh.tmpl)",
+        "$(location :install.ps1.tmpl)",
+    ],
+    data = [
+        "//cli:installgen",
+        "//cli:redvig",
+        "//cli:VERSION",
+        ":install.sh.tmpl",
+        ":install.ps1.tmpl",
+        "fixture-env.sh",
+    ],
+    local = True,
+    env_inherit = ["PATH"],
+    timeout = "long",
+    target_compatible_with = select({
+        "@platforms//os:osx": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
+# Failure cases: bad checksum (nothing installed, temp cleaned), unsupported
+# platform (one error line, exit 1, nothing installed).
+sh_test(
+    name = "failure_test",
+    srcs = ["tests/failure_test.sh"],
+    args = [
+        "$(location //cli:installgen)",
+        "$(location //cli:redvig)",
+        "$(location //cli:VERSION)",
+        "$(location :install.sh.tmpl)",
+        "$(location :install.ps1.tmpl)",
+    ],
+    data = [
+        "//cli:installgen",
+        "//cli:redvig",
+        "//cli:VERSION",
+        ":install.sh.tmpl",
+        ":install.ps1.tmpl",
+        "fixture-env.sh",
+    ],
+    local = True,
+    env_inherit = ["PATH"],
+    timeout = "long",
+    target_compatible_with = select({
+        "@platforms//os:osx": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
+# Missing curl falls back to wget. Linux only (needs wget on the host).
+sh_test(
+    name = "wget_fallback_test",
+    srcs = ["tests/wget_fallback_test.sh"],
+    args = [
+        "$(location //cli:installgen)",
+        "$(location //cli:redvig)",
+        "$(location //cli:VERSION)",
+        "$(location :install.sh.tmpl)",
+        "$(location :install.ps1.tmpl)",
+    ],
+    data = [
+        "//cli:installgen",
+        "//cli:redvig",
+        "//cli:VERSION",
+        ":install.sh.tmpl",
+        ":install.ps1.tmpl",
+        "fixture-env.sh",
+    ],
+    local = True,
+    env_inherit = ["PATH"],
+    timeout = "long",
+    target_compatible_with = ["@platforms//os:linux"],
+)
