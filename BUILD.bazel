@@ -2,6 +2,9 @@
 #   //website:site      the redvig.dev site (pinned Hugo toolchain)
 #   //website:site_test checks on the built site
 #   //website:dev       live-reload preview (bazel run)
-
-# The single source of truth for the product version, embedded in the CLI binary.
-exports_files(["VERSION"])
+#   //cli:redvig        the core binary (Rust)
+#   //cli:unit_tests    the Rust unit tests
+#   //cli:integration_test exercises the built binary end to end
+#   //cli:redvig_musl   the static musl binary for this host's CPU
+#   //cli:docker_static_check checks the musl binary in stock Linux containers
+#   //licenses:licenses checks the CycloneDX 1.6 files under licenses/

@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/bash
 # Verify that a musl-built redvig binary is statically linked and runs on
 # stock Linux distributions (alpine/musl, debian, fedora).
 #
@@ -8,9 +8,11 @@
 #
 # Usage: docker_static_check.sh <binary>
 #
-# In the Bazel test sandbox the environment is scrubbed; when HOME is set (via
-# --test_env=HOME=$HOME on macOS, where Docker Desktop keeps its socket and
-# config under $HOME) docker is re-pointed at the configured context.
+# Run under Bazel (host sandbox scrubs the environment) with:
+#   ./bazelw test //cli:docker_static_check --test_tag_filters=requires-docker --test_env=HOME=$HOME
+# The HOME passthrough lets the docker CLI find ~/.docker/config.json, which is
+# what Docker Desktop uses on macOS/Windows; DOCKER_HOST/DOCKER_CONTEXT are
+# honored as set.
 set -euo pipefail
 
 # The Bazel test sandbox uses a fixed PATH, so locate docker explicitly.
@@ -21,20 +23,6 @@ done
 if [ -z "$docker" ]; then
   echo "error: cannot find docker" >&2
   exit 1
-fi
-
-# If the daemon is unreachable (e.g. the scrubbed Bazel test environment),
-# re-point the CLI at the context from ~/.docker/config.json if there is one.
-if [ -z "${DOCKER_HOST:-}" ] && [ -n "${HOME:-}" ] && [ -f "$HOME/.docker/config.json" ]; then
-  if ! "$docker" version >/dev/null 2>&1; then
-    context="$(sed -n 's/.*"currentContext"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$HOME/.docker/config.json")"
-    if [ -n "$context" ]; then
-      endpoint="$("$docker" context inspect "$context" 2>/dev/null | sed -n 's/.*"Endpoint": "\([^"]*\)".*/\1/p' | head -1)"
-      case "$endpoint" in
-        unix://*) export DOCKER_HOST="$endpoint" ;;
-      esac
-    fi
-  fi
 fi
 
 bin="$1"
