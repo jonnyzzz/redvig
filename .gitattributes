@@ -12,6 +12,8 @@ bazelw     text eol=lf
 *.json     text eol=lf
 .bazelrc   text eol=lf
 .bazelversion text eol=lf
+VERSION    text eol=lf
+*.tmpl    text eol=lf
 
 # Windows launcher-ish files are CRLF, per the launcher spec
 # (binary-contract.md: the Windows launcher is pure ASCII with CRLF).
