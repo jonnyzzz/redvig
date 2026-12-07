@@ -85,7 +85,7 @@ rust_test(
     crate_name = "redvig_integration_test",
     compile_data = ["VERSION"],
     data = [":redvig", ":effective_version.txt"],
-    deps = ["@rules_rust//rust/runfiles", "@crates//:serde_json"],
+    deps = ["@crates//:serde_json", "@rules_rust//rust/runfiles"],
     env = {
         # rlocationpath, not rootpath: Windows has no runfiles symlink tree by
         # default and the artifact name carries the .exe suffix, so the paths
