@@ -1,6 +1,10 @@
 //! The `~/.redvig/bin/redvig` launcher: rendered here, owned by the binary,
 //! replaced atomically. See specs/distribution/launcher.md.
 
+// Copyright 2025-2026 Eugene Petrenko (mcp@jonnyzzz.com); Copyright 2025-2026 JetBrains.
+// Use of this source code is governed by the Apache 2.0 license.
+// Adapted from mcp-steroid's BinLauncher.kt (Apache-2.0) — modified for the Rust core.
+
 use std::io;
 
 use crate::modules::ModuleEntry;
@@ -222,9 +226,21 @@ impl std::fmt::Display for LauncherError {
 
 impl std::error::Error for LauncherError {}
 
-/// Replace `target` with `content` via a sibling `.new.<pid>` staging file:
-/// move it onto the target, retrying with the original parked aside; any
-/// final failure keeps the old launcher in place.
+/// A uniqueness suffix for the staging files: pid + nanosecond timestamp.
+/// The spec asks for `<random>`; there is deliberately no RNG dependency.
+fn unique_suffix() -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    format!("{:x}-{:x}", std::process::id(), nanos)
+}
+
+/// Replace `target` with `content` via a sibling `<name>.new.<random>` staging
+/// file: move it onto the target, retrying with the original parked aside; any
+/// final failure keeps the old launcher in place. The old launcher is parked
+/// as `<name>.old.<random>` and restored on failure; if the restore itself
+/// fails, the parked file is kept and its path is reported in the error.
 pub fn write_launcher(
     dir: &std::path::Path,
     target: &std::path::Path,
@@ -239,25 +255,32 @@ pub fn write_launcher(
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "launcher target has no file name"))?
         .to_string_lossy()
         .to_string();
-    let temp = dir.join(format!(".{file_name}.new.{}", std::process::id()));
-    let parked = dir.join(format!(".{file_name}.old.{}", std::process::id()));
+    let uid = unique_suffix();
+    let temp = dir.join(format!("{file_name}.new.{uid}"));
+    let parked = dir.join(format!("{file_name}.old.{uid}"));
 
     let mut last_err: Option<io::Error> = None;
+    let mut parked_restore_err: Option<io::Error> = None;
     for attempt in 1..=3 {
         if attempt > 1 {
             std::thread::sleep(std::time::Duration::from_millis(10));
+            // A previous attempt may have parked the old launcher; try to get
+            // it back before retrying the write.
+            if parked.exists() {
+                if let Err(restore_err) = rename(&parked, target) {
+                    parked_restore_err = Some(restore_err);
+                }
+            }
         }
-        if let Err(e) = std::fs::write(&temp, content).map_err(|e| {
+        if let Err(e) = std::fs::write(&temp, content) {
             let _ = std::fs::remove_file(&temp);
-            e
-        }) {
             last_err = Some(e);
             continue;
         }
         if executable {
             if let Err(e) = set_executable(&temp) {
-                last_err = Some(e);
                 let _ = std::fs::remove_file(&temp);
+                last_err = Some(e);
                 continue;
             }
         }
@@ -282,12 +305,26 @@ pub fn write_launcher(
                 }
                 Err(e) => {
                     last_err = Some(e);
-                    let _ = rename(&parked, target); // restore the old launcher
+                    // Best effort: restore the old launcher. If the restore
+                    // itself fails, keep the parked file and surface it in the
+                    // final error.
+                    if let Err(restore_err) = rename(&parked, target) {
+                        parked_restore_err = Some(restore_err);
+                    }
                 }
             }
         }
     }
     let _ = std::fs::remove_file(&temp);
+    if parked.exists() {
+        let restore_err = parked_restore_err.unwrap_or_else(|| {
+            io::Error::new(io::ErrorKind::Other, "restore failed")
+        });
+        return Err(io::Error::new(
+            restore_err.kind(),
+            format!("could not restore the parked launcher at {} ({restore_err})", parked.display()),
+        ));
+    }
     Err(last_err.unwrap_or_else(|| io::Error::new(io::ErrorKind::Other, "launcher replace failed")))
 }
 
@@ -448,6 +485,40 @@ mod tests {
         );
         assert!(err.is_err());
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "old launcher\n");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn write_launcher_reports_the_parked_launcher_path_on_restore_failure() {
+        let dir = tempfile("write-parked");
+        let target = dir.join("redvig");
+        std::fs::write(&target, "old launcher\n").unwrap();
+        let content = "#!/bin/sh\n# redvig launcher version: 1.0.0\n";
+        let fake = |from: &std::path::Path, to: &std::path::Path| -> io::Result<()> {
+            let name = from.file_name().unwrap().to_string_lossy().to_string();
+            if name.contains(".new.") {
+                // Rename temp -> target always fails (target held open).
+                return Err(io::Error::new(io::ErrorKind::PermissionDenied, "held open"));
+            }
+            if name.contains(".old.") {
+                // Restore always fails too.
+                return Err(io::Error::new(io::ErrorKind::PermissionDenied, "restore blocked"));
+            }
+            // Move of the old launcher to the parked file succeeds.
+            std::fs::rename(from, to)
+        };
+        let err = write_launcher(&dir, &target, content, false, |_| Ok(()), fake).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains(".old."), "the parked launcher path must be in the error: {msg}");
+        // The old launcher is still preserved at the parked path.
+        let parked: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".old."))
+            .collect();
+        assert_eq!(parked.len(), 1, "the parked launcher must be kept: {parked:?}");
+        let parked = parked[0].path();
+        assert_eq!(std::fs::read_to_string(&parked).unwrap(), "old launcher\n");
         std::fs::remove_dir_all(&dir).ok();
     }
 
