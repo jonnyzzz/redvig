@@ -482,9 +482,20 @@ fn render_mode(flags: BTreeMap<String, Vec<String>>) -> Result<(), String> {
 
     let (sh, ps) = render_scripts(&version, &table, &template_sh, &template_ps)?;
 
+    // The rendered .ps1 is a Windows launcher-ish file: .gitattributes pins
+    // `*.ps1` to `text eol=crlf`, so the rendered bytes must be CRLF too —
+    // otherwise the committed golden (checked out as CRLF on every platform)
+    // differs from the render byte for byte. The POSIX script stays LF like
+    // the rest of the repository.
+    let ps = to_crlf(&ps);
     fs::write(out_sh_path, &sh).map_err(|e| format!("cannot write '{out_sh_path}': {e}"))?;
     fs::write(out_ps_path, &ps).map_err(|e| format!("cannot write '{out_ps_path}': {e}"))?;
     Ok(())
+}
+
+/// Normalise a rendered script to CRLF line endings (idempotent).
+fn to_crlf(s: &str) -> String {
+    s.replace("\r\n", "\n").replace('\n', "\r\n")
 }
 
 // ---------------------------------------------------------------------------
@@ -831,6 +842,14 @@ mod tests {
         // PowerShell: the quote is doubled inside the single-quoted literal.
         assert!(ps.contains("'re''d vig\\x.exe'"), "{ps}");
         assert!(ps.contains("'https://example.com/a''b c$`d/x.zip'"), "{ps}");
+    }
+
+    #[test]
+    fn to_crlf_normalizes_line_endings() {
+        assert_eq!(to_crlf("a\nb\n"), "a\r\nb\r\n");
+        assert_eq!(to_crlf("a\r\nb\r\n"), "a\r\nb\r\n");
+        assert_eq!(to_crlf("a\nb"), "a\r\nb");
+        assert_eq!(to_crlf("\r\n"), "\r\n");
     }
 
     #[test]
