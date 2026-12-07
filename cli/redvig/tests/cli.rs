@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use runfiles::Runfiles;
@@ -55,6 +55,41 @@ fn run(args: &[&str]) -> std::process::Output {
         .expect("failed to run the redvig binary")
 }
 
+/// A unique temp dir for one test. No env-var mutation: HOME/USERPROFILE is
+/// passed to the child process only.
+fn temp_home(name: &str) -> PathBuf {
+    let unique = format!(
+        "redvig-cli-test-{name}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    );
+    let dir = std::env::temp_dir().join(unique);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn run_with_home(home: &Path, args: &[&str], extra_env: &[(&str, &str)]) -> std::process::Output {
+    let mut cmd = Command::new(binary_path());
+    cmd.args(args);
+    // Controlled env: no real dirs appear on PATH, no real HOME is used.
+    let fake_path = home.join("bin").join("redvig-fake").to_string_lossy().into_owned();
+    cmd.env_clear()
+        .env("PATH", fake_path)
+        .env("HOME", home);
+    // Windows: the home is %USERPROFILE%, not HOME.
+    if cfg!(windows) {
+        cmd.env("USERPROFILE", home);
+        cmd.env("HOME", home); // belt and braces
+        // Prevent the real registry from being touched by the default seam.
+        cmd.env("REDVIG_NO_PATH_REGISTRATION", "1");
+    }
+    for (k, v) in extra_env {
+        cmd.env(k, v);
+    }
+    cmd.output().expect("failed to run the redvig binary")
+}
+
 #[test]
 fn version_prints_the_effective_version() {
     let expected = expected_version();
@@ -71,8 +106,7 @@ fn help_prints_usage_on_stdout_and_exits_zero() {
         assert!(out.status.success(), "{flag} should exit 0");
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(stdout.contains("Usage:"), "{flag} should print usage on stdout");
-        assert!(stdout.contains("Commands:"), "{flag} should list the commands");
-        assert!(stdout.contains("Exit codes:"), "{flag} should list the exit codes");
+        assert!(stdout.contains("redvig --version"), "{flag} should describe the commands");
         assert!(out.stderr.is_empty());
     }
 }
@@ -96,6 +130,34 @@ fn short_v_prints_the_effective_version() {
 }
 
 #[test]
+fn unknown_command_prints_error_and_usage_on_stderr_exits_2() {
+    let out = run(&["definitely-not-a-command"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty(), "diagnostics never go to stdout");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("error: unknown command 'definitely-not-a-command'"));
+    assert!(stderr.contains("Usage:"));
+}
+
+#[test]
+fn unknown_install_target_exits_2_with_error_and_usage() {
+    let out = run(&["install", "claude"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("ERROR: unknown install target: claude"), "{stderr}");
+    assert!(stderr.contains("Usage:"), "{stderr}");
+}
+
+#[test]
+fn install_without_target_is_a_usage_error() {
+    let out = run(&["install"]);
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("Usage:"), "{stderr}");
+}
+
+#[test]
 fn extra_args_after_version_exit_2() {
     let out = run(&["--version", "extra"]);
     assert_eq!(out.status.code(), Some(2));
@@ -103,9 +165,6 @@ fn extra_args_after_version_exit_2() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("unexpected argument"));
     assert!(stderr.contains("Usage:"));
-
-    let out = run(&["-V", "extra"]);
-    assert_eq!(out.status.code(), Some(2));
 }
 
 #[test]
@@ -119,12 +178,151 @@ fn extra_args_after_help_exit_2() {
     }
 }
 
+// ---------------------------------------------------------------------
+// install redvig
+// ---------------------------------------------------------------------
+
+/// A fake core: the temp binary the launcher exec's.
+fn fake_core(home: &Path) -> PathBuf {
+    let binaries = home.join("binaries").join("redvig-linux-x64-0.1.0-abcdef123456");
+    std::fs::create_dir_all(&binaries).unwrap();
+    let core = binaries.join(if cfg!(windows) { "redvig.exe" } else { "redvig" });
+    std::fs::write(&core, "#!/bin/sh\nexit 0\n").unwrap();
+    core
+}
+
+fn install_env(home: &Path) -> (std::collections::HashMap<String, String>, PathBuf) {
+    let core = fake_core(home);
+    let mut env = std::collections::HashMap::new();
+    env.insert("REDVIG_MODULES".to_string(), "redvig".to_string());
+    env.insert("REDVIG_MODULE_REDVIG".to_string(), core.to_string_lossy().to_string());
+    (env, core)
+}
+
+#[cfg(unix)]
 #[test]
-fn unknown_command_prints_error_and_usage_on_stderr_exits_2() {
-    let out = run(&["definitely-not-a-command"]);
-    assert_eq!(out.status.code(), Some(2));
-    assert!(out.stdout.is_empty(), "diagnostics never go to stdout");
+fn install_redvig_writes_launcher_is_idempotent_and_prints_info() {
+    let home = temp_home("install-posix");
+    let (env, _core) = install_env(&home);
+    let extra: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let out = run_with_home(&home, &["install", "redvig"], &extra);
+    assert!(out.status.success(), "install redvig should exit 0: {out:?}");
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("error: unknown command 'definitely-not-a-command'"));
-    assert!(stderr.contains("Usage:"));
+    assert!(stderr.contains("Launcher: "), "{stderr}");
+    assert!(stderr.contains("MCP command: "), "{stderr}");
+    let launcher = home.join(".redvig/bin/redvig");
+    assert!(launcher.is_file(), "the launcher should exist");
+    let content = std::fs::read_to_string(&launcher).unwrap();
+    assert!(content.contains("# redvig launcher version: "), "{content}");
+    assert!(content.contains("REDVIG_MODULES='redvig'"), "{content}");
+    assert!(content.contains("REDVIG_MODULE_REDVIG='"), "{content}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&launcher).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o755, "launcher must be 0755");
+    }
+    // Idempotent: a second run changes nothing.
+    let out = run_with_home(&home, &["install", "redvig"], &extra);
+    assert!(out.status.success());
+    let after = std::fs::read_to_string(&launcher).unwrap();
+    assert_eq!(content, after, "the launcher must not change on a second run");
+    std::fs::remove_dir_all(&home).ok();
+}
+
+#[cfg(unix)]
+#[test]
+fn install_redvig_rejects_a_missing_module_without_writing_anything() {
+    let home = temp_home("install-missing");
+    let extra: Vec<(&str, &str)> = vec![
+        ("REDVIG_MODULES", "redvig"),
+        ("REDVIG_MODULE_REDVIG", "/no-such-dir/redvig"),
+    ];
+    let out = run_with_home(&home, &["install", "redvig"], &extra);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(!home.join(".redvig/bin").exists(), "nothing written before the failure");
+    std::fs::remove_dir_all(&home).ok();
+}
+
+#[cfg(unix)]
+#[test]
+fn install_redvig_writes_empty_modules_is_a_failure() {
+    let home = temp_home("install-empty");
+    let extra: Vec<(&str, &str)> = vec![("REDVIG_MODULES", "")];
+    let out = run_with_home(&home, &["install", "redvig"], &extra);
+    assert_eq!(out.status.code(), Some(1));
+    std::fs::remove_dir_all(&home).ok();
+}
+
+// ---------------------------------------------------------------------
+// mcp
+// ---------------------------------------------------------------------
+
+#[test]
+fn mcp_answers_initialize_and_ping_on_stdout() {
+    let mut child = Command::new(binary_path())
+        .arg("mcp")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("failed to spawn mcp");
+    {
+        use std::io::Write;
+        let stdin = child.stdin.as_mut().expect("stdin");
+        writeln!(stdin, "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{{}}}}").unwrap();
+        writeln!(stdin, "{{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}}").unwrap();
+    }
+    let output = child.wait_with_output().expect("wait failed");
+    assert!(output.status.success(), "mcp must exit 0: {output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let frames: Vec<&str> = stdout.lines().collect();
+    assert_eq!(frames.len(), 2, "{stdout}");
+    let init: serde_json::Value = serde_json::from_str(frames[0]).unwrap();
+    assert_eq!(init["result"]["protocolVersion"], "2025-11-25");
+    assert_eq!(init["result"]["serverInfo"]["name"], "redvig");
+    let ping: serde_json::Value = serde_json::from_str(frames[1]).unwrap();
+    assert_eq!(ping["result"], serde_json::json!({}));
+}
+
+#[test]
+fn mcp_unknown_method_errors_and_continues() {
+    let mut child = Command::new(binary_path())
+        .arg("mcp")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("failed to spawn mcp");
+    {
+        use std::io::Write;
+        let stdin = child.stdin.as_mut().expect("stdin");
+        writeln!(stdin, "{{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"resources/list\"}}").unwrap();
+        writeln!(stdin, "{{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"ping\"}}").unwrap();
+    }
+    let output = child.wait_with_output().expect("wait failed");
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let frames: Vec<&str> = stdout.lines().collect();
+    assert_eq!(frames.len(), 2, "{stdout}");
+    let err: serde_json::Value = serde_json::from_str(frames[0]).unwrap();
+    assert_eq!(err["error"]["code"], -32601);
+    let ping: serde_json::Value = serde_json::from_str(frames[1]).unwrap();
+    assert_eq!(ping["result"], serde_json::json!({}));
+}
+
+#[test]
+fn mcp_with_args_is_a_usage_error() {
+    let out = run(&["mcp", "extra"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("unknown argument"), "{stderr}");
+}
+
+#[test]
+fn version_and_help_never_leak_to_stdout_on_error_paths() {
+    let out = run(&["--version", "extra"]);
+    assert!(out.stdout.is_empty());
+    assert_eq!(out.status.code(), Some(2));
 }

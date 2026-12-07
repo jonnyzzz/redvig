@@ -36,19 +36,43 @@ effective_version(
 # cannot set these, so version.rs falls back to <major>-dev from cli/VERSION.
 rust_binary(
     name = "redvig",
-    srcs = ["redvig/src/main.rs", "redvig/src/version.rs", "redvig/src/commands/mod.rs"],
+    srcs = [
+        "redvig/src/main.rs",
+        "redvig/src/version.rs",
+        "redvig/src/home.rs",
+        "redvig/src/launcher.rs",
+        "redvig/src/modules.rs",
+        "redvig/src/path_posix.rs",
+        "redvig/src/path_windows.rs",
+        "redvig/src/commands/mod.rs",
+        "redvig/src/commands/install.rs",
+        "redvig/src/commands/mcp.rs",
+    ],
     crate_name = "redvig",
     compile_data = ["VERSION"],
     rustc_env_files = [":effective_version.env"],
+    deps = ["@crates//:serde_json"],
     visibility = ["//visibility:public"],
 )
 
 rust_test(
     name = "unit_tests",
-    srcs = ["redvig/src/main.rs", "redvig/src/version.rs", "redvig/src/commands/mod.rs"],
+    srcs = [
+        "redvig/src/main.rs",
+        "redvig/src/version.rs",
+        "redvig/src/home.rs",
+        "redvig/src/launcher.rs",
+        "redvig/src/modules.rs",
+        "redvig/src/path_posix.rs",
+        "redvig/src/path_windows.rs",
+        "redvig/src/commands/mod.rs",
+        "redvig/src/commands/install.rs",
+        "redvig/src/commands/mcp.rs",
+    ],
     crate_root = "redvig/src/main.rs",
     crate_name = "redvig_unit_tests",
     compile_data = ["VERSION"],
+    deps = ["@crates//:serde_json"],
 )
 
 # The built binary must actually run: --version matches the effective_version
@@ -61,7 +85,7 @@ rust_test(
     crate_name = "redvig_integration_test",
     compile_data = ["VERSION"],
     data = [":redvig", ":effective_version.txt"],
-    deps = ["@rules_rust//rust/runfiles"],
+    deps = ["@rules_rust//rust/runfiles", "@crates//:serde_json"],
     env = {
         # rlocationpath, not rootpath: Windows has no runfiles symlink tree by
         # default and the artifact name carries the .exe suffix, so the paths
@@ -99,6 +123,25 @@ sh_test(
     args = ["$(rootpath :redvig_musl)"],
     data = [":redvig_musl"],
     # Linux and macOS hosts only (see redvig_musl); skipped on Windows hosts.
+    target_compatible_with = select({
+        "@platforms//os:osx": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    tags = ["requires-docker", "no-remote-exec"],
+)
+
+# The install lane: build the musl binary and run `redvig install redvig`
+# inside ubuntu/debian/fedora/alpine containers as a non-root user with
+# bash/zsh/sh, then check a fresh login shell finds `redvig --version`.
+# Needs Docker; excluded by the default tag filter — CI runs it with
+# --test_tag_filters=requires-docker. macOS and Linux hosts only (the musl
+# binary is skipped on Windows hosts, like the other musl targets).
+sh_test(
+    name = "docker_install",
+    srcs = ["tests/docker_install.sh"],
+    args = ["$(rootpath :redvig_musl)", "$(rootpath :VERSION)", "$(rootpath :tests/inner-shell.sh)"],
+    data = ["tests/inner-shell.sh", ":redvig_musl", ":VERSION"],
     target_compatible_with = select({
         "@platforms//os:osx": [],
         "@platforms//os:linux": [],

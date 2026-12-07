@@ -1,0 +1,168 @@
+//! `redvig mcp` — the stdio MCP server stub (specs/cli + README.md §redvig mcp).
+//! Newline-delimited JSON-RPC 2.0; stdout carries only frames; diagnostics
+//! go to stderr.
+
+use std::io::{BufRead, Write};
+
+use serde_json::{json, Value};
+
+/// The latest MCP protocol version this binary speaks.
+const PROTOCOL_VERSION: &str = "2025-11-25";
+
+/// Run the stdio server. `version` is the redvig version stamped into
+/// `serverInfo`.
+pub fn run_mcp(stdin: &mut dyn BufRead, stdout: &mut dyn Write, stderr: &mut dyn Write, version: &str) -> i32 {
+    for line in stdin.lines() {
+        let line = match line {
+            Ok(l) => l,
+            Err(e) => {
+                let _ = writeln!(stderr, "redvig: mcp: failed to read a frame: {e}");
+                return 1;
+            }
+        };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let frame: Value = match serde_json::from_str(line.trim()) {
+            Ok(v) => v,
+            Err(_) => {
+                write_error(stdout, Value::Null, -32700, "Invalid JSON");
+                continue;
+            }
+        };
+        let Some(obj) = frame.as_object() else {
+            write_error(stdout, Value::Null, -32600, "Invalid Request");
+            continue;
+        };
+        if !obj.contains_key("id") {
+            // A notification — JSON-RPC forbids replying to it.
+            continue;
+        }
+        let id = obj.get("id").cloned().unwrap_or(Value::Null);
+        let Some(method) = obj.get("method").and_then(|m| m.as_str()) else {
+            write_error(stdout, id, -32600, "Invalid Request");
+            continue;
+        };
+        match method {
+            "initialize" => {
+                let result = json!({
+                    "protocolVersion": PROTOCOL_VERSION,
+                    "capabilities": { "tools": {} },
+                    "serverInfo": { "name": "redvig", "version": version },
+                });
+                write_result(stdout, id, result);
+            }
+            "tools/list" => {
+                write_result(stdout, id, json!({ "tools": [] }));
+            }
+            "ping" => {
+                write_result(stdout, id, json!({}));
+            }
+            _ => {
+                write_error(stdout, id, -32601, "method not found");
+            }
+        }
+    }
+    let _ = stdout.flush();
+    0
+}
+
+fn write_result(stdout: &mut dyn Write, id: Value, result: Value) {
+    let frame = json!({ "jsonrpc": "2.0", "id": id, "result": result });
+    write_frame(stdout, &frame);
+}
+
+fn write_error(stdout: &mut dyn Write, id: Value, code: i64, message: &str) {
+    let frame = json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": { "code": code, "message": message },
+    });
+    write_frame(stdout, &frame);
+}
+
+fn write_frame(stdout: &mut dyn Write, frame: &Value) {
+    let _ = writeln!(stdout, "{}", serde_json::to_string(frame).unwrap_or_else(|_| "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}}".to_string()));
+    let _ = stdout.flush();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
+
+    fn mcp(input: &str) -> String {
+        let mut stdin = input.as_bytes();
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let code = run_mcp(&mut stdin, &mut stdout, &mut stderr, "0.1.0");
+        assert_eq!(code, 0, "mcp must exit 0 on clean EOF");
+        String::from_utf8_lossy(&stdout).to_string()
+    }
+
+    #[test]
+    fn initialize_round_trip() {
+        let out = mcp("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"test\",\"version\":\"1.0\"}}}\n");
+        let frame: Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(frame["jsonrpc"], "2.0");
+        assert_eq!(frame["id"], 1);
+        assert_eq!(frame["result"]["protocolVersion"], "2025-11-25");
+        assert_eq!(frame["result"]["serverInfo"]["name"], "redvig");
+        assert_eq!(frame["result"]["serverInfo"]["version"], "0.1.0");
+        assert_eq!(frame["result"]["capabilities"]["tools"], serde_json::json!({}));
+    }
+
+    #[test]
+    fn notifications_get_no_response() {
+        let out = mcp("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\",\"params\":{}}\n");
+        assert_eq!(out.trim(), "", "notifications must not produce a frame: {out}");
+    }
+
+    #[test]
+    fn tools_list_and_ping() {
+        let out = mcp(
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\"}\n",
+        );
+        let frames: Vec<Value> = out.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[0]["result"]["tools"], serde_json::json!([]));
+        assert_eq!(frames[1]["result"], serde_json::json!({}));
+    }
+
+    #[test]
+    fn unknown_method_errors_with_32601() {
+        let out = mcp("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"resources/list\"}\n");
+        let frame: Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(frame["error"]["code"], -32601);
+    }
+
+    #[test]
+    fn garbage_frame_errors_with_32700_and_session_continues() {
+        let out = mcp("not json\n{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"ping\"}\n");
+        let frames: Vec<Value> = out.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[0]["error"]["code"], -32700);
+        assert_eq!(frames[1]["result"], serde_json::json!({}));
+    }
+
+    #[test]
+    fn non_object_frame_errors_with_32600() {
+        let out = mcp("[\"not\",\"an\",\"object\"]\n");
+        let frame: Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(frame["error"]["code"], -32600);
+    }
+
+    #[test]
+    fn request_without_method_errors_with_32600() {
+        let out = mcp("{\"jsonrpc\":\"2.0\",\"id\":6}\n");
+        let frame: Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(frame["error"]["code"], -32600);
+    }
+
+    #[test]
+    fn id_is_echoed_back() {
+        let out = mcp("{\"jsonrpc\":\"2.0\",\"id\":\"abc-123\",\"method\":\"ping\"}\n");
+        let frame: Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(frame["id"], "abc-123");
+    }
+}
