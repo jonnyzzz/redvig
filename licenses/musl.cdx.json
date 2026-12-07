@@ -32,7 +32,6 @@
         }
       ],
       "copyright": "Copyright \u00a9 2005-2020 Rich Felker, et al.",
-      "purl": "pkg:github/ifduyue/musl@1.2.3",
       "externalReferences": [
         {
           "type": "website",
@@ -40,7 +39,7 @@
         },
         {
           "type": "vcs",
-          "url": "https://github.com/ifduyue/musl"
+          "url": "https://git.musl-libc.org/repo/musl-libc"
         }
       ],
       "properties": [

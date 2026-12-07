@@ -1,6 +1,24 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
 # One CycloneDX 1.6 file per third-party component: specs/distribution/licenses.md
 filegroup(
     name = "licenses",
     srcs = glob(["*.cdx.json"]),
     visibility = ["//visibility:public"],
+)
+
+# Check every *.cdx.json carries the required content and fields:
+# CycloneDX 1.6 BOM, name, exact version, supplier.name, copyright, purl if it
+# exists, an externalReferences website link, licenses with an id (or name) and
+# the full text, redvig:license-expression, and at least one redvig:usage.
+# Host tool check: Python 3 on the PATH, like shellcheck elsewhere.
+sh_test(
+    name = "cdx_test",
+    srcs = ["cdx_check.sh"],
+    args = [
+        "$(rootpaths :licenses)",
+    ],
+    data = [":licenses", "cdx_check.py"],
+    local = True,
+    env_inherit = ["PATH"],
 )

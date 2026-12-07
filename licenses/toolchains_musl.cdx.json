@@ -19,7 +19,7 @@
       ],
       "name": "toolchains_musl",
       "version": "0.2.0",
-      "description": "Bazel rules for static musl-linked Linux toolchains (cc_toolchain with gcc 11.3.0, musl 1.2.3, x86_64 and aarch64); builds the Linux static binaries shipped with redvig.",
+      "description": "Bazel rules for the static musl-linked Linux toolchains (cc_toolchain); builds the Linux static binaries shipped with redvig.",
       "licenses": [
         {
           "license": {
