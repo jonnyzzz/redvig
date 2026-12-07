@@ -156,3 +156,30 @@ sh_test(
         "//conditions:default": ["@platforms//:incompatible"],
     }),
 )
+
+# macOS native lane: fresh installs from sh/bash/zsh + the PATH scenarios from
+# the distribution test strategy (layer 3). Skips elsewhere (the host e2e
+# covers the POSIX flow on Linux already).
+sh_test(
+    name = "macos_native",
+    srcs = ["tests/macos_native.sh"],
+    args = [
+        "$(location //cli:installgen)",
+        "$(location //cli:redvig)",
+        "$(location //cli:VERSION)",
+        "$(location :install.sh.tmpl)",
+        "$(location :install.ps1.tmpl)",
+    ],
+    data = [
+        "//cli:installgen",
+        "//cli:redvig",
+        "//cli:VERSION",
+        ":install.sh.tmpl",
+        ":install.ps1.tmpl",
+        "fixture-env.sh",
+    ],
+    local = True,
+    env_inherit = ["PATH"],
+    timeout = "long",
+    target_compatible_with = ["@platforms//os:osx"],
+)

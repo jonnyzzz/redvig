@@ -103,10 +103,12 @@ main() {
   else
     fetch() { wget -q --tries=3 "$1" -O "$2"; }
   fi
+  # No variable-as-command pattern here: zsh does not word-split unquoted
+  # variables, so the checksum invocation must be a function.
   if command -v sha256sum >/dev/null 2>&1; then
-    sha_tool=sha256sum
+    sha_file() { sha256sum "$1" | awk '{print $1}'; }
   else
-    sha_tool='shasum -a 256'
+    sha_file() { shasum -a 256 "$1" | awk '{print $1}'; }
   fi
 
   # -- home layout --
@@ -141,7 +143,7 @@ main() {
 
     log "downloading $mod_id ($mod_url)..."
     fetch "$mod_url" "$tmp_dir/archive" || fail "download failed: $mod_url"
-    actual=$($sha_tool "$tmp_dir/archive" | awk '{print $1}')
+    actual=$(sha_file "$tmp_dir/archive")
     [ "$actual" = "$mod_sha256" ] || fail "SHA-256 mismatch for $mod_id: expected $mod_sha256, got $actual"
     log "SHA-256 verified: $mod_sha256"
 

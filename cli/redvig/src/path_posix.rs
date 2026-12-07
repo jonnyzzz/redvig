@@ -427,6 +427,18 @@ mod tests {
     }
 
     #[test]
+    fn bin_already_on_path_is_a_noop() {
+        let (home, bin) = home_setup();
+        let launcher = launcher_path(&home, &bin);
+        fs::write(&launcher, "#!/bin/sh\n").unwrap();
+        fs::set_permissions(&launcher, fs::Permissions::from_mode(0o755)).unwrap();
+        let out = ensure_path(&home, &bin, &launcher, &[bin.to_string_lossy().to_string()], Some("/bin/zsh"), None, false);
+        assert!(!out.changed);
+        assert!(out.messages.is_empty());
+        fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
     fn other_shell_prints_line_and_changes_nothing() {
         let (home, bin) = home_setup();
         let launcher = launcher_path(&home, &bin);
