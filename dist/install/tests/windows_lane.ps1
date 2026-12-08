@@ -85,7 +85,11 @@ if ($Inner) {
     $home = Join-Path $tempRoot $Name
     New-Item -ItemType Directory -Path $home -Force | Out-Null
     $env:USERPROFILE = $home
-    $env:HOME = $home
+    # HOME is read-only/constant on Windows hosts (powershell.exe 5.1 and
+    # pwsh 7), so assigning it fails the whole lane; the install script
+    # resolves the home from USERPROFILE first, so the Windows lane leans on
+    # USERPROFILE and only sets HOME where it is writable (POSIX hosts).
+    if ($env:OS -notmatch '^Windows') { $env:HOME = $home }
     return $home
   }
 
