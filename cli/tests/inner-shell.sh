@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs INSIDE one non-root-user container (one shell case per container).
-# Env (set by docker run -e): HOME=/home/testuser SHELL=<shell> PATH=/bin:/usr/bin
+# Env (set by docker create -e): HOME=/home/testuser SHELL=<shell> PATH=/bin:/usr/bin
 #                              REDVIG_MODULES=redvig REDVIG_MODULE_REDVIG=/redvig
 # Args: <expected-version-file>
 set -eu

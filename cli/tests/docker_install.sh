@@ -1,13 +1,25 @@
 #!/bin/sh
 # Verify the install lane inside stock Linux containers.
 #
-# Usage: docker_install.sh <binary> <expected-version-file>
+# Usage: docker_install.sh <binary> <expected-version-file> <inner-shell-script>
 #
-# The binary (Linux musl) is copied to a world-readable file and mounted
-# read-only into each container. For each image, a non-root user is created
-# (root phase), then `redvig install redvig` runs as that user with bash,
-# zsh and sh; a fresh login shell finds `redvig --version` (bash/zsh), and
-# the printed export line works (sh — no file is edited for sh).
+# Nothing is bind-mounted into the containers: the binary, the expected
+# version file and the inner-shell script are copied in with `docker cp`
+# (the binary is copied to a mktemp copy, made 0755 first, since cp keeps
+# the source's mode and the container user needs read+exec), then the
+# container is started attached to its stdio. For each image, a non-root
+# user is created (root phase), then `redvig install redvig` runs as that
+# user with bash, zsh and sh; a fresh login shell finds `redvig --version`
+# (bash/zsh), and the printed export line works (sh — no file is edited
+# for sh).
+#
+# Run under Bazel with:
+#   ./bazelw test //cli:docker_install --test_tag_filters=requires-docker
+# .bazelrc passes the caller's DOCKER_HOST through to the test when set.
+# On Linux/CI the default /var/run/docker.sock works; with Docker Desktop on
+# macOS either enable "Allow the default Docker socket" or export
+# DOCKER_HOST=unix://$HOME/.docker/run/docker.sock first. No Docker file
+# sharing is needed.
 set -eu
 
 bin="$1"
@@ -27,27 +39,28 @@ if [ -z "$docker" ]; then
   exit 1
 fi
 
-# If the daemon is unreachable (e.g. the scrubbed Bazel test environment),
-# re-point the CLI at the context from ~/.docker/config.json if there is one.
-if [ -z "${DOCKER_HOST:-}" ] && [ -n "${HOME:-}" ] && [ -f "$HOME/.docker/config.json" ]; then
-  if ! "$docker" version >/dev/null 2>&1; then
-    context="$(sed -n 's/.*"currentContext"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$HOME/.docker/config.json")"
-    if [ -n "$context" ]; then
-      endpoint="$("$docker" context inspect "$context" 2>/dev/null | sed -n 's/.*"Endpoint": "\([^"]*\)".*/\1/p' | head -1)"
-      case "$endpoint" in
-        unix://*) export DOCKER_HOST="$endpoint" ;;
-      esac
-    fi
-  fi
-fi
-
-# Copy the binary to an absolute, world-readable path: the ro mount passes
-# the file's permissions through, and the container user needs read+exec.
+# Copy the binary to an absolute, world-readable path: cp keeps the mode,
+# and the container user needs read+exec.
 tmpdir="$(mktemp -d)"
-trap 'rm -rf "$tmpdir"' EXIT
 tmp_bin="$tmpdir/redvig"
 cp "$bin" "$tmp_bin"
 chmod 0755 "$tmp_bin"
+# docker cp copies a symlink as a symlink, and the runfiles paths the caller
+# passes are symlinks into the test sandbox — real copies, not links, go in.
+tmp_version="$tmpdir/expected_version"
+cp "$version_file" "$tmp_version"
+tmp_inner="$tmpdir/inner-shell.sh"
+cp "$inner_shell" "$tmp_inner"
+
+cids=()
+cleanup() {
+  trap - EXIT
+  rm -rf "$tmpdir"
+  for cid in "${cids[@]:-}"; do
+    if [ -n "$cid" ]; then "$docker" rm -f "$cid" >/dev/null 2>&1 || true; fi
+  done
+}
+trap cleanup EXIT
 
 # Pinned by digest: the lanes are reproducible and fail fast on an
 # unchallenged upstream change. Lane tags are local (redvig-lane-*).
@@ -89,17 +102,20 @@ for image in ubuntu:24.04 debian:stable-slim fedora:latest alpine:3; do
   tag="redvig-lane-$(echo "$image" | tr '/:' '--')"
   echo "=== $image ==="
   for shell in /bin/bash /bin/zsh /bin/sh; do
-    "$docker" run --rm --user testuser \
+    cid="$("$docker" create --user testuser \
       -e HOME=/home/testuser \
       -e SHELL="$shell" \
       -e PATH=/bin:/usr/bin \
       -e REDVIG_MODULES=redvig \
       -e REDVIG_MODULE_REDVIG=/redvig \
-      -v "$tmp_bin:/redvig:ro" \
-      -v "$version_file:/expected_version:ro" \
-      -v "$inner_shell:/inner-shell.sh:ro" \
-      "$tag" \
-      /bin/sh /inner-shell.sh /expected_version
+      "$tag" /bin/sh /inner-shell.sh /expected_version)"
+    cids+=("$cid")
+    "$docker" cp "$tmp_bin" "$cid:/redvig"
+    "$docker" cp "$tmp_version" "$cid:/expected_version"
+    "$docker" cp "$tmp_inner" "$cid:/inner-shell.sh"
+    "$docker" start -a "$cid"
+    "$docker" rm -f "$cid" >/dev/null
+    cids=()
   done
 done
 
