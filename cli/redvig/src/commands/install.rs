@@ -102,51 +102,81 @@ pub fn install_redvig(mut input: InstallInput<'_>) -> i32 {
         );
     }
 
-    // Step 3: newer-launcher guard — silent and without a "next steps" tail.
+    // Step 3: the installer ID. An explicit, valid value always wins. Any
+    // other non-empty value is treated as absent (one warning), and the
+    // existing launcher's ID is kept only when the launcher points at the
+    // same core binary.
     let existing = std::fs::read_to_string(&launcher_path).ok();
-    if launcher::keep_launcher(existing.as_deref(), input.current_version) == launcher::KeepLauncher::Keep {
-        return 0;
-    }
+    let core = modules::core_entry(&modules);
+    let installer_id = resolve_installer_id(&mut input, &existing, core, &bin_dir);
 
-    // Step 4: the launcher write.
-    let desired = match render_launcher(&input, &modules, &bin_dir) {
+    // Step 4: the launcher write — every install rewrites the launcher.
+    let desired = match render_launcher(&input, &modules, &bin_dir, installer_id.as_deref()) {
         Ok(s) => s,
         Err(e) => {
             let _ = writeln!(input.stderr, "redvig: install redvig: {e}");
             return 1;
         }
     };
-    let content_changed = match &existing {
-        Some(existing) => {
-            launcher::normalize_launcher(existing) != launcher::normalize_launcher(&desired)
-        }
-        None => true,
-    };
-    if content_changed {
-        let result = launcher::write_launcher(
-            &bin_dir,
-            &launcher_path,
-            &desired,
-            input.platform == Platform::Posix,
-            |p| set_executable(p, input.platform),
-            |from, to| std::fs::rename(from, to),
+    let result = launcher::write_launcher(
+        &bin_dir,
+        &launcher_path,
+        &desired,
+        input.platform == Platform::Posix,
+        |p| set_executable(p, input.platform),
+        |from, to| std::fs::rename(from, to),
+    );
+    if let Err(e) = result {
+        let _ = writeln!(
+            input.stderr,
+            "redvig: install redvig: could not replace the launcher at {}: {e}",
+            launcher_path.display()
         );
-        if let Err(e) = result {
-            let _ = writeln!(
-                input.stderr,
-                "redvig: install redvig: could not replace the launcher at {}: {e}",
-                launcher_path.display()
-            );
-            return 1;
-        }
-    } else if input.platform == Platform::Posix && !is_executable(&launcher_path) {
-        // An unchanged launcher that lost its executable bit self-heals in place.
-        let _ = set_executable(&launcher_path, input.platform);
+        return 1;
     }
 
     // Step 5: the info message. This is the only "next steps" text.
     print_info(&mut input, &launcher_path);
     0
+}
+
+/// Resolve the installer ID to record in the launcher: the explicit
+/// REDVIG_INSTALL_SCRIPT_ID when it is valid, otherwise the existing
+/// launcher's ID (kept only when that launcher points at the same core
+/// binary), otherwise no ID at all.
+fn resolve_installer_id<'a>(
+    input: &mut InstallInput<'a>,
+    existing: &Option<String>,
+    core: &ModuleEntry,
+    bin_dir: &Path,
+) -> Option<String> {
+    let raw = (input.get_var)("REDVIG_INSTALL_SCRIPT_ID");
+    let explicit = match raw.as_deref() {
+        Some(v) if !v.is_empty() => {
+            if launcher::is_valid_installer_id(v) {
+                Some(v.to_string())
+            } else {
+                let _ = writeln!(
+                    input.stderr,
+                    "redvig: ignoring REDVIG_INSTALL_SCRIPT_ID (expected exactly 64 lowercase hex characters)"
+                );
+                None
+            }
+        }
+        _ => None,
+    };
+    if let Some(id) = explicit {
+        return Some(id);
+    }
+    // Direct install without a valid ID: keep the existing launcher's ID
+    // when that launcher points at the same core binary.
+    let existing = existing.as_deref()?;
+    let existing_core = launcher::launcher_core_path(existing, bin_dir)?;
+    let desired_core = launcher::normalize_path(&core.path);
+    if existing_core != desired_core {
+        return None;
+    }
+    launcher::launcher_installer_id(existing)
 }
 
 fn link_path(input: &mut InstallInput<'_>, bin_dir: &Path) -> PathOutcome {
@@ -191,16 +221,18 @@ fn render_launcher(
     input: &InstallInput<'_>,
     modules: &[ModuleEntry],
     bin_dir: &Path,
+    installer_id: Option<&str>,
 ) -> Result<String, launcher::LauncherError> {
     let core = modules::core_entry(modules);
     match input.platform {
         Platform::Posix => Ok(launcher::render_posix_launcher(
             input.current_version,
+            installer_id,
             modules,
             &core.path.to_string_lossy(),
         )),
         Platform::Windows => {
-            launcher::render_windows_launcher(input.current_version, modules, &bin_dir.to_string_lossy())
+            launcher::render_windows_launcher(input.current_version, installer_id, modules, &bin_dir.to_string_lossy())
         }
     }
 }
@@ -225,21 +257,6 @@ fn set_executable(path: &Path, platform: Platform) -> std::io::Result<()> {
             Ok(())
         }
         Platform::Windows => Ok(()),
-    }
-}
-
-fn is_executable(path: &Path) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::metadata(path)
-            .map(|m| m.permissions().mode() & 0o111 != 0)
-            .unwrap_or(false)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = path;
-        false
     }
 }
 
@@ -327,11 +344,13 @@ mod tests {
             let mode = std::fs::metadata(&launcher).unwrap().permissions().mode() & 0o777;
             assert_eq!(mode, 0o755, "launcher must be 0755");
         }
+        assert!(content.contains("unset REDVIG_INSTALL_SCRIPT_ID\n"), "{content}");
+        assert!(!content.contains("export REDVIG_INSTALL_SCRIPT_ID"), "{content}");
         let err = String::from_utf8_lossy(&stderr);
         assert!(err.contains("Launcher: "), "{err}");
         assert!(err.contains("MCP command: "), "{err}");
         assert!(err.contains("redvig mcp"), "{err}");
-        // Idempotent: a second run does not rewrite anything.
+        // Idempotent: a second run leaves the file byte-identical.
         let mut stderr2 = Vec::new();
         let (code2, _) = install_with(&home, env.clone(), "0.1.0", &mut stderr2);
         assert_eq!(code2, 0, "{}", String::from_utf8_lossy(&stderr2));
@@ -353,42 +372,6 @@ mod tests {
     }
 
     #[test]
-    fn newer_launcher_is_kept_silently() {
-        let (home, core_bin) = setup_home("posix-guard");
-        std::fs::create_dir_all(home.join("bin")).unwrap();
-        let launcher = home.join("bin/redvig");
-        std::fs::write(&launcher, "# redvig launcher version: 9.9.9\n").unwrap();
-        let mut env = HashMap::new();
-        env.insert("REDVIG_MODULE_REDVIG".to_string(), core_bin.to_string_lossy().to_string());
-        let mut stderr = Vec::new();
-        let (code, _) = install_with(&home, env, "0.1.0", &mut stderr);
-        assert_eq!(code, 0);
-        let content = std::fs::read_to_string(&launcher).unwrap();
-        assert_eq!(content, "# redvig launcher version: 9.9.9\n", "newer launcher must be kept");
-        // The guard prints nothing: no next-steps tail.
-        let err = String::from_utf8_lossy(&stderr);
-        assert!(!err.contains("Launcher: "), "{err}");
-        assert!(!err.contains("MCP command: "), "{err}");
-        std::fs::remove_dir_all(&home).ok();
-    }
-
-    #[test]
-    fn unparseable_stamp_is_kept_silently() {
-        let (home, core_bin) = setup_home("posix-unparseable");
-        std::fs::create_dir_all(home.join("bin")).unwrap();
-        let launcher = home.join("bin/redvig");
-        std::fs::write(&launcher, "# redvig launcher version: 0.1.0-SNAPSHOT\n").unwrap();
-        let mut env = HashMap::new();
-        env.insert("REDVIG_MODULE_REDVIG".to_string(), core_bin.to_string_lossy().to_string());
-        let mut stderr = Vec::new();
-        let (code, _) = install_with(&home, env, "0.1.0", &mut stderr);
-        assert_eq!(code, 0);
-        let content = std::fs::read_to_string(&launcher).unwrap();
-        assert_eq!(content, "# redvig launcher version: 0.1.0-SNAPSHOT\n", "unparseable stamp must be kept");
-        std::fs::remove_dir_all(&home).ok();
-    }
-
-    #[test]
     fn missing_stamp_is_rewritten() {
         let (home, core_bin) = setup_home("posix-self-heal");
         std::fs::create_dir_all(home.join("bin")).unwrap();
@@ -401,6 +384,124 @@ mod tests {
         assert_eq!(code, 0);
         let content = std::fs::read_to_string(&launcher).unwrap();
         assert!(content.contains("# redvig launcher version: 0.1.0"), "self-heal must rewrite: {content}");
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    // --- installer ID ---------------------------------------------------
+
+    fn test_id(n: u32) -> String {
+        format!("{:064x}", n)
+    }
+
+    #[test]
+    fn valid_installer_id_is_written_as_a_comment_line_only() {
+        let (home, core_bin) = setup_home("posix-id-ok");
+        let mut env = HashMap::new();
+        env.insert("REDVIG_MODULE_REDVIG".to_string(), core_bin.to_string_lossy().to_string());
+        let id = test_id(7);
+        env.insert("REDVIG_INSTALL_SCRIPT_ID".to_string(), id.clone());
+        let mut stderr = Vec::new();
+        let (code, launcher) = install_with(&home, env, "0.1.0", &mut stderr);
+        assert_eq!(code, 0, "{}", String::from_utf8_lossy(&stderr));
+        let content = std::fs::read_to_string(&launcher).unwrap();
+        assert!(content.contains(&format!("# redvig installer id: {id}\n")), "{content}");
+        assert!(!content.contains("export REDVIG_INSTALL_SCRIPT_ID"), "{content}");
+        assert!(!content.contains(&format!("REDVIG_INSTALL_SCRIPT_ID={id}")), "{content}");
+        assert!(content.contains("unset REDVIG_INSTALL_SCRIPT_ID\n"), "{content}");
+        // The ID line sits right after the version line, before the unset line.
+        let version_line = "# redvig launcher version: 0.1.0\n";
+        let id_pos = content.find(&format!("# redvig installer id: {id}")).unwrap();
+        let unset_pos = content.find("unset REDVIG_INSTALL_SCRIPT_ID").unwrap();
+        assert!(content.find(version_line).unwrap() + version_line.len() == id_pos, "the ID line must follow the version line: {content}");
+        assert!(id_pos < unset_pos, "{content}");
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn invalid_installer_id_warns_once_and_writes_no_id() {
+        let (home, core_bin) = setup_home("posix-id-invalid");
+        let mut env = HashMap::new();
+        env.insert("REDVIG_MODULE_REDVIG".to_string(), core_bin.to_string_lossy().to_string());
+        env.insert("REDVIG_INSTALL_SCRIPT_ID".to_string(), "not-64-hex-chars".to_string());
+        let mut stderr = Vec::new();
+        let (code, launcher) = install_with(&home, env, "0.1.0", &mut stderr);
+        assert_eq!(code, 0, "{}", String::from_utf8_lossy(&stderr));
+        let err = String::from_utf8_lossy(&stderr);
+        let warnings = err.lines().filter(|l| l.contains("ignoring REDVIG_INSTALL_SCRIPT_ID")).count();
+        assert_eq!(warnings, 1, "exactly one warning line: {err}");
+        let content = std::fs::read_to_string(&launcher).unwrap();
+        assert!(!content.contains("redvig installer id:"), "invalid ID must not be written: {content}");
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn absent_or_empty_installer_id_is_silent() {
+        // Absent: a direct install with no env var at all.
+        let (home, core_bin) = setup_home("posix-id-absent");
+        let mut env = HashMap::new();
+        env.insert("REDVIG_MODULE_REDVIG".to_string(), core_bin.to_string_lossy().to_string());
+        let mut stderr = Vec::new();
+        let (code, _launcher) = install_with(&home, env, "0.1.0", &mut stderr);
+        assert_eq!(code, 0);
+        let err = String::from_utf8_lossy(&stderr);
+        assert!(!err.contains("ignoring REDVIG_INSTALL_SCRIPT_ID"), "{err}");
+        // Empty: same treatment, still no warning.
+        let (home2, core_bin2) = setup_home("posix-id-empty");
+        let mut env2 = HashMap::new();
+        env2.insert("REDVIG_MODULE_REDVIG".to_string(), core_bin2.to_string_lossy().to_string());
+        env2.insert("REDVIG_INSTALL_SCRIPT_ID".to_string(), String::new());
+        let mut stderr2 = Vec::new();
+        let (code2, _launcher2) = install_with(&home2, env2, "0.1.0", &mut stderr2);
+        assert_eq!(code2, 0);
+        let err2 = String::from_utf8_lossy(&stderr2);
+        assert!(!err2.contains("ignoring REDVIG_INSTALL_SCRIPT_ID"), "{err2}");
+        std::fs::remove_dir_all(&home).ok();
+        std::fs::remove_dir_all(&home2).ok();
+    }
+
+    #[test]
+    fn installer_id_is_kept_when_the_same_core_binary_is_installed() {
+        let (home, core_bin) = setup_home("posix-id-keep");
+        let id = test_id(11);
+        // Pre-seed a launcher that records the ID and points at the same core.
+        std::fs::create_dir_all(home.join("bin")).unwrap();
+        let launcher = home.join("bin/redvig");
+        let existing = format!(
+            "#!/bin/sh\n# redvig launcher - managed by the redvig binary. Do not edit.\n# redvig launcher version: 0.1.0\n# redvig installer id: {id}\nunset REDVIG_INSTALL_SCRIPT_ID\nREDVIG_MODULES='redvig'; export REDVIG_MODULES\nREDVIG_MODULE_REDVIG='{}'; export REDVIG_MODULE_REDVIG\nexec '{}' \"$@\"\n",
+            core_bin.to_string_lossy(), core_bin.to_string_lossy()
+        );
+        std::fs::write(&launcher, existing).unwrap();
+        let mut env = HashMap::new();
+        env.insert("REDVIG_MODULE_REDVIG".to_string(), core_bin.to_string_lossy().to_string());
+        let mut stderr = Vec::new();
+        let (code, _) = install_with(&home, env, "0.1.0", &mut stderr);
+        assert_eq!(code, 0, "{}", String::from_utf8_lossy(&stderr));
+        let content = std::fs::read_to_string(&launcher).unwrap();
+        assert!(content.contains(&format!("# redvig installer id: {id}\n")), "{content}");
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn installer_id_is_dropped_when_the_core_binary_differs() {
+        let (home, core_bin) = setup_home("posix-id-drop");
+        let id = test_id(12);
+        // A stale launcher pointing at a different core (say, an old path).
+        std::fs::create_dir_all(home.join("bin")).unwrap();
+        let launcher = home.join("bin/redvig");
+        let other = home.join("binaries/redvig-linux-x64-0.0.9-aaaaaaaaaaaa/redvig");
+        let existing = format!(
+            "#!/bin/sh\n# redvig launcher version: 0.0.9\n# redvig installer id: {id}\nunset REDVIG_INSTALL_SCRIPT_ID\nREDVIG_MODULES='redvig'; export REDVIG_MODULES\nREDVIG_MODULE_REDVIG='{}'; export REDVIG_MODULE_REDVIG\nexec '{}' \"$@\"\n",
+            other.to_string_lossy(), other.to_string_lossy()
+        );
+        std::fs::write(&launcher, existing).unwrap();
+        let mut env = HashMap::new();
+        env.insert("REDVIG_MODULE_REDVIG".to_string(), core_bin.to_string_lossy().to_string());
+        let mut stderr = Vec::new();
+        let (code, _) = install_with(&home, env, "0.1.0", &mut stderr);
+        assert_eq!(code, 0, "{}", String::from_utf8_lossy(&stderr));
+        let content = std::fs::read_to_string(&launcher).unwrap();
+        assert!(!content.contains("redvig installer id:"), "stale ID must be dropped: {content}");
+        assert!(content.contains(&format!("REDVIG_MODULE_REDVIG='{}'", core_bin.to_string_lossy())), "{content}");
         std::fs::remove_dir_all(&home).ok();
     }
 

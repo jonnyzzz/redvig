@@ -8,86 +8,25 @@
 use std::io;
 
 use crate::modules::ModuleEntry;
-use crate::version::{parse as parse_version, Version};
-
-/// Whether the launcher carries the `redvig launcher version:` stamp line
-/// at all (POSIX `#` or Windows `rem`).
-pub fn has_version_header(content: &str) -> bool {
-    content.lines().any(|line| {
-        let trimmed = line.trim_start();
-        let body = trimmed
-            .strip_prefix("#")
-            .or_else(|| trimmed.strip_prefix("rem"))
-            .unwrap_or(trimmed)
-            .trim_start();
-        body.strip_prefix("redvig launcher version:").is_some()
-    })
-}
-
-/// Parse the launcher version stamped in a launcher file (POSIX `#` or
-/// Windows `rem`). Returns `None` when the stamp is absent or unparsable.
-pub fn parse_launcher_version(content: &str) -> Option<Version> {
-    for line in content.lines() {
-        let trimmed = line.trim_start();
-        let body = trimmed
-            .strip_prefix("#")
-            .or_else(|| trimmed.strip_prefix("rem"))
-            .unwrap_or(trimmed)
-            .trim_start();
-        if let Some(rest) = body.strip_prefix("redvig launcher version:") {
-            let token = rest.trim().split_whitespace().next()?;
-            return parse_version(token);
-        }
-    }
-    None
-}
-
-/// What the install does with an existing launcher. The guard keeps a
-/// launcher that is stamped with a strictly newer version, and keeps a
-/// launcher whose stamp cannot be parsed (any dev/pre-release stamp is
-/// newer than any release). A launcher that is missing its stamp is corrupt
-/// or pre-migration and is rewritten — that is the self-heal. Everything
-/// is silent: the guard is not a "next steps" tail.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeepLauncher {
-    /// The launcher is already in place; keep it and exit 0.
-    Keep,
-    /// The launcher is corrupt (missing stamp) or at most current; rewrite it.
-    Rewrite,
-}
-
-pub fn keep_launcher(existing_content: Option<&str>, current_version: &str) -> KeepLauncher {
-    let Some(content) = existing_content else {
-        return KeepLauncher::Rewrite;
-    };
-    if !has_version_header(content) {
-        return KeepLauncher::Rewrite;
-    }
-    let existing = parse_launcher_version(content);
-    let current = parse_version(current_version);
-    match (existing, current) {
-        // An existing stamp we cannot parse is newer than any release.
-        (None, _) => KeepLauncher::Keep,
-        // A labeled launcher is never downgraded by a dev build (which has
-        // no comparable version).
-        (Some(_), None) => KeepLauncher::Keep,
-        (Some(e), Some(c)) => {
-            if e > c {
-                KeepLauncher::Keep
-            } else {
-                KeepLauncher::Rewrite
-            }
-        }
-    }
-}
 
 /// The POSIX launcher (`sh`, UTF-8). Absolute paths as single-quoted
-/// literals with `'` written as `'\''`.
-pub fn render_posix_launcher(version: &str, modules: &[ModuleEntry], core: &str) -> String {
+/// literals with `'` written as `'\''`. An installer ID, when present, is
+/// written as a plain comment line — never exported — and an inherited
+/// `REDVIG_INSTALL_SCRIPT_ID` is cleared before the core starts.
+pub fn render_posix_launcher(
+    version: &str,
+    installer_id: Option<&str>,
+    modules: &[ModuleEntry],
+    core: &str,
+) -> String {
     let mut out = String::new();
     out.push_str("#!/bin/sh\n");
     out.push_str("# redvig launcher - managed by the redvig binary. Do not edit.\n");
     out.push_str(&format!("# redvig launcher version: {}\n", header_safe(version)));
+    if let Some(id) = validated_installer_id(installer_id) {
+        out.push_str(&format!("# redvig installer id: {id}\n"));
+    }
+    out.push_str("unset REDVIG_INSTALL_SCRIPT_ID\n");
     out.push_str(&format!("REDVIG_MODULES='{}'; export REDVIG_MODULES\n", single_quote_escape(&module_ids(modules))));
     for module in modules {
         let var = env_var(module);
@@ -106,6 +45,7 @@ pub fn render_posix_launcher(version: &str, modules: &[ModuleEntry], core: &str)
 /// file the launcher contract allows is an error, never a broken launcher.
 pub fn render_windows_launcher(
     version: &str,
+    installer_id: Option<&str>,
     modules: &[ModuleEntry],
     launcher_dir: &str,
 ) -> Result<String, LauncherError> {
@@ -124,6 +64,10 @@ pub fn render_windows_launcher(
     out.push_str("setlocal DisableDelayedExpansion\r\n");
     out.push_str("rem redvig launcher - managed by the redvig binary. Do not edit.\r\n");
     out.push_str(&format!("rem redvig launcher version: {}\r\n", header_safe(version)));
+    if let Some(id) = validated_installer_id(installer_id) {
+        out.push_str(&format!("rem redvig installer id: {id}\r\n"));
+    }
+    out.push_str("set \"REDVIG_INSTALL_SCRIPT_ID=\"\r\n");
     out.push_str(&format!("set \"REDVIG_MODULES={}\"\r\n", module_ids(modules)));
     for (module, rel) in modules.iter().zip(rel_paths.iter()) {
         let var = env_var(module);
@@ -143,6 +87,86 @@ fn module_ids(modules: &[ModuleEntry]) -> String {
 
 fn env_var(module: &ModuleEntry) -> String {
     crate::modules::env_var_name(&module.id)
+}
+
+/// An installer ID is exactly 64 lowercase hex characters. Anything else is
+/// rejected — including an empty string.
+pub fn is_valid_installer_id(id: &str) -> bool {
+    id.len() == 64 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// The installer ID recorded in a launcher's comment line, if any — strictly
+/// validated. Used by the launcher and (later) by the updater to read back
+/// the install baseline.
+pub fn launcher_installer_id(content: &str) -> Option<String> {
+    for line in content.lines() {
+        let trimmed = line.trim_start();
+        let body = trimmed
+            .strip_prefix("#")
+            .or_else(|| trimmed.strip_prefix("rem"))
+            .unwrap_or(trimmed)
+            .trim_start();
+        if let Some(rest) = body.strip_prefix("redvig installer id:") {
+            let token = rest.trim();
+            return if is_valid_installer_id(token) { Some(token.to_string()) } else { None };
+        }
+    }
+    None
+}
+
+/// The core binary path recorded in a launcher: the POSIX single-quoted
+/// `REDVIG_MODULE_REDVIG` value (unescaped), or the Windows `%~dp0`-relative
+/// `REDVIG_MODULE_REDVIG` resolved from the launcher's own directory. Used by
+/// the direct-install ID keep rule to find the same core binary.
+pub fn launcher_core_path(content: &str, launcher_dir: &std::path::Path) -> Option<std::path::PathBuf> {
+    for line in content.lines() {
+        let trimmed = line.trim_end();
+        if let Some(rest) = trimmed.strip_prefix("REDVIG_MODULE_REDVIG='") {
+            let raw = rest.strip_suffix("'; export REDVIG_MODULE_REDVIG")?;
+            let unescaped = raw.replace("'\\''", "'");
+            let path = std::path::PathBuf::from(unescaped);
+            return Some(normalize_path(&path));
+        }
+        if let Some(rest) = trimmed.strip_prefix("set \"REDVIG_MODULE_REDVIG=%~dp0") {
+            let rel = rest.strip_suffix("\"")?;
+            let mut path = launcher_dir.to_path_buf();
+            for segment in rel.split(['\\', '/']) {
+                if segment.is_empty() {
+                    continue;
+                }
+                path.push(segment);
+            }
+            return Some(normalize_path(&path));
+        }
+    }
+    None
+}
+
+/// Lexically normalize an absolute path (`.`/`..` resolved, no filesystem
+/// access). Used to compare two paths that should name the same binary.
+pub fn normalize_path(path: &std::path::Path) -> std::path::PathBuf {
+    use std::path::Component;
+    let mut out = std::path::PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                // A leading `..` (or `..` past the root) leaves it in place.
+                if !out.pop() {
+                    out.push("..");
+                }
+            }
+            _ => out.push(component),
+        }
+    }
+    out
+}
+
+fn validated_installer_id(id: Option<&str>) -> Option<&str> {
+    match id {
+        Some(v) if is_valid_installer_id(v) => Some(v),
+        _ => None,
+    }
 }
 
 fn single_quote_escape(raw: &str) -> String {
@@ -354,9 +378,9 @@ mod tests {
         let core = home.join("binaries/redvig-macos-arm64-0.1.0-abcdef123456/redvig");
         let jdk = home.join("binaries/jdk-macos-arm64-17.0.2-abcdef123456/jdk-17.0.2");
         let m = vec![module("redvig", core.to_str().unwrap()), module("jdk", jdk.to_str().unwrap())];
-        let out = render_posix_launcher("0.1.0", &m, core.to_str().unwrap());
+        let out = render_posix_launcher("0.1.0", None, &m, core.to_str().unwrap());
         let expected = format!(
-            "#!/bin/sh\n# redvig launcher - managed by the redvig binary. Do not edit.\n# redvig launcher version: 0.1.0\nREDVIG_MODULES='redvig jdk'; export REDVIG_MODULES\nREDVIG_MODULE_REDVIG='{}'; export REDVIG_MODULE_REDVIG\nREDVIG_MODULE_JDK='{}'; export REDVIG_MODULE_JDK\nexec '{}' \"$@\"\n",
+            "#!/bin/sh\n# redvig launcher - managed by the redvig binary. Do not edit.\n# redvig launcher version: 0.1.0\nunset REDVIG_INSTALL_SCRIPT_ID\nREDVIG_MODULES='redvig jdk'; export REDVIG_MODULES\nREDVIG_MODULE_REDVIG='{}'; export REDVIG_MODULE_REDVIG\nREDVIG_MODULE_JDK='{}'; export REDVIG_MODULE_JDK\nexec '{}' \"$@\"\n",
             core.to_str().unwrap(),
             jdk.to_str().unwrap(),
             core.to_str().unwrap(),
@@ -370,7 +394,7 @@ mod tests {
     fn posix_render_escapes_single_quotes_in_paths_and_version() {
         let path = "/tmp/it's a dir/redvig";
         let m = vec![module("redvig", path)];
-        let out = render_posix_launcher("0.1.0\r\nbad", &m, path);
+        let out = render_posix_launcher("0.1.0\r\nbad", None, &m, path);
         assert!(out.contains("'/tmp/it'\\''s a dir/redvig'"), "escaped single quotes: {out}");
         assert!(!out.contains("0.1.0\nbad"), "newlines must not enter the header: {out}");
     }
@@ -382,7 +406,7 @@ mod tests {
         let core = "C:\\Users\\tester one\\.redvig\\binaries\\redvig-windows-x86_64-0.1.0-abcdef123456\\redvig.exe";
         let jdk = "C:\\Users\\tester one\\.redvig\\binaries\\jdk-windows-x86_64-17.0.2-abcdef123456\\jdk-17.0.2";
         let m = vec![module("redvig", core), module("jdk", jdk)];
-        let out = render_windows_launcher("0.1.0", &m, launcher_dir).unwrap();
+        let out = render_windows_launcher("0.1.0", None, &m, launcher_dir).unwrap();
         assert!(out.contains("@echo off\r\n"));
         assert!(out.ends_with("\r\n"));
         for line in out.split("\r\n").filter(|l| !l.is_empty()) {
@@ -400,7 +424,7 @@ mod tests {
     fn windows_render_accepts_forward_slashes_in_paths() {
         let launcher_dir = "C:/Users/tester one/.redvig/bin";
         let m = vec![module("redvig", "C:/Users/tester one/.redvig/binaries/redvig-windows-x86_64-0.1.0-abcdef123456/redvig.exe")];
-        let out = render_windows_launcher("1.2.3", &m, launcher_dir).unwrap();
+        let out = render_windows_launcher("1.2.3", None, &m, launcher_dir).unwrap();
         assert!(out.contains("%~dp0..\\binaries\\redvig-windows-x86_64-0.1.0-abcdef123456\\redvig.exe"), "{out}");
     }
 
@@ -408,7 +432,7 @@ mod tests {
     fn windows_render_rejects_non_ascii_paths() {
         let launcher_dir = "C:\\Users\\tester one\\.redvig\\bin";
         let m = vec![module("redvig", "C:\\Users\\tester one\\.redvig\\binaries\\redvig-windows-x86_64-0.1.0-abcdef123456\\рredvig.exe")];
-        let err = render_windows_launcher("0.1.0", &m, launcher_dir).unwrap_err();
+        let err = render_windows_launcher("0.1.0", None, &m, launcher_dir).unwrap_err();
         match err {
             LauncherError::NonAscii(_) | LauncherError::Unsafe(_) => {}
             other => panic!("unexpected error: {other}"),
@@ -419,7 +443,7 @@ mod tests {
     fn windows_render_rejects_paths_on_another_drive() {
         let launcher_dir = "C:\\Users\\tester one\\.redvig\\bin";
         let m = vec![module("redvig", "D:\\binaries\\redvig-windows-x86_64-0.1.0-abcdef123456\\redvig.exe")];
-        let err = render_windows_launcher("0.1.0", &m, launcher_dir).unwrap_err();
+        let err = render_windows_launcher("0.1.0", None, &m, launcher_dir).unwrap_err();
         assert!(matches!(err, LauncherError::OutsideLauncherDir(_)));
     }
 
@@ -427,32 +451,142 @@ mod tests {
     fn windows_render_rejects_non_absolute_paths() {
         let launcher_dir = "C:\\Users\\tester one\\.redvig\\bin";
         let m = vec![module("redvig", "binaries\\redvig-windows-x86_64-0.1.0-abcdef123456\\redvig.exe")];
-        let err = render_windows_launcher("0.1.0", &m, launcher_dir).unwrap_err();
+        let err = render_windows_launcher("0.1.0", None, &m, launcher_dir).unwrap_err();
         assert!(matches!(err, LauncherError::RelativePath(_)));
     }
 
-    #[test]
-    fn launcher_version_parsing() {
-        assert_eq!(parse_launcher_version("#!/bin/sh\n# redvig launcher version: 1.2.3\n"), Some(Version { major: 1, minor: 2, patch: 3 }));
-        assert_eq!(parse_launcher_version("@echo off\r\nrem redvig launcher version: 2.0.0\r\n"), Some(Version { major: 2, minor: 0, patch: 0 }));
-        assert_eq!(parse_launcher_version("# no stamp\n"), None);
-        assert_eq!(parse_launcher_version("# redvig launcher version: not-a-version\n"), None);
+    // --- installer ID ---------------------------------------------------
+
+    fn test_id(n: u32) -> String {
+        format!("{:064x}", n)
     }
 
     #[test]
-    fn keep_launcher_keeps_strictly_newer_and_unparseable_stamps() {
-        let content = "# redvig launcher version: 2.0.0\n";
-        assert_eq!(keep_launcher(Some(content), "1.0.0"), KeepLauncher::Keep);
-        assert_eq!(keep_launcher(Some(content), "2.0.0"), KeepLauncher::Rewrite);
-        assert_eq!(keep_launcher(Some(content), "3.0.0"), KeepLauncher::Rewrite);
-        // A launcher whose stamp cannot be parsed is newer than any release.
-        assert_eq!(keep_launcher(Some("# redvig launcher version: SNAPSHOT\n"), "1.0.0"), KeepLauncher::Keep);
-        assert_eq!(keep_launcher(Some("# redvig launcher version: not-a-version\n"), "1.0.0"), KeepLauncher::Keep);
-        // A missing header means the launcher is corrupt or pre-migration.
-        assert_eq!(keep_launcher(Some("# no stamp\n"), "1.0.0"), KeepLauncher::Rewrite);
-        assert_eq!(keep_launcher(None, "1.0.0"), KeepLauncher::Rewrite);
-        // A dev build never downgrades a labeled launcher.
-        assert_eq!(keep_launcher(Some(content), "not a version"), KeepLauncher::Keep);
+    fn valid_installer_id_is_exactly_64_lowercase_hex() {
+        assert!(is_valid_installer_id(&test_id(1)));
+        assert!(is_valid_installer_id(&"0".repeat(64)));
+        assert!(is_valid_installer_id(&"f".repeat(64)));
+        assert!(!is_valid_installer_id(""));
+        assert!(!is_valid_installer_id(&"0".repeat(63)));
+        assert!(!is_valid_installer_id(&"0".repeat(65)));
+        assert!(!is_valid_installer_id(&"F".repeat(64)), "uppercase hex is rejected");
+        assert!(!is_valid_installer_id(&"g".repeat(64)), "non-hex is rejected");
+        assert!(!is_valid_installer_id(&format!("{} ", "0".repeat(63))), "trailing space is rejected");
+    }
+
+    #[test]
+    fn launcher_installer_id_reads_posix_and_windows_comments() {
+        let id = test_id(7);
+        assert_eq!(
+            launcher_installer_id(&format!("#!/bin/sh\n# redvig installer id: {id}\n")),
+            Some(id.clone())
+        );
+        assert_eq!(
+            launcher_installer_id(&format!("@echo off\r\nrem redvig installer id: {id}\r\n")),
+            Some(id.clone())
+        );
+        // No line, or an invalid line: no ID.
+        assert_eq!(launcher_installer_id("# no id\n"), None);
+        assert_eq!(launcher_installer_id("# redvig installer id: nope\n"), None);
+        assert_eq!(launcher_installer_id("# redvig installer id: 9\n"), None);
+        assert_eq!(launcher_installer_id("# redvig installer id: F".repeat(16).as_str()), None);
+        assert_eq!(launcher_installer_id("# redvig installer id: <script-id>\n"), None);
+    }
+
+    #[test]
+    fn posix_render_writes_the_id_comment_after_the_version_line() {
+        let path = "/tmp/core/redvig";
+        let m = vec![module("redvig", path)];
+        let id = test_id(42);
+        let out = render_posix_launcher("0.1.0", Some(&id), &m, path);
+        let version_line = "# redvig launcher version: 0.1.0\n";
+        let id_line = format!("# redvig installer id: {id}\n");
+        let unset_line = "unset REDVIG_INSTALL_SCRIPT_ID\n";
+        let pos_version = out.find(version_line).expect("version line present");
+        let pos_id = out.find(&id_line).expect("id line present");
+        let pos_unset = out.find(unset_line).expect("unset line present");
+        assert!(pos_version < pos_id, "id line must follow the version line");
+        assert!(pos_id < pos_unset, "unset line must follow the id line");
+        assert!(!out.contains("export REDVIG_INSTALL_SCRIPT_ID"), "the ID must never be exported: {out}");
+        assert!(!out.contains(&format!("REDVIG_INSTALL_SCRIPT_ID={id}")), "the ID must never be assigned: {out}");
+    }
+
+    #[test]
+    fn windows_render_writes_the_id_rem_line() {
+        let launcher_dir = "C:\\Users\\tester one\\.redvig\\bin";
+        let core = "C:\\Users\\tester one\\.redvig\\binaries\\redvig-windows-x86_64-0.1.0-abcdef123456\\redvig.exe";
+        let m = vec![module("redvig", core)];
+        let id = test_id(43);
+        let out = render_windows_launcher("0.1.0", Some(&id), &m, launcher_dir).unwrap();
+        assert!(out.contains(&format!("rem redvig installer id: {id}\r\n")), "{out}");
+        assert!(out.contains("set \"REDVIG_INSTALL_SCRIPT_ID=\"\r\n"), "{out}");
+        assert!(!out.contains(&format!("REDVIG_INSTALL_SCRIPT_ID={id}")), "{out}");
+        assert!(out.ends_with("\r\n"));
+    }
+
+    #[test]
+    fn render_without_id_has_the_unset_line_and_no_id_comment() {
+        let path = "/tmp/core/redvig";
+        let m = vec![module("redvig", path)];
+        let out = render_posix_launcher("0.1.0", None, &m, path);
+        assert!(out.contains("unset REDVIG_INSTALL_SCRIPT_ID\n"));
+        assert!(!out.contains("redvig installer id:"), "no ID line when there is no ID: {out}");
+        let launcher_dir = "C:\\Users\\tester one\\.redvig\\bin";
+        let core = "C:\\Users\\tester one\\.redvig\\binaries\\redvig-windows-x86_64-0.1.0-abcdef123456\\redvig.exe";
+        let mw = vec![module("redvig", core)];
+        let out = render_windows_launcher("0.1.0", None, &mw, launcher_dir).unwrap();
+        assert!(out.contains("set \"REDVIG_INSTALL_SCRIPT_ID=\"\r\n"), "{out}");
+        assert!(!out.contains("redvig installer id:"), "no ID line when there is no ID: {out}");
+    }
+
+    #[test]
+    fn render_drops_an_invalid_id_silently() {
+        let path = "/tmp/core/redvig";
+        let m = vec![module("redvig", path)];
+        let out = render_posix_launcher("0.1.0", Some("not-hex"), &m, path);
+        assert!(!out.contains("redvig installer id:"), "invalid ID must not enter the file: {out}");
+        let out = render_windows_launcher(
+            "0.1.0", Some("F".repeat(64).as_str()), &vec![module("redvig", "C:\\Users\\tester one\\.redvig\\binaries\\redvig-windows-x86_64-0.1.0-abcdef123456\\redvig.exe")], "C:\\Users\\tester one\\.redvig\\bin",
+        ).unwrap();
+        assert!(!out.contains("redvig installer id:"), "invalid ID must not enter the file: {out}");
+    }
+
+    #[test]
+    fn launcher_core_path_reads_posix_paths() {
+        let dir = tempfile("core-path-posix");
+        let core = dir.join("binaries/redvig-linux-x64-0.1.0-abcdef123456/redvig");
+        let launcher_dir = dir.join("bin");
+        std::fs::create_dir_all(&launcher_dir).unwrap();
+        let content = format!(
+            "#!/bin/sh\nREDVIG_MODULES='redvig'; export REDVIG_MODULES\nREDVIG_MODULE_REDVIG='{}'; export REDVIG_MODULE_REDVIG\nexec '{}' \"$@\"\n",
+            core.to_str().unwrap(), core.to_str().unwrap()
+        );
+        let parsed = launcher_core_path(&content, &launcher_dir).unwrap();
+        assert_eq!(parsed, normalize_path(&core));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn launcher_core_path_unescapes_single_quotes() {
+        let dir = tempfile("core-path-quote");
+        let launcher_dir = dir.join("bin");
+        std::fs::create_dir_all(&launcher_dir).unwrap();
+        let content = "#!/bin/sh\nREDVIG_MODULE_REDVIG='/tmp/it'\\''s a dir/redvig'; export REDVIG_MODULE_REDVIG\n";
+        let parsed = launcher_core_path(content, &launcher_dir).unwrap();
+        assert_eq!(parsed, normalize_path(std::path::Path::new("/tmp/it's a dir/redvig")));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn launcher_core_path_resolves_windows_relative_paths() {
+        let dir = tempfile("core-path-windows");
+        // The `%~dp0..` form is parsed relative to the launcher's directory.
+        let launcher_dir = dir.join("bin");
+        std::fs::create_dir_all(&launcher_dir).unwrap();
+        let content = "@echo off\r\nset \"REDVIG_MODULE_REDVIG=%~dp0..\\binaries\\redvig-windows-x86_64-0.1.0-abcdef123456\\redvig.exe\"\r\n";
+        let parsed = launcher_core_path(content, &launcher_dir).unwrap();
+        assert_eq!(parsed, normalize_path(&dir.join("binaries/redvig-windows-x86_64-0.1.0-abcdef123456/redvig.exe")));
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -541,32 +675,5 @@ mod tests {
         assert!(err.is_err());
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "old launcher\n");
         std::fs::remove_dir_all(&dir).ok();
-    }
-}
-
-/// Tolerant of CRLF↔LF and trailing-newline differences so the writer
-/// rewrites only on a real content change.
-pub fn normalize_launcher(s: &str) -> String {
-    let mut text = s.replace("\r\n", "\n");
-    while text.ends_with('\n') {
-        text.pop();
-    }
-    text
-}
-
-#[cfg(test)]
-mod normalize_tests {
-    use super::normalize_launcher;
-
-    #[test]
-    fn crlf_and_trailing_newlines_are_ignored() {
-        let a = normalize_launcher("line1\r\nline2\r\n\r\n");
-        let b = normalize_launcher("line1\nline2");
-        assert_eq!(a, b);
-    }
-
-    #[test]
-    fn real_differences_are_kept() {
-        assert_ne!(normalize_launcher("line1\nline2\n"), normalize_launcher("line1\nline3\n"));
     }
 }
