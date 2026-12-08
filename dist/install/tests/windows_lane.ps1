@@ -130,7 +130,7 @@ if ($Inner) {
   foreach ($b in $launcherBytes) { if ($b -gt 127) { Fail "launcher is not pure ASCII" } }
   $launcherText = [System.IO.File]::ReadAllText($launcher)
   if (-not $launcherText.Contains("rem redvig launcher version: $Version")) { Fail "launcher version stamp missing or wrong: $launcherText" }
-  if (-not $launcherText.Contains("\r\n")) { Fail "launcher must be CRLF" }
+  if (-not $launcherText.Contains("`r`n")) { Fail "launcher must be CRLF" }
 
   # --version through the documented cmd.exe form --
   $psi = New-Object System.Diagnostics.ProcessStartInfo
