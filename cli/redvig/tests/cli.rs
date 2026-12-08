@@ -28,7 +28,25 @@ fn binary_path() -> PathBuf {
     panic!("cannot find the redvig binary: set REDVIG_BIN (bazel) or build with cargo (CARGO_BIN_EXE_redvig)")
 }
 
-const EXPECTED_VERSION: &str = include_str!("../../VERSION");
+/// The effective version the built binary must print.
+///
+/// Bazel: the `//cli:effective_version` file (the same value the build passes
+/// to the binary at compile time). Cargo: the fallback the binary derives
+/// from cli/VERSION — `<major>-dev`.
+fn expected_version() -> String {
+    if let Ok(p) = std::env::var("REDVIG_VERSION_FILE") {
+        let repo = option_env!("REPOSITORY_NAME")
+            .expect("REPOSITORY_NAME is not set: REDVIG_VERSION_FILE is only set by Bazel");
+        let r = Runfiles::create().expect("failed to locate Bazel runfiles");
+        let path = r
+            .rlocation_from(&p, repo)
+            .unwrap_or_else(|| panic!("failed to locate the effective version file in runfiles: {p}"));
+        return std::fs::read_to_string(path)
+            .expect("failed to read the effective version file");
+    }
+    let major = include_str!("../../VERSION").trim();
+    format!("{major}-dev")
+}
 
 fn run(args: &[&str]) -> std::process::Output {
     Command::new(binary_path())
@@ -38,10 +56,11 @@ fn run(args: &[&str]) -> std::process::Output {
 }
 
 #[test]
-fn version_prints_exactly_the_version_file() {
+fn version_prints_the_effective_version() {
+    let expected = expected_version();
     let out = run(&["--version"]);
     assert!(out.status.success(), "--version should exit 0: {out:?}");
-    assert_eq!(String::from_utf8_lossy(&out.stdout), EXPECTED_VERSION);
+    assert_eq!(String::from_utf8_lossy(&out.stdout), expected);
     assert!(out.stderr.is_empty());
 }
 
@@ -68,10 +87,11 @@ fn no_args_prints_usage_on_stderr_and_exits_2() {
 }
 
 #[test]
-fn short_v_prints_exactly_the_version_file() {
+fn short_v_prints_the_effective_version() {
+    let expected = expected_version();
     let out = run(&["-V"]);
     assert!(out.status.success(), "-V should exit 0: {out:?}");
-    assert_eq!(String::from_utf8_lossy(&out.stdout), EXPECTED_VERSION);
+    assert_eq!(String::from_utf8_lossy(&out.stdout), expected);
     assert!(out.stderr.is_empty());
 }
 

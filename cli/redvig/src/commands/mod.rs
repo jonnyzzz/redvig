@@ -31,7 +31,7 @@ pub fn dispatch(args: &[String]) -> (i32, String, String) {
         }
         "--version" | "-V" => {
             if rest.is_empty() {
-                (0, version::value().to_string(), String::new())
+                (0, version::version(), String::new())
             } else {
                 usage_error_with_extra(cmd, &rest)
             }
@@ -83,8 +83,8 @@ mod tests {
     }
 
     #[test]
-    fn version_prints_exactly_the_version_file() {
-        let expected = include_str!("../../../VERSION");
+    fn version_prints_exactly_the_effective_version() {
+        let expected = version::version();
         let (code, out, err) = dispatch(&args("--version"));
         assert_eq!(code, 0);
         assert_eq!(out, expected);
@@ -92,8 +92,8 @@ mod tests {
     }
 
     #[test]
-    fn short_v_prints_exactly_the_version_file() {
-        let expected = include_str!("../../../VERSION");
+    fn short_v_prints_exactly_the_effective_version() {
+        let expected = version::version();
         let (code, out, err) = dispatch(&args("-V"));
         assert_eq!(code, 0);
         assert_eq!(out, expected);
