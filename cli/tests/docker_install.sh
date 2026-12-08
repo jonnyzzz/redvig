@@ -52,13 +52,11 @@ cp "$version_file" "$tmp_version"
 tmp_inner="$tmpdir/inner-shell.sh"
 cp "$inner_shell" "$tmp_inner"
 
-cids=()
+cid=
 cleanup() {
   trap - EXIT
   rm -rf "$tmpdir"
-  for cid in "${cids[@]:-}"; do
-    if [ -n "$cid" ]; then "$docker" rm -f "$cid" >/dev/null 2>&1 || true; fi
-  done
+  if [ -n "$cid" ]; then "$docker" rm -f "$cid" >/dev/null 2>&1 || true; fi
 }
 trap cleanup EXIT
 
@@ -109,13 +107,12 @@ for image in ubuntu:24.04 debian:stable-slim fedora:latest alpine:3; do
       -e REDVIG_MODULES=redvig \
       -e REDVIG_MODULE_REDVIG=/redvig \
       "$tag" /bin/sh /inner-shell.sh /expected_version)"
-    cids+=("$cid")
     "$docker" cp "$tmp_bin" "$cid:/redvig"
     "$docker" cp "$tmp_version" "$cid:/expected_version"
     "$docker" cp "$tmp_inner" "$cid:/inner-shell.sh"
     "$docker" start -a "$cid"
     "$docker" rm -f "$cid" >/dev/null
-    cids=()
+    cid=
   done
 done
 
