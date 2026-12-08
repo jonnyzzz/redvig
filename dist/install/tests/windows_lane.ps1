@@ -82,9 +82,9 @@ if ($Inner) {
 
   function Fresh-Home {
     param([string]$Name)
-    $home = Join-Path $tempRoot $Name
-    New-Item -ItemType Directory -Path $home -Force | Out-Null
-    $env:USERPROFILE = $home
+    $laneHome = Join-Path $tempRoot $Name
+    New-Item -ItemType Directory -Path $laneHome -Force | Out-Null
+    $env:USERPROFILE = $laneHome
     # HOME is read-only/constant on Windows hosts (powershell.exe 5.1 and
     # pwsh 7), so assigning it fails the whole lane; the install script
     # resolves the home from USERPROFILE first, so the Windows lane leans on
@@ -92,9 +92,9 @@ if ($Inner) {
     # is not guaranteed to be set in the inner spawned process, and the guard
     # above silently failed closed (assigning HOME) on some runners.
     if ([System.Environment]::OSVersion.Platform -ne [System.PlatformID]::Win32NT) {
-      $env:HOME = $home
+      $env:HOME = $laneHome
     }
-    return $home
+    return $laneHome
   }
 
   function Write-PathSentinel([string]$Path, [string]$Kind) {
@@ -118,13 +118,13 @@ if ($Inner) {
   # (inner restores nothing itself; the driver restores the true original.)
 
   # ---- fresh install -------------------------------------------------------
-  $home = Fresh-Home "home-fresh"
+  $laneHome = Fresh-Home "home-fresh"
   Step "fresh install ($ShellName)"
   $result = Invoke-Install "fresh"
   if ($result.ExitCode -ne 0) { Fail "fresh install failed (exit $($result.ExitCode)): $($result.Log)" }
   if ($result.Log -notmatch 'redvig binary is ready\.') { Fail "fresh install log must end with 'redvig binary is ready.': $($result.Log)" }
 
-  $launcher = Join-Path $home ".redvig\bin\redvig.cmd"
+  $launcher = Join-Path $laneHome ".redvig\bin\redvig.cmd"
   if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) { Fail "launcher missing: $launcher" }
   $launcherBytes = [System.IO.File]::ReadAllBytes($launcher)
   foreach ($b in $launcherBytes) { if ($b -gt 127) { Fail "launcher is not pure ASCII" } }
@@ -151,7 +151,7 @@ if ($Inner) {
 
   # ---- idempotent re-run (same home) ----------------------------------------
   Step "re-run"
-  $env:USERPROFILE = $home
+  $env:USERPROFILE = $laneHome
   $result = Invoke-Install "re-run"
   if ($result.ExitCode -ne 0) { Fail "re-run failed (exit $($result.ExitCode)): $($result.Log)" }
   if ($result.Log -notmatch 'already installed') { Fail "re-run must report 'already installed': $($result.Log)" }
