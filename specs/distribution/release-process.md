@@ -9,10 +9,13 @@
 3. **Validate** the archived artifacts with `installgen validate`. Its Layer 5 target is
    `manual` and `requires-network`. Run the checks against the candidate module table and published
    assets.
-4. **Render** the scripts from the candidate inputs, finalize their line endings, and sign the
-   exact output offline with OpenSSH 10.6p2 or later. Use a hybrid `mldsa44-ed25519` key, for example
-   `ssh-keygen -Y sign -n redvig-release -f primary.pub install.sh` and the same for
-   `install.ps1`. Check both with the release verifier.
+4. **Render** the scripts from the candidate inputs with `./bazelw build //dist/install:install_scripts`
+   and sign those output files as they are, offline, with OpenSSH 10.6p2 or later. `render` already
+   writes the final bytes, line endings included ([signing.md](signing.md)), so no step between
+   render and signing may touch them: no editor, no `unix2dos`, no copy through a Git checkout. Use a
+   hybrid `mldsa44-ed25519` key, for example
+   `ssh-keygen -Y sign -n redvig-release -f primary.pub bazel-bin/dist/install/install.sh` and the
+   same for `install.ps1`. Check both with the release verifier.
 5. **Commit** the generated version, module table, changed render inputs, and both signatures in
    one publication commit. Put the signatures in `dist/install/release/`. Land script-changing
    inputs together with the signatures. Pages renders from that commit and publishes the exact

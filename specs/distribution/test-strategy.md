@@ -63,6 +63,10 @@ wrong archive format for the target platform, absolute or `..` `path`, an absent
 `size`, and a third-party module without a `license` id are all rejected. The output has no leftover
 placeholders and contains only ASCII. Values with `'`, spaces, or `$` still produce working scripts.
 The script IDs match the final rendered bytes using the procedure in [signing.md](signing.md).
+`install.sh` is LF-only and `install.ps1` is CRLF-only, also when the templates are checked out with
+the other line endings. `//website:site_test` checks that the served scripts are byte-identical to the
+`render` outputs, that their embedded script IDs recompute, and, once signing lands, that each
+committed signature verifies the served bytes.
 `validate`, run against the
 fixture archives committed under `cli/installgen/testdata/` and the `modules.json` manifest in that
 directory, rejects a wrong size, a wrong SHA-256, a `path` missing from the archive, and a license id
@@ -88,7 +92,8 @@ runs in the binary with compiled-in keys.
   created between the two requests;
 - same script ID as the active launcher → no install; if the running session uses another ID,
   send the restart notice once;
-- a different validly signed ID triggers install even when the release label is unchanged;
+- a different validly signed ID triggers install even when the release label is unchanged, and an
+  older signed script is installed too (accepted rollback, [signing.md](signing.md));
 - no installed ID → skip;
 - lower pid wins; stale markers are deleted;
 - a bad signature never spawns;

@@ -3,6 +3,35 @@
 The install one-liners trust HTTPS to `redvig.dev`. Automatic updates also require a
 post-quantum signature that verifies with a key built into the installed binary.
 
+## Threat model
+
+- **Install** (`curl | sh`, `irm | iex`) trusts HTTPS to `redvig.dev`. No signature is involved: if
+  HTTPS is broken, a signature fetched over the same connection cannot help.
+- **Auto-update** is the one place a signature is checked. An installed redvig runs code from the
+  network with no human watching, on every machine at once. So it runs a new install script only if
+  the script is signed by a key the **old, already installed** version has built in.
+
+This follows our previous version: a detached `SSHSIG` file next to the signed file, verified
+natively against public keys embedded in the binary. redvig uses a hybrid post-quantum key instead of
+Ed25519 alone.
+
+### Accepted: rollback and flicker
+
+The updater compares script IDs for equality only. It never orders releases: there is no version or
+sequence comparison, on purpose. The downsides, which we accept:
+
+- **Rollback.** Anyone who can serve files as `redvig.dev` (a compromised host, CDN, or DNS) can serve
+  an older, validly signed installer, and installations will run it. The signature still guarantees
+  that only scripts we signed ever run, so a rollback can only install a release we published. To
+  make an old release ineligible, rotate the keys (§ Keys): binaries built with the new key set reject
+  scripts signed with the retired key.
+- **Flicker.** A stale cache can serve the previous signed installer for a while, for example when CDN
+  edges disagree. A session can then switch between two releases at successive checks. The installer
+  keeps every module version on disk (`binaries/<module>-<os>-<cpu>-<version>-<sha12>/`) and skips a
+  directory that is already present, so switching back only rewrites the launcher, with no new
+  download. It lasts only until every edge serves the newest script, a few check intervals
+  (3–8 h each) at most.
+
 ## What is signed
 
 Each installer has a detached signature. There is no separate manifest.
@@ -20,8 +49,11 @@ first line of `install.ps1` identify the installer and its contents:
 ```
 
 The generator renders the complete script with 64 ASCII zeros in the `script-id` field, hashes
-those bytes with SHA-256, and replaces the zeros with the lowercase hex digest. This includes the
-final line endings. When the updater verifies the signature, it then checks the header, filename,
+those bytes with SHA-256, and replaces the zeros with the lowercase hex digest. The generator writes
+the final bytes itself, line endings included: LF for `install.sh` and CRLF for `install.ps1`,
+whatever line endings the templates have in the checkout. Nothing changes the bytes after `render`:
+the release signs the Bazel outputs as they are, and the site serves those same outputs
+([release-process.md](release-process.md)). When the updater verifies the signature, it then checks the header, filename,
 and digest using the same procedure. The script passes its embedded ID to the core during install,
 so the same identity is available when the installer runs from a pipe. The two platforms' scripts
 have independent identities. Release versions are labels for builds and archives. The updater

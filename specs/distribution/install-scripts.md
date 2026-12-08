@@ -35,8 +35,9 @@ The generator (`cli/installgen`) has two modes:
 
 `render` reads `install.sh.tmpl` and `install.ps1.tmpl` (in `dist/install/`), the effective version,
 and the module table. The templates hold the installer logic. The generator writes the version and
-module table as quoted literals and derives the script ID from the rendered bytes
-([signing.md](signing.md)). Rendering fails if a placeholder is left over, a platform is missing, or the output
+module table as quoted literals, writes the final line endings (LF for `install.sh`, CRLF for
+`install.ps1`, independent of the checkout), and derives the script ID from those final bytes
+([signing.md](signing.md)). The output of `render` is exactly what is signed and served. Rendering fails if a placeholder is left over, a platform is missing, or the output
 contains non-ASCII bytes (PowerShell 5.1 misreads UTF-8 without a BOM). Layer 1 tests `render` with
 real scripts from test data.
 

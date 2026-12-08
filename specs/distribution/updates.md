@@ -2,7 +2,8 @@
 
 An update runs the current installer from `redvig.dev`. The installed binary verifies its detached
 post-quantum signature, checks its script ID, and runs the verified bytes if that ID differs from
-the ID of the currently installed script.
+the ID of the currently installed script. The binary knows nothing about modules, archive URLs, or
+unpacking, so the update logic in an old version cannot go out of date.
 
 ## When
 
@@ -24,7 +25,8 @@ Check the off switches before each network request and before starting the insta
 1. Download `install.sh.sig`, then `install.sh` (the equivalent `.ps1` files on Windows), with a
    cache-busting query and a 30 s timeout. Store them privately under `update/`.
 2. Verify the signature over the script bytes. Then check the filename and recompute the script ID
-   as described in [signing.md](signing.md). On failure, log the reason and stop.
+   as described in [signing.md](signing.md). On failure, delete the files, log the reason, and stop.
+   **An unsigned or badly signed script never runs.**
 3. Read the installer ID stored with the active launcher. If the verified ID equals it, stop. If
    the active launcher has a different ID from the running session, tell that session to restart.
    If there is no installed ID to compare, stop. Version labels play no part in this decision.
@@ -46,6 +48,20 @@ a session can recognize it without keeping a permanent history of attempted IDs.
 **Restart notice:** `redvig <version> is installed - restart your agent session to use it.`
 The version is for display. Session requests continue while the updater runs.
 
-An older, validly signed script with different contents is still eligible. An update failure
-leaves the active install available. The next scheduled check retries.
+An older, validly signed script with different contents is still eligible: the updater compares
+IDs for equality and never orders releases. The rollback and flicker this allows are accepted; see
+[signing.md](signing.md) § Accepted: rollback and flicker.
+
+## Fallback
+
+The installed version keeps working whatever fails:
+
+| Failure | Result |
+|---|---|
+| No network, proxy, HTTP error, timeout | Nothing changes. Try again at the next check. |
+| Bad signature, unknown key, bad header, wrong filename or script ID | The files are deleted and never run. |
+| A module download, hash check, or unpack fails | No partial directory gets its final name. The script stops before the handoff, so the launcher is unchanged. |
+| The new binary cannot start, or `install redvig` fails | The launcher still points at the old version and keeps the old script ID. The next check retries. |
+| A broken release goes out | Publish a fixed release. Its script has a new ID, so every installation picks it up at its next check. |
+
 Implementation is tracked in [#9](https://github.com/jonnyzzz/redvig/issues/9).

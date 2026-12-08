@@ -43,7 +43,7 @@ licenses/                       one CycloneDX file per third-party component + t
 | Target | What it does |
 |---|---|
 | `//website:site` | The production site as a directory, `bazel-bin/website/site/` |
-| `//website:site_test` | Checks pages, `CNAME`, assets, and each committed `.sig` (`//dist/install/release`) against the rendered script it ships with |
+| `//website:site_test` | Checks pages, `CNAME`, assets, that the served install scripts are byte-identical to the `render` outputs, and each committed `.sig` (`//dist/install/release`) against the rendered script it ships with |
 | `//website:dev` | `bazel run` it for the live-reload preview (`-- PORT` to change the port) |
 | `//cli/redvig` | The core binary, one per target (toolchain-pinned, static musl for Linux) |
 | `//cli/redvig:test` | The Rust unit tests, one per target |
