@@ -13,6 +13,9 @@
 #
 # Driver mode:  windows_lane.ps1 -Installgen <path> -RedvigExe <path> -VersionFile <path> -TemplateSh <path> -TemplatePs <path>
 # Inner mode:   windows_lane.ps1 -Inner -ShellName <'powershell.exe'|'pwsh'> -InstallUrl <url> -InstallPs1 <path> -Version <v>
+#
+# The driver captures the inner process's stdout/stderr and re-prints it, so
+# an inner failure is never silent in the lane log.
 [CmdletBinding(DefaultParameterSetName = 'Driver')]
 param(
   [Parameter(Mandatory = $true, ParameterSetName = 'Driver')] [string]$Installgen,
@@ -171,8 +174,12 @@ if ($Inner) {
 
   Step "done ($ShellName)"
   } catch {
-    # The finally block below runs (teardown) regardless of the failure
-    # path; the exit code is chosen from the error.
+    # Surface the failure in the lane log (the driver captures and re-prints
+    # this), then let the finally block run (teardown); the exit code is
+    # chosen from the error.
+    $innerError = $_.Exception.Message
+    if (-not $innerError) { $innerError = $_.ToString() }
+    Write-Host "[windows-lane] inner mode failed: $innerError"
     $exitCode = 1
   } finally {
     # Remove the inner-mode scratch root (temp profiles + logs).
@@ -372,11 +379,26 @@ listener.serve_forever()
     $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$scriptSelf`" -Inner -ShellName `"$cmd`" -InstallUrl `"$installUrl`" -InstallPs1 `"$installPs1`" -Version `"$version`""
     $psi.UseShellExecute = $false
     $psi.RedirectStandardInput = $true
+    # Capture the inner output so a silent inner failure is never invisible:
+    # it is re-printed to the lane log on failure (the inner mode writes its
+    # progress and the captured error here).
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
     $proc = [System.Diagnostics.Process]::Start($psi)
     # Close stdin: a child that waits on stdin must not hang the lane.
     $proc.StandardInput.Close()
+    $innerTimedOut = $false
     if (-not $proc.WaitForExit(300000)) {
       $proc.Kill()
+      $proc.WaitForExit()
+      $innerTimedOut = $true
+    }
+    $innerOut = $proc.StandardOutput.ReadToEnd()
+    $innerErr = $proc.StandardError.ReadToEnd()
+    if ($innerOut) { Write-Host $innerOut }
+    if ($innerErr) { Write-Host $innerErr }
+    if ($innerTimedOut) {
+      Write-Host "[windows-lane] $cmd inner mode did not exit within 5 minutes"
       $failedShell = $cmd
       break
     }
