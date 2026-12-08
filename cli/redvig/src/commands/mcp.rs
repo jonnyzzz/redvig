@@ -6,8 +6,21 @@ use std::io::{BufRead, Write};
 
 use serde_json::{json, Value};
 
-/// The latest MCP protocol version this binary speaks.
-const PROTOCOL_VERSION: &str = "2025-11-25";
+/// Protocol versions this binary supports. `initialize` echoes the client's
+/// requested version when it appears in this list; anything else is answered
+/// with the latest supported (the first entry).
+const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26"];
+const LATEST_PROTOCOL_VERSION: &str = "2025-11-25";
+
+/// The protocol version to report: the client's, when supported, otherwise
+/// the latest this binary speaks.
+fn protocol_version(requested: &str) -> &'static str {
+    SUPPORTED_PROTOCOL_VERSIONS
+        .iter()
+        .copied()
+        .find(|v| *v == requested)
+        .unwrap_or(LATEST_PROTOCOL_VERSION)
+}
 
 /// Run the stdio server. `version` is the redvig version stamped into
 /// `serverInfo`.
@@ -45,8 +58,13 @@ pub fn run_mcp(stdin: &mut dyn BufRead, stdout: &mut dyn Write, stderr: &mut dyn
         };
         match method {
             "initialize" => {
+                let requested = obj
+                    .get("params")
+                    .and_then(|p| p.get("protocolVersion"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
                 let result = json!({
-                    "protocolVersion": PROTOCOL_VERSION,
+                    "protocolVersion": protocol_version(requested),
                     "capabilities": { "tools": {} },
                     "serverInfo": { "name": "redvig", "version": version },
                 });
@@ -110,6 +128,32 @@ mod tests {
         assert_eq!(frame["result"]["serverInfo"]["name"], "redvig");
         assert_eq!(frame["result"]["serverInfo"]["version"], "0.1.0");
         assert_eq!(frame["result"]["capabilities"]["tools"], serde_json::json!({}));
+    }
+
+    #[test]
+    fn initialize_echoes_a_supported_protocol_version() {
+        for v in ["2025-11-25", "2025-06-18", "2025-03-26"] {
+            let out = mcp(&format!(
+                "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{{\"protocolVersion\":\"{v}\"}}}}\n"
+            ));
+            let frame: Value = serde_json::from_str(out.trim()).unwrap();
+            assert_eq!(frame["result"]["protocolVersion"], v, "requested {v} must echo back");
+        }
+    }
+
+    #[test]
+    fn initialize_falls_back_to_the_latest_supported_version() {
+        for v in ["1999-01-01", "2025-07-01", "not-a-version"] {
+            let out = mcp(&format!(
+                "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{{\"protocolVersion\":\"{v}\"}}}}\n"
+            ));
+            let frame: Value = serde_json::from_str(out.trim()).unwrap();
+            assert_eq!(frame["result"]["protocolVersion"], "2025-11-25", "unsupported {v} must fall back");
+        }
+        // No protocolVersion in params: the latest is answered.
+        let out = mcp("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}\n");
+        let frame: Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(frame["result"]["protocolVersion"], "2025-11-25");
     }
 
     #[test]

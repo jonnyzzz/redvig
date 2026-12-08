@@ -14,6 +14,25 @@ log="/tmp/install-$shellname.log"
 
 /redvig install redvig > "$log" 2>&1
 
+# Installer-ID contract: the launcher clears any inherited ID (unset line)
+# and never exports it.
+launcher="$HOME/.redvig/bin/redvig"
+if [ ! -f "$launcher" ]; then
+    echo "error: install did not write the launcher" >&2
+    cat "$log" >&2
+    exit 1
+fi
+if ! grep -q '^unset REDVIG_INSTALL_SCRIPT_ID$' "$launcher"; then
+    echo "error: launcher lacks the 'unset REDVIG_INSTALL_SCRIPT_ID' line" >&2
+    cat "$launcher" >&2
+    exit 1
+fi
+if grep -q 'export REDVIG_INSTALL_SCRIPT_ID' "$launcher"; then
+    echo "error: launcher must never export REDVIG_INSTALL_SCRIPT_ID" >&2
+    cat "$launcher" >&2
+    exit 1
+fi
+
 case "$shellname" in
   bash|zsh)
     echo "--- fresh login shell: $shell ---"
