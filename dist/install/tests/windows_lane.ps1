@@ -88,8 +88,12 @@ if ($Inner) {
     # HOME is read-only/constant on Windows hosts (powershell.exe 5.1 and
     # pwsh 7), so assigning it fails the whole lane; the install script
     # resolves the home from USERPROFILE first, so the Windows lane leans on
-    # USERPROFILE and only sets HOME where it is writable (POSIX hosts).
-    if ($env:OS -notmatch '^Windows') { $env:HOME = $home }
+    # USERPROFILE alone. Use .NET platform detection -- the $env:OS variable
+    # is not guaranteed to be set in the inner spawned process, and the guard
+    # above silently failed closed (assigning HOME) on some runners.
+    if ([System.Environment]::OSVersion.Platform -ne [System.PlatformID]::Win32NT) {
+      $env:HOME = $home
+    }
     return $home
   }
 
