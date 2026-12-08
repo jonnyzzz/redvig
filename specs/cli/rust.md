@@ -50,7 +50,9 @@ cli/
 - `VERSION` is the base major only. CI provides the effective full release version as a separate
   build input, using the same unique, path-safe opaque value on every runner. CI persists that value
   in `dist/install/release/version.txt` in the release commit for later site builds. Local builds use
-  `<major>-dev` when no CI value is provided. Release eligibility is an explicit build input and is
+  `<major>-dev` when no CI value is provided. Bazel takes the suffix as `--//cli:version_suffix` (CI
+  passes `<run_number>.<run_attempt>-g<sha12>`, giving `<major>.<suffix>`) and release eligibility as
+  `--//cli:release`; `//cli:effective_version` is the one file both binaries read. Release eligibility is an explicit build input and is
   independent of the version label. The binary and generator consume the same effective version.
   CI stamping is tracked in [#8](https://github.com/jonnyzzz/redvig/issues/8).
 

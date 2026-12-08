@@ -48,8 +48,10 @@ first line of `install.ps1` identify the installer and its contents:
 # redvig-release: script=<install.sh|install.ps1> script-id=<sha256>
 ```
 
-The generator renders the complete script with 64 ASCII zeros in the `script-id` field, hashes
-those bytes with SHA-256, and replaces the zeros with the lowercase hex digest. The generator writes
+The ID appears twice in the script: in the header and in the literal the script hands to the core,
+because a script read from a pipe cannot read itself. The generator renders the complete script with
+64 ASCII zeros in both places, hashes those bytes with SHA-256, and replaces both with the lowercase
+hex digest. To recompute, replace every occurrence of the embedded ID with the 64 zeros and hash. The generator writes
 the final bytes itself, line endings included: LF for `install.sh` and CRLF for `install.ps1`,
 whatever line endings the templates have in the checkout. Nothing changes the bytes after `render`:
 the release signs the Bazel outputs as they are, and the site serves those same outputs
