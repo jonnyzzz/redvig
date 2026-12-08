@@ -2,6 +2,13 @@ load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//tools/install_scripts:defs.bzl", "install_scripts")
 
+# Shell scripts the //tools:no_docker_mounts_test guard scans.
+filegroup(
+    name = "scan_shell_files",
+    srcs = glob(["**/*.sh"]),
+    visibility = ["//visibility:public"],
+)
+
 # The rendered install scripts: the only source of the published install.sh and
 # install.ps1. Built from the templates by //cli:installgen (render mode).
 install_scripts(

@@ -3,9 +3,9 @@
 # containers. The musl static core, served over an HTTPS side-car that runs
 # inside the same docker network (the host side-car cannot be reached from
 # containers, which run inside Docker Desktop's VM on macOS). The per-run test
-# CA is mounted read-only into each container; the container's trust store is
-# updated in-container before the one-liner runs, so the lane images stay
-# cacheable across runs and never bake in a stale CA.
+# CA is copied into each container (no host paths are bind-mounted); the
+# container's trust store is updated in-container before the one-liner runs,
+# so the lane images stay cacheable across runs and never bake in a stale CA.
 #
 # Usage: docker_lanes.sh INSTALLGEN REDVIG_MUSL VERSION_FILE TEMPLATE_SH TEMPLATE_PS
 set -eu
@@ -37,25 +37,34 @@ if [ -z "$docker" ]; then
   echo "error: cannot find docker" >&2
   exit 1
 fi
-if [ -z "${DOCKER_HOST:-}" ] && [ -n "${HOME:-}" ] && [ -f "$HOME/.docker/config.json" ]; then
-  if ! "$docker" version >/dev/null 2>&1; then
-    context="$(sed -n 's/.*"currentContext"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$HOME/.docker/config.json")"
-    if [ -n "$context" ]; then
-      endpoint="$("$docker" context inspect "$context" 2>/dev/null | sed -n 's/.*"Endpoint": "\([^"]*\)".*/\1/p' | head -1)"
-      case "$endpoint" in
-        unix://*) export DOCKER_HOST="$endpoint" ;;
-      esac
-    fi
-  fi
-fi
-
-# Build the fixture archive, then the HTTPS side-car, then render the scripts
-# with the baked URLs pointing at the side-car.
+# Build the fixture archive, then render the scripts with the baked URLs
+# pointing at the side-car. The side-car name is deterministic from the test
+# PID (set by setup_work), so the URLs can be rendered before the side-car
+# starts; the side-car then copies the whole fixtures dir (including the
+# rendered install.sh) into the container in one shot.
 setup_work "$INSTALLGEN" "$REDVIG" "$version" "$TEMPLATE_SH" "$TEMPLATE_PS" "$platform"
-start_docker_sidecar "$docker"
+SERVER_HOST="$sidecar_name"
+SERVER_PORT=443
 render_fixtures
 cp "$WORK_DIR/install.sh" "$WORK_DIR/fixtures/install.sh"
-trap 'teardown' EXIT
+start_docker_sidecar "$docker"
+
+lane_cids=
+cleanup_lanes() {
+  for cid in $lane_cids; do
+    "$docker" rm -f "$cid" >/dev/null 2>&1 || true
+  done
+  lane_cids=
+}
+lane_forget() {
+  new_cids=
+  for c in $lane_cids; do
+    [ "$c" = "$1" ] && continue
+    new_cids="$new_cids $c"
+  done
+  lane_cids="${new_cids# }"
+}
+trap 'cleanup_lanes; teardown' EXIT
 
 image_for() {
   case "$1" in
@@ -78,7 +87,7 @@ tool_install() {
   esac
 }
 
-# The in-container trust-update command for the per-run CA (the CA is mounted
+# The in-container trust-update command for the per-run CA (the CA is copied
 # at /tmp/test-ca.crt into every container). Prints "<dest> <update cmd>".
 trust_setup() {
   case "$1" in
@@ -136,13 +145,20 @@ for distro in ubuntu debian fedora alpine; do
   echo "=== $distro ==="
   trust_dest="$(trust_setup "$distro" | cut -d" " -f1)"
   trust_cmd="$(trust_setup "$distro" | cut -d" " -f2)"
-  "$docker" run --rm \
+  cid="$("$docker" create \
     --network "$sidecar_network" \
     -e HOME=/home/testuser \
     -e PATH=/bin:/usr/bin:/usr/local/bin:/usr/sbin \
-    -v "$WORK_DIR/ca.crt:/tmp/test-ca.crt:ro" \
     "redvig-install-lane-$distro" \
-    /bin/sh -c "$inner_script" -- "$trust_dest" "$trust_cmd"
+    /bin/sh -c "$inner_script" -- "$trust_dest" "$trust_cmd")"
+  lane_cids="$lane_cids $cid"
+  # chmod first: cp keeps the source's mode; the copy is read by the root
+  # trust-update step inside the container.
+  chmod 0644 "$WORK_DIR/ca.crt"
+  "$docker" cp "$WORK_DIR/ca.crt" "$cid:/tmp/test-ca.crt"
+  "$docker" start -a "$cid"
+  "$docker" rm -f "$cid" >/dev/null
+  lane_forget "$cid"
 done
 
 teardown

@@ -225,8 +225,9 @@ PY
 
 # Start the fixture HTTPS side-car as a docker container, so the distro
 # containers can reach it (the host side-car cannot be reached from
-# containers, which run inside Docker Desktop's VM on macOS).
-# Args: $1 docker
+# containers, which run inside Docker Desktop's VM on macOS). Files are
+# copied into the container with `docker cp` — no host paths are
+# bind-mounted. Args: $1 docker
 start_docker_sidecar() {
   docker_bin="$1"
   sidecar_network="redvig-install-net-$$"
@@ -252,11 +253,16 @@ DOCKERFILE
   fi
 
   "$docker_bin" network create "$sidecar_network" >/dev/null
-  "$docker_bin" run -d --name "$sidecar_name" --network "$sidecar_network" \
-    -v "$WORK_DIR/fixtures:/usr/share/nginx/html:ro" \
-    -v "$WORK_DIR/server.crt:/etc/nginx/server.crt:ro" \
-    -v "$WORK_DIR/server.key:/etc/nginx/server.key:ro" \
-    "$image" >/dev/null
+  # chmod first: cp keeps the source's mode and the nginx user needs read
+  # access; the fixture archive and the cert must be world-readable. The key
+  # is only read by the root master process, so it stays 0600.
+  find "$WORK_DIR/fixtures" -type f -exec chmod 0644 {} +
+  chmod 0644 "$WORK_DIR/server.crt"
+  sidecar_cid="$("$docker_bin" create --name "$sidecar_name" --network "$sidecar_network" "$image")"
+  "$docker_bin" cp "$WORK_DIR/fixtures/." "$sidecar_cid:/usr/share/nginx/html/"
+  "$docker_bin" cp "$WORK_DIR/server.crt" "$sidecar_cid:/etc/nginx/server.crt"
+  "$docker_bin" cp "$WORK_DIR/server.key" "$sidecar_cid:/etc/nginx/server.key"
+  "$docker_bin" start "$sidecar_cid" >/dev/null
 
   i=0
   while [ "$i" -lt 60 ]; do
