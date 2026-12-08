@@ -14,6 +14,7 @@
 - Bazel 9 has no built-in shell rules. Load `sh_binary` and `sh_test` from `@rules_shell`.
 - Commit `MODULE.bazel.lock`. CI fails when it is stale.
 - The CLI workspace lives at `cli/` (Rust, `cli/Cargo.toml`, core crate at `cli/redvig/`). `cargo test` from `cli/` works for developers; Bazel is still the build.
+- `cli/VERSION` holds only the base major version (`0`). The effective version is `<major>-dev` for local builds and `<major>.<suffix>` when CI passes `--//cli:version_suffix=<run_number>.<run_attempt>-g<sha12>` once per candidate and shares the result across all runners (`--//cli:release` marks a release build; release eligibility is an explicit build input, independent of the label).
 - `//cli:docker_static_check` is Docker-gated and excluded from default runs: run it with `--test_tag_filters=requires-docker`. `.bazelrc` passes the caller's `DOCKER_HOST` through. On Linux/CI the default `/var/run/docker.sock` works; with Docker Desktop on macOS either enable "Allow the default Docker socket" or `export DOCKER_HOST=unix://$HOME/.docker/run/docker.sock` before running the check. Docker Desktop file sharing is not needed.
 
 ## Website
