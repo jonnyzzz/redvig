@@ -1,0 +1,5 @@
+filegroup(
+    name = "scan_workflows",
+    srcs = glob(["*.yml"]),
+    visibility = ["//visibility:public"],
+)

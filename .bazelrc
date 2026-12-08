@@ -16,6 +16,9 @@ test --test_summary=terse
 build --build_tag_filters=-requires-docker,-requires-shellcheck,-requires-pwsh,-requires-network
 test --test_tag_filters=-requires-docker,-requires-shellcheck,-requires-pwsh,-requires-network
 
+# Pass the caller's DOCKER_HOST through to Docker-dependent tests when set.
+test --test_env=DOCKER_HOST
+
 # CI: fail if MODULE.bazel.lock is stale, and print timestamps.
 common:ci --lockfile_mode=error
 common:ci --color=yes

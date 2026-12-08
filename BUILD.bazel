@@ -8,3 +8,4 @@
 #   //cli:redvig_musl   the static musl binary for this host's CPU
 #   //cli:docker_static_check checks the musl binary in stock Linux containers
 #   //licenses:cdx_test checks the CycloneDX 1.6 files under licenses/
+#   //tools:no_docker_mounts_test guards the repo's docker tests against bind-mounts

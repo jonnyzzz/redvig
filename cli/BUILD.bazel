@@ -74,3 +74,11 @@ sh_test(
     }),
     tags = ["requires-docker", "no-remote-exec"],
 )
+
+# Shell scripts under cli/tests that must never bind-mount host paths (scanned
+# by //tools:no_docker_mounts_test).
+filegroup(
+    name = "scan_shell_files",
+    srcs = glob(["tests/**"]),
+    visibility = ["//visibility:public"],
+)

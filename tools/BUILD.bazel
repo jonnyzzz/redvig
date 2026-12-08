@@ -1,0 +1,36 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+# One filegroup per directory the guard covers; glob() cannot escape its own
+# package, so the patterns live where the files live.
+filegroup(
+    name = "scan_own_files",
+    srcs = glob([
+        "**",
+    ], exclude = [
+        "no_docker_mounts.sh",
+    ]),
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "no_docker_mounts_scan_srcs",
+    srcs = [
+        "//cli:scan_shell_files",
+        "//tools:scan_own_files",
+        "//.github/workflows:scan_workflows",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+sh_test(
+    name = "no_docker_mounts_test",
+    srcs = ["no_docker_mounts.sh"],
+    args = ["$(rootpaths :no_docker_mounts_scan_srcs)"],
+    data = [":no_docker_mounts_scan_srcs"],
+    # Linux and macOS hosts only (portable .sh); skipped elsewhere.
+    target_compatible_with = select({
+        "@platforms//os:osx": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
