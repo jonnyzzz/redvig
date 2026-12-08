@@ -232,6 +232,12 @@ $backedUp = $true
 Step "registry backup done (existed: $origPathExisted)"
 
 try {
+  # Resolve the caller-passed installgen to an absolute path before invoking
+  # it: PowerShell treats a bare relative path containing a separator (e.g.
+  # "bazel-bin\cli\installgen.exe") as a module name and dies with
+  # CouldNotAutoLoadModule ("The module 'bazel-bin' could not be loaded").
+  $Installgen = (Resolve-Path -LiteralPath $Installgen -ErrorAction Stop).Path
+
   # 1. fixture zip (CI-built redvig.exe at the archive root, like the real release archive)
   $fixtureName = "redvig-$version-$platform.zip"
   $zipDir = Join-Path $workDir "zip"
