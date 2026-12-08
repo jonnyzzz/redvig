@@ -2,8 +2,11 @@
 # against a local HTTPS fixture (the CI-built redvig.exe packaged as a zip,
 # served by python over the runner -- no real network) under BOTH
 # powershell.exe 5.1 and pwsh 7. The fixture uses a test CA + server cert
-# generated with openssl (same shape as the POSIX host fixtures), imported
-# into CurrentUser\Root so Invoke-WebRequest trusts it. Checks: fresh install (launcher + ASCII + version stamp +
+# generated with openssl (same shape as the POSIX host fixtures), imported into
+# LocalMachine\Root so Invoke-WebRequest trusts it. (A CurrentUser\Root import
+# pops a modal security warning on a headless runner and waits forever; a
+# LocalMachine import does not, provided the process is elevated -- we fail fast
+# otherwise.) Checks: fresh install (launcher + ASCII + version stamp +
 # --version via the documented cmd.exe form), idempotent re-run, PATH
 # registry type preserved (REG_SZ and REG_EXPAND_SZ), and restoration of the
 # user's registry + environment around the whole run.
@@ -58,7 +61,11 @@ if ($Inner) {
     $psi.UseShellExecute = $false
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
+    $psi.RedirectStandardInput = $true
     $proc = [System.Diagnostics.Process]::Start($psi)
+    # Close stdin so a child that probes stdin (Read-Host, "press enter to
+    # continue") gets EOF and aborts instead of hanging the lane.
+    $proc.StandardInput.Close()
     if (-not $proc.WaitForExit(300000)) {
       $proc.Kill()
       $proc.WaitForExit()
@@ -120,9 +127,15 @@ if ($Inner) {
   $psi.Arguments = '/d /s /c ""' + $launcher + '" --version"' 
   $psi.UseShellExecute = $false
   $psi.RedirectStandardOutput = $true
+  $psi.RedirectStandardInput = $true
   $proc = [System.Diagnostics.Process]::Start($psi)
+  $proc.StandardInput.Close()
+  if (-not $proc.WaitForExit(60000)) {
+    $proc.Kill()
+    $proc.WaitForExit()
+    Fail "launcher --version did not exit within 60 seconds"
+  }
   $versionOut = $proc.StandardOutput.ReadToEnd().Trim()
-  $proc.WaitForExit()
   if ($versionOut -ne $Version) { Fail "launcher --version = '$versionOut', expected '$Version'" }
 
   # ---- idempotent re-run (same home) ----------------------------------------
@@ -231,7 +244,7 @@ try {
   Step "fixture archive: $fixtureName ($size bytes)"
 
   # 2. test CA + server cert via openssl (identical to the POSIX fixture lanes),
-  # imported into CurrentUser\Root so Invoke-WebRequest trusts the chain.
+  # imported into LocalMachine\Root so Invoke-WebRequest trusts the chain.
   $opensslCmd = Get-Command openssl -ErrorAction SilentlyContinue
   if (-not $opensslCmd) { Fail "openssl not on PATH - needed to generate the test CA (install Git for Windows, or use a runner image that ships it)" }
   $caCrt = Join-Path $workDir "ca.crt"
@@ -265,9 +278,14 @@ try {
   if ($signExit -ne 0) { Fail "openssl signing failed (exit $signExit)" }
   $certFile = $serverCrt
   $keyFile = $serverKey
-  $importedCa = Import-Certificate -FilePath $caCrt -CertStoreLocation 'Cert:\CurrentUser\Root'
+  # A LocalMachine import requires elevation. On a headless runner a
+  # CurrentUser import pops a modal security warning and waits forever, so we
+  # never fall back to it -- fail fast with a clear message instead.
+  $isAdmin = ([System.Security.Principal.WindowsPrincipal][System.Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
+  if (-not $isAdmin) { Fail "elevated process required to import the test CA into LocalMachine\Root (rerun the lane as Administrator)" }
+  $importedCa = Import-Certificate -FilePath $caCrt -CertStoreLocation 'Cert:\LocalMachine\Root'
   $testCaThumb = ($importedCa | Select-Object -First 1).Thumbprint
-  Step "test CA imported (CurrentUser\Root)"
+  Step "test CA imported (LocalMachine\Root)"
 
   # 3. python ssl server over the fixtures dir
   $serverPy = Join-Path $workDir "server.py"
@@ -347,7 +365,10 @@ listener.serve_forever()
     $psi.FileName = $cmdInfo.Source
     $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$scriptSelf`" -Inner -ShellName `"$cmd`" -InstallUrl `"$installUrl`" -InstallPs1 `"$installPs1`" -Version `"$version`""
     $psi.UseShellExecute = $false
+    $psi.RedirectStandardInput = $true
     $proc = [System.Diagnostics.Process]::Start($psi)
+    # Close stdin: a child that waits on stdin must not hang the lane.
+    $proc.StandardInput.Close()
     if (-not $proc.WaitForExit(300000)) {
       $proc.Kill()
       $failedShell = $cmd
@@ -363,11 +384,12 @@ listener.serve_forever()
   if ($failedShell) { Fail "$failedShell failed the install lane" }
 } finally {
   if ($null -ne $serverProc) { Stop-Process -Id $serverProc.Id -Force -ErrorAction SilentlyContinue }
-  Remove-Item -Recurse -Force $rootWork -ErrorAction SilentlyContinue
+  Remove-Item -Recurse -Force $rootWork -ErrorAction SilentlyContinue -Confirm:$false
   if ($testCaThumb) {
-    # Remove the test CA imported into the user root store; it is not part of
-    # the user's machine and must not outlive this run.
-    try { Remove-Item "Cert:\CurrentUser\Root\$testCaThumb" -ErrorAction Stop }
+    # Remove the test CA imported into the machine root store; it is not part of
+    # the machine and must not outlive this run. -Confirm:$false so a stray
+    # confirmation dialog cannot wait forever on a headless runner.
+    try { Remove-Item "Cert:\LocalMachine\Root\$testCaThumb" -ErrorAction Stop -Confirm:$false }
     catch { Write-Host "[windows-lane] could not remove the test CA ($testCaThumb): $($_.Exception.Message)" }
   }
   if ($backedUp) {
