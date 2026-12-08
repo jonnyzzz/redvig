@@ -84,14 +84,14 @@ jobs:
           - runner: windows-2025
             triple: x86_64-pc-windows-msvc
             bin: bazel-bin/cli/redvig.exe
-            build: .\bazelw.cmd build //cli:redvig --config=ci --config=release
+            build: .\bazelw.cmd build //cli:redvig //cli:installgen --config=ci --config=release
             test: .\bazelw.cmd test --config=ci --config=ci-windows //...
             osarch: windows-x64
             registry-test: "1"
           - runner: windows-11-arm
             triple: aarch64-pc-windows-msvc
             bin: bazel-bin/cli/redvig.exe
-            build: .\bazelw.cmd build //cli:redvig --config=ci --config=release
+            build: .\bazelw.cmd build //cli:redvig //cli:installgen --config=ci --config=release
             test: .\bazelw.cmd test --config=ci --config=ci-windows //...
             osarch: windows-arm64
             registry-test: "1"
