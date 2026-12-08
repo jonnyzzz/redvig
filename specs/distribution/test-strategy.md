@@ -142,7 +142,12 @@ by digest), and each lane is a `bazel test` target tagged `requires-docker` with
 runner runs its native-arch lanes — `ubuntu-24.04` x64, `ubuntu-24.04-arm` arm64 — with no QEMU
 emulation. The test images carry the test CA: the fixture images are built on the pinned base images
 and add the CA to the system trust store, so the installer's own `curl`/`wget` trust the side-car
-without any flag; the CA is never shipped outside the tests. Lanes per distro, x64 and arm64:
+without any flag; the CA is never shipped outside the tests.
+Files reach the containers through the Docker API (`docker cp` into a created container, or a
+`docker build` context), never through bind mounts, so Docker Desktop needs no shared folders and the
+tests never read the user's `HOME`. On Linux the default `/var/run/docker.sock` is used. With Docker Desktop
+on macOS, run the lanes with `DOCKER_HOST` exported, for example `unix://$HOME/.docker/run/docker.sock`, or
+with Docker Desktop's default socket turned on. `.bazelrc` passes `DOCKER_HOST` through to the tests. Lanes per distro, x64 and arm64:
 
 - **ubuntu, dash:** a release with the core module. A fresh install downloads the archive once, the
   directory name is right, the handoff gets the module variables with stdin at EOF, and stdout stays
