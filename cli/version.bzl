@@ -9,8 +9,8 @@ and `config.bool(flag = True)`).
 `//cli:effective_version` writes two files next to it:
   - `effective_version.txt`: the effective version with no trailing newline —
     `<major>-dev` with no suffix, `<major>.<suffix>` with one. The core binary
-    reads it too (through the two Rust binaries' shared contract), and the
-    integration test compares `--version` against this file.
+    embeds it at compile time, and the integration test compares `--version`
+    against this file.
   - `effective_version.env`: `REDVIG_VERSION=<v>` and `REDVIG_RELEASE=0|1`,
     for the `rustc_env_files` attribute of the Rust build.
 
