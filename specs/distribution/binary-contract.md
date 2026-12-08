@@ -24,9 +24,12 @@ returns 0 on success and non-zero on failure. In order:
 1. **Check** that `REDVIG_MODULES` contains `redvig` and every listed module path exists.
 2. **Put `~/.redvig/bin` on `PATH`** (platform rules below). A `PATH` problem is reported as a warning
    and does not fail the command. Agents start the launcher by its absolute path.
-3. **Write the launcher** ([launcher.md](launcher.md)) as the last install step. Store the script ID
-   from `REDVIG_INSTALL_SCRIPT_ID` in the launcher when present. A direct install without an ID
-   leaves the launcher without an update baseline. Write `bin/redvig.new.<random>` (Windows:
+3. **Write the launcher** ([launcher.md](launcher.md)) as the last install step. Record the script ID
+   from `REDVIG_INSTALL_SCRIPT_ID` in the launcher's `redvig installer id:` line. Accept only exactly
+   64 lowercase hex characters; any other value is treated as absent, with one warning on stderr.
+   A direct install without a valid ID keeps the existing launcher's ID if that launcher points at
+   the same core binary (re-running `install redvig` changes nothing), and otherwise writes no ID,
+   which leaves no update baseline until the next scripted install. Write `bin/redvig.new.<random>` (Windows:
    `bin/redvig.cmd.new.<random>`), set it executable, then rename it over the old file in one step.
    If the rename fails, retry a few times, then keep the old launcher and exit non-zero.
 4. **Print** the launcher path and the MCP server command line (`<launcher> mcp`). This is the only

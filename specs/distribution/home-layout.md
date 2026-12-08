@@ -1,6 +1,6 @@
 # Home layout
 
-The home is `~/.redvig` (`%USERPROFILE%\.redvig` on Windows), laid out like our previous version’s `~/.mcp-steroid`.
+The home is `~/.redvig` (`%USERPROFILE%\.redvig` on Windows), laid out like our previous version's `~/.mcp-steroid`.
 It is not configurable; tests change `HOME` / `USERPROFILE` instead.
 
 ```

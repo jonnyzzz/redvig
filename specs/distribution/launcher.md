@@ -9,7 +9,7 @@ writes the launcher; install scripts never do.
 # redvig launcher - managed by the redvig binary. Do not edit.
 # redvig launcher version: <version>
 # redvig installer id: <script-id>
-REDVIG_INSTALL_SCRIPT_ID='<script-id>'; export REDVIG_INSTALL_SCRIPT_ID
+unset REDVIG_INSTALL_SCRIPT_ID
 REDVIG_MODULES='redvig'; export REDVIG_MODULES
 REDVIG_MODULE_REDVIG='<core binary>'; export REDVIG_MODULE_REDVIG
 exec '<core binary>' "$@"
@@ -21,7 +21,7 @@ setlocal DisableDelayedExpansion
 rem redvig launcher - managed by the redvig binary. Do not edit.
 rem redvig launcher version: <version>
 rem redvig installer id: <script-id>
-set "REDVIG_INSTALL_SCRIPT_ID=<script-id>"
+set "REDVIG_INSTALL_SCRIPT_ID="
 set "REDVIG_MODULES=redvig"
 set "REDVIG_MODULE_REDVIG=%~dp0..\binaries\<core dir>\redvig.exe"
 "%REDVIG_MODULE_REDVIG%" %*
@@ -45,6 +45,9 @@ set "REDVIG_MODULE_REDVIG=%~dp0..\binaries\<core dir>\redvig.exe"
   agent configuration. `%*` then passes the arguments unchanged if they use only letters, digits,
   spaces (inside a pair of quotes), `-`, `=`, `/`, `\`, `:`, and `.`. Arguments with `%`, `!`, `&`, `|`, `^`, or embedded `"` are not supported.
 
-The installer ID travels with the launcher replacement. A direct install with no ID omits the ID
-comment and clears any inherited `REDVIG_INSTALL_SCRIPT_ID` before starting the core. The launcher
-version is for display. See `install redvig` in [binary-contract.md](binary-contract.md).
+The installer ID is recorded only in the `redvig installer id:` comment, which the binary reads
+back from the file. The launcher never exports it. It clears any inherited `REDVIG_INSTALL_SCRIPT_ID`
+before starting the core, so a process started through the launcher, and every child of that
+process, never sees an installer ID. The only source of the variable is an install script handing off
+to its own child. Without a recorded ID, the comment line is left out. The launcher version is for
+display. See `install redvig` in [binary-contract.md](binary-contract.md).

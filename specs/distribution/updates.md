@@ -27,9 +27,14 @@ Check the off switches before each network request and before starting the insta
 2. Verify the signature over the script bytes. Then check the filename and recompute the script ID
    as described in [signing.md](signing.md). On failure, delete the files, log the reason, and stop.
    **An unsigned or badly signed script never runs.**
-3. Read the installer ID stored with the active launcher. If the verified ID equals it, stop. If
-   the active launcher has a different ID from the running session, tell that session to restart.
-   If there is no installed ID to compare, stop. Version labels play no part in this decision.
+3. Read the installer ID recorded in the active launcher, then decide in this order:
+   1. If it differs from the session's ID (the launcher's ID read when this `redvig mcp` started),
+      another process has installed an update: send the restart notice once, then go on.
+   2. If the active launcher has no ID, stop.
+   3. If the verified ID equals the active launcher's ID, stop.
+   4. Otherwise, go on to install.
+
+   Version labels play no part in this decision.
 4. Coordinate active checks using the marker files below. Re-read the active launcher ID before
    launching so that two sessions checking the same script avoid redundant installs.
 5. Run the verified bytes unchanged with stdin closed. Use `/bin/sh <file>` on POSIX and

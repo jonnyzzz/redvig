@@ -90,8 +90,9 @@ runs in the binary with compiled-in keys.
 - `.sig` is requested before the script, both with a cache-busting query and a 30 s timeout;
 - each off switch (the file, each variable value, dev build) makes no network call, including one
   created between the two requests;
-- same script ID as the active launcher → no install; if the running session uses another ID,
-  send the restart notice once;
+- the restart check comes first: the active launcher's ID differs from the session's start-up ID →
+  restart notice once, also when the verified ID then equals the launcher's and nothing installs;
+- same script ID as the active launcher → no install;
 - a different validly signed ID triggers install even when the release label is unchanged, and an
   older signed script is installed too (accepted rollback, [signing.md](signing.md));
 - no installed ID → skip;
@@ -106,8 +107,10 @@ runs in the binary with compiled-in keys.
 - `install redvig` fails before writing anything when a module path is missing;
 - an unlisted `REDVIG_MODULE_X` is ignored, and the binary never lists `binaries/`;
 - it is idempotent;
-- a successful rewrite records the installer ID with the new launcher. A direct install with no ID
-  clears the baseline. A failed rename keeps the old launcher and its ID;
+- a successful rewrite records the installer ID in the new launcher's comment line and never as an
+  exported variable; the launcher clears an inherited `REDVIG_INSTALL_SCRIPT_ID`. An ID that is not
+  exactly 64 lowercase hex characters is treated as absent. A direct install with no ID keeps the
+  existing ID when the launcher points at the same core binary, and writes none otherwise. A failed rename keeps the old launcher and its ID;
 - the POSIX launcher is mode `0755` and the Windows launcher is pure ASCII with CRLF;
 - a `PATH` problem only warns.
 

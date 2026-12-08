@@ -16,8 +16,9 @@
    hybrid `mldsa44-ed25519` key, for example
    `ssh-keygen -Y sign -n redvig-release -f primary.pub bazel-bin/dist/install/install.sh` and the
    same for `install.ps1`. Check both with the release verifier.
-5. **Commit** the generated version, module table, changed render inputs, and both signatures in
-   one publication commit. Put the signatures in `dist/install/release/`. Land script-changing
+5. **Commit** the generated version, module table, changed render inputs, both signatures, and the
+   two script IDs in one publication commit. Put the signatures and `script-ids.txt` (one line per
+   script: `install.sh <id>`, `install.ps1 <id>`) in `dist/install/release/`. Land script-changing
    inputs together with the signatures. Pages renders from that commit and publishes the exact
    scripts and their signatures together. Unrelated site builds keep using the recorded release
    version and verify that the rendered scripts still match.
@@ -40,3 +41,13 @@ publication commit. The gate checks that:
   verifier if no earlier release shipped one.
 
 Require both signatures for every release following the first signed release.
+
+## PR check
+
+Signatures cover exact bytes, so a change to the templates, the module table, or the generator
+between releases would break the published signatures. Pull requests catch that, not the deploy:
+`//dist/install:release_match_test` (Layer 1, every OS, every PR) compares the IDs of the rendered
+scripts with `dist/install/release/script-ids.txt`, and fails with a message that names this section
+when they differ. A change that alters the rendered scripts therefore lands in a publication commit.
+Before the first published release, the file does not exist and the test checks only that no
+signature is committed without it.
