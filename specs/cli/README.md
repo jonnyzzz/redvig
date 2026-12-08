@@ -13,8 +13,8 @@ are what each command owes.
   error (unknown command, bad arguments, missing required argument). A test may not turn a `2` into a
   `1`.
 - **Home:** always `~/.redvig` (`%USERPROFILE%\.redvig`); the literal appears once in the code.
-- **Version:** the release version is `MAJOR.MINOR.PATCH`, read from the single `VERSION` file at build
-  time ([rust.md](rust.md)). Any other contents make the build a dev build, and it never auto-updates.
+- **Version:** `--version` prints the effective build version. CI appends the suffix to the
+  base major in `cli/VERSION`. Local builds use `<major>-dev`. See [rust.md](rust.md).
 
 ## Commands
 
@@ -27,17 +27,18 @@ are what each command owes.
 
 ## `redvig mcp`
 
-Newline-delimited JSON-RPC 2.0 over stdio, per the MCP stdio transport. stdout carries only the frames;
-there is no stderr logging inside frames. The stub answers, in this order:
+The stub uses newline-delimited JSON-RPC 2.0 over stdio. Stdout carries only MCP frames.
 
-- `initialize` → `protocolVersion` (the latest the binary speaks), a `capabilities` object
+- `initialize` → `protocolVersion` (echo the requested version when supported; otherwise select the
+  latest protocol version supported by this binary), a `capabilities` object
   (`{"tools": {}}`), and a `serverInfo` block naming the binary and its version.
 - `tools/list` → `{"tools": []}`.
 - `ping` → `{}`.
 
-Everything else is answered with a JSON-RPC error (`method not found`, code `-32601`) and the session
-continues. The process exits `0` on clean stdin EOF. Auto-update, a real tool list, and agent
-registration are later PRs — see [../distribution/updates.md](../distribution/updates.md) and
+Accept `notifications/initialized` silently. Other notifications also receive no response. An
+unknown method on a request with an ID gets `-32601`. The process exits `0` on clean stdin EOF.
+Auto-update, the real tool list, and agent registration are later PRs. See
+[../distribution/updates.md](../distribution/updates.md) and
 [../distribution/binary-contract.md](../distribution/binary-contract.md).
 
 ## `redvig install redvig` — output

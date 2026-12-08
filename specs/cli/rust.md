@@ -22,7 +22,7 @@ rules are [../distribution/](../distribution/).
 cli/
 ├── Cargo.toml          the workspace root (members below)
 ├── Cargo.lock          committed; crates come from here
-├── VERSION             the release version, `MAJOR.MINOR.PATCH`, one line
+├── VERSION             the base major version (`MAJOR`), one line
 ├── rust-toolchain.toml the pinned toolchain
 ├── redvig/             the core binary (a `bin` crate)
 │   ├── Cargo.toml
@@ -47,9 +47,12 @@ cli/
   `cli/installgen/testdata/` and the `modules.json` manifest in that directory.
 - A `Cargo.toml` workspace always exists, so `cargo test` works for developers without Bazel. Bazel
   is still the root build: `./bazelw` is the only way to build or test in CI.
-- The `VERSION` file is read at build time, never at run time, and never hand-copied into sources:
-  `cli/redvig/src/version.rs` does `const VERSION: &str = include_str!("../../VERSION");`. The generator
-  reads the same file for `install-scripts.md`'s header line.
+- `VERSION` is the base major only. CI provides the effective full release version as a separate
+  build input, using the same unique, path-safe opaque value on every runner. CI persists that value
+  in `dist/install/release/version.txt` in the release commit for later site builds. Local builds use
+  `<major>-dev` when no CI value is provided. Release eligibility is an explicit build input and is
+  independent of the version label. The binary and generator consume the same effective version.
+  CI stamping is tracked in [#8](https://github.com/jonnyzzz/redvig/issues/8).
 
 ## Targets
 
@@ -76,7 +79,7 @@ Archives are unpacked as they are, so the module `path` is the binary's relative
 - Static check: the Linux archives are static (no shared-library references). This is asserted in CI
   (`ldd` / `file` on the unpacked binary, see [../build/bazel.md](../build/bazel.md) § How CI builds the
   archives) and in the release checks (Layer 5, [../distribution/test-strategy.md](../distribution/test-strategy.md)).
-- A release build's `--version` output and the archive name both come from `VERSION`; a test asserts
+- A build's `--version` output and archive name use the same effective version input; a test asserts
   they agree.
 
 ## Dependencies
@@ -87,7 +90,10 @@ before the code that uses it is merged. Expected candidates, each with a reason:
 - `clap` — the command surface of [README.md](README.md) (or nothing: a hand-rolled parser is fine
   and dependency-free — the choice is made in the first implementation PR and recorded here).
 - `serde_json` — the MCP frames and the JSON-RPC answers.
-- `ed25519-dalek` (or `ring`) — the `SSHSIG` verification of [../distribution/signing.md](../distribution/signing.md).
+- Native post-quantum `SSHSIG` verification of
+  [../distribution/signing.md](../distribution/signing.md): key type
+  `ssh-mldsa44-ed25519`, produced by OpenSSH >= 10.6p2. The verifier dependency is selected in the
+  implementation PR; do not fall back to Ed25519-only verification.
 - `ureq` (with rustls) or `minreq` — the updater's HTTPS, pinned and synchronous; no tokio/async.
 
 Anything else needs a PR that names it, its license, why the above is not enough, and its

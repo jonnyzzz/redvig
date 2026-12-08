@@ -12,8 +12,8 @@ document.
   Windows prove behaviour.
 - **No real network in default runs.** Fixtures are served locally over HTTPS with a test CA. Tests
   that reach vendors run only at release time.
-- **Test keys only.** Tests sign fixtures with ed25519 keys generated in the test. The binary under test
-  takes a test key set through a seam that release builds do not have.
+- **Test keys only.** Use hybrid ML-DSA-44 and Ed25519 keys for test signatures. The binary under
+  test takes a test key set through a seam that release builds do not have.
 - **A home with a space**, and on Windows also a non-ASCII one: `HOME="/home/tester one"`,
   `USERPROFILE="C:\Users\tester one"` and `C:\Users\Тест`.
 
@@ -25,13 +25,13 @@ document.
 | Layer 1b: script lint (`sh -n`) | `./bazelw test //...` and CI, on all five targets | `//dist/install:*_test` |
 | Layer 1b: script lint (shellcheck, PSScriptAnalyzer, the PowerShell parser) | CI only; shellcheck on Linux, PSScriptAnalyzer and the parser check on Windows | `//dist/install:*_test`, tagged `requires-shellcheck` / `requires-pwsh` |
 | Layer 2: Docker lanes (Linux install) | CI only, Linux runners (needs a Docker daemon; each runner runs its native-arch lanes — no QEMU) | `//dist/install:*_test` tagged `requires-docker` |
-| Layer 3: native macOS | CI only (macos-15) | `macos`-compatible test targets |
+| Layer 3: native macOS | CI opt-in on macos-15 | macOS-compatible targets selected by `--config=ci-macos` |
 | Layer 4: native Windows | CI only (windows-2025, windows-11-arm) | `windows`-compatible test targets |
 | Layer 5: release checks | CI only, release workflow | manual Bazel targets tagged `manual` + `requires-network` |
 
 `./bazelw test //...` runs Layer 1 plus the `sh -n` part of Layer 1b on every machine, hermetic and
 cacheable. Shellcheck, PSScriptAnalyzer, and the parser check run in CI where the tools are present;
-the container and native lanes run only in CI because they need a daemon, a real OS, or a host tool.
+the CI configs opt into the container and native lanes supported by their runners.
 
 ## Test seams
 
@@ -46,23 +46,24 @@ the container and native lanes run only in CI because they need a daemon, a real
 ## Layer 1: unit tests (every push, all OSes, seconds)
 
 **CLI surface** ([../cli/README.md](../cli/README.md)):
-- `--version` prints the `VERSION` file contents, exits 0, stays silent otherwise; a non-`MAJOR.MINOR.PATCH`
-  `VERSION` is a dev build: it never auto-updates and never verifies signatures (the compiled-in
-  release keys are unused).
+- `--version` prints the effective version with the CI suffix on CI builds and exits 0. The
+  development build setting disables updates regardless of the version label.
 - `--help` prints usage on stdout, exits 0. Unknown command prints usage on stderr, exits 2. Bad
   arguments exit 2 with the right message on stderr. `redvig install <x>` for any `x` other than
   `redvig` prints `ERROR: unknown install target: <x>` plus the usage text on stderr and exits 2;
   `redvig install` with no argument is a missing-argument usage error (usage on stderr, exit 2).
-- `redvig mcp` answers `initialize`, `tools/list` (empty), `ping` with valid frames on stdout, answers
-  anything else with a `-32601` error, and exits 0 on clean stdin EOF. Nothing but MCP frames on
-  stdout, on every path.
+- `redvig mcp` negotiates `initialize`, handles `notifications/initialized` silently, answers
+  `tools/list` (empty) and `ping`, and returns `-32601` for unknown requests with an ID.
+  It writes only MCP frames to stdout and exits 0 on clean stdin EOF.
 - `install redvig` never reads stdin and never prompts; its stderr output names the launcher path and the MCP server command line (`<launcher> mcp`), and nothing else. Warnings and notices (the PATH warning, the new-terminal notice) are allowed on stderr and are not "next steps" text.
 
 **Generator and module table** ([modules.md](modules.md), [install-scripts.md](install-scripts.md)):
 `render` is pure — every platform present; `redvig` required; bad `id`, non-HTTPS or `latest` URL,
-unknown `format`, `zip`-only on Windows, absolute or `..` `path`, an absent or non-integer `size`,
-and a third-party module without a `license` id are all rejected; no leftover placeholders; ASCII only; values with `'`, spaces, or `$`
-still produce working scripts; the header version equals `VERSION`. `validate`, run against the
+wrong archive format for the target platform, absolute or `..` `path`, an absent or non-integer
+`size`, and a third-party module without a `license` id are all rejected. The output has no leftover
+placeholders and contains only ASCII. Values with `'`, spaces, or `$` still produce working scripts.
+The script IDs match the final rendered bytes using the procedure in [signing.md](signing.md).
+`validate`, run against the
 fixture archives committed under `cli/installgen/testdata/` and the `modules.json` manifest in that
 directory, rejects a wrong size, a wrong SHA-256, a `path` missing from the archive, and a license id
 with no file in `/licenses`.
@@ -73,25 +74,25 @@ is set before the first download and restored in `finally`; no `RuntimeInformati
 profile edit; `sh -n` accepts the rendered `install.sh` (the PowerShell parser check on `install.ps1`
 lives in Layer 1b, where pwsh is present).
 
-**Signature** ([signing.md](signing.md)): a valid signature from either built-in key is accepted.
-Rejected: one changed byte; an unknown key; wrong namespace; `SSHSIG` version other than 1; hash other
-than `sha512`; non-ed25519 keys; a key in the signature that differs from the built-in one; a truncated,
-garbage, or larger-than-16-KiB `.sig` (exactly 16 KiB is allowed); a script over 1 MiB; a missing header, a bad version (`1.4`, `01.4.0`),
-or a wrong `script=` value. The header is never read before verification. A real `ssh-keygen -Y sign`
-signature verifies (committed fixture). The verifier code path has no call to `ssh-keygen` and no way
-to load keys at runtime (checked by a test that lists the compiled-in keys).
-
-**Version order:** numeric per part (`1.10.0` > `1.9.0`); a dev version never updates.
+**Signature** ([signing.md](signing.md)): accept a valid hybrid signature from either built-in key
+and a committed fixture signed with OpenSSH 10.6p2 or later. Reject tampering with the script or either
+signature component, Ed25519 alone, unknown keys or algorithms, wrong namespace or hash, invalid
+SSHSIG framing, a signature over 16 KiB, and a script over 1 MiB. Verify the signature before reading
+the header. Then reject a missing header, wrong filename, and a mismatched script ID. Verification
+runs in the binary with compiled-in keys.
 
 **Updater** ([updates.md](updates.md)):
 - the first check falls in 1–60 s and later ones in 3–8 h;
 - `.sig` is requested before the script, both with a cache-busting query and a 30 s timeout;
 - each off switch (the file, each variable value, dev build) makes no network call, including one
   created between the two requests;
-- not newer → nothing runs; `updated-<v>` → restart notice only;
+- same script ID as the active launcher → no install; if the running session uses another ID,
+  send the restart notice once;
+- a different validly signed ID triggers install even when the release label is unchanged;
+- no installed ID → skip;
 - lower pid wins; stale markers are deleted;
 - a bad signature never spawns;
-- a failure retries at the next check; old `updated-` records and logs over 30 days are deleted;
+- a failure retries at the next check; logs over 30 days old are deleted;
 - the restart notice appears once per process on stderr and once as an MCP notification;
 - while checks fail, the session keeps answering MCP requests without delay;
 - nothing but MCP frames appears on stdout, on every path.
@@ -100,10 +101,8 @@ to load keys at runtime (checked by a test that lists the compiled-in keys).
 - `install redvig` fails before writing anything when a module path is missing;
 - an unlisted `REDVIG_MODULE_X` is ignored, and the binary never lists `binaries/`;
 - it is idempotent;
-- the newer-launcher guard keeps a newer launcher, rewrites a launcher with a missing header (the
-  self-heal), and keeps a launcher whose header cannot be parsed (a dev/pre-release stamp is newer
-  than any release);
-- a failed rename keeps the old launcher;
+- a successful rewrite records the installer ID with the new launcher. A direct install with no ID
+  clears the baseline. A failed rename keeps the old launcher and its ID;
 - the POSIX launcher is mode `0755` and the Windows launcher is pure ASCII with CRLF;
 - a `PATH` problem only warns.
 
@@ -143,11 +142,8 @@ runner runs its native-arch lanes — `ubuntu-24.04` x64, `ubuntu-24.04-arm` arm
 emulation. The test images carry the test CA: the fixture images are built on the pinned base images
 and add the CA to the system trust store, so the installer's own `curl`/`wget` trust the side-car
 without any flag; the CA is never shipped outside the tests.
-Files reach the containers through the Docker API (`docker cp` into a created container, or a
-`docker build` context), never through bind mounts, so Docker Desktop needs no shared folders and the
-tests never read the user's `HOME`. On Linux the default `/var/run/docker.sock` is used. With Docker Desktop
-on macOS, run the lanes with `DOCKER_HOST` exported, for example `unix://$HOME/.docker/run/docker.sock`, or
-with Docker Desktop's default socket turned on. `.bazelrc` passes `DOCKER_HOST` through to the tests. Lanes per distro, x64 and arm64:
+Files reach containers through `docker cp` or a `docker build` context. The Linux lanes use
+`/var/run/docker.sock` by default and run without bind mounts or access to the user's `HOME`.
 
 - **ubuntu, dash:** a release with the core module. A fresh install downloads the archive once, the
   directory name is right, the handoff gets the module variables with stdin at EOF, and stdout stays
@@ -157,7 +153,7 @@ with Docker Desktop's default socket turned on. `.bazelrc` passes `DOCKER_HOST` 
   accepted, not refused).
 - **Failure cases** (each distro):
   - `wget` only;
-  - `unzip` missing: fails before any download;
+  - `tar` missing: fails before any download. Installation succeeds without `unzip`;
   - a tampered archive, a corrupt archive, and an archive missing `path`: no directory created;
   - a script cut off halfway runs nothing;
   - two installers at once: one directory, both exit 0;
@@ -168,8 +164,9 @@ with Docker Desktop's default socket turned on. `.bazelrc` passes `DOCKER_HOST` 
   - `.tmp.*` older than 24 h is removed, and newer ones are kept.
 - **Update end to end, with a debug core build carrying the test-key seam** (not the release artifact):
   install A; serve a signed B; start `redvig mcp`: B is installed, the launcher points at B, and the
-  restart notice appears. Then serve a script signed by an unknown key and one with an older version:
-  nothing runs.
+  restart notice appears. Serve B again and it is skipped. Serve a script signed by an unknown
+  key and it is rejected. A validly signed script with different bytes is eligible even if its
+  version label is unchanged.
 - **Timeout:** the fixture installer hangs; after the (test-shortened) timeout, the child and the
   grandchild are gone before the marker is removed, and the next check retries.
 
@@ -230,10 +227,10 @@ them out of `//...`, and the release workflow is the only runner (its own filter
   SHA-256, `path` existence, and the license id. The expected size comes from the row's `size` field in
   `modules.json`.
 - Download every module URL in the new scripts and compare hashes.
-- Each core archive's binary is static on Linux (`ldd` / `file` on the unpacked binary) and its binary
-  version equals `redvig --version` of that build.
-- Verify both `.sig` files with the verifier from the **previous** release's binary, which is what
-  installed copies will run.
+- Each Linux core archive contains a static binary (`ldd` / `file` on the unpacked binary).
+  The binary in each archive reports the CI-generated version recorded with the release.
+- Verify both signatures with the candidate verifier and with the previous release's verifier
+  once a verifier-equipped release has shipped.
 - The CI checks before deploy ([release-process.md](release-process.md)).
 
 ## Gating
@@ -243,4 +240,4 @@ them out of `//...`, and the release workflow is the only runner (its own filter
 - Layers 3 and 4 run on every PR (CI; `target_compatible_with`, one per runner) and must pass before
   merging any change to the templates, the generator, the module table, the core's binary, the updater,
   or the binary contract.
-- Layer 5 must pass before the website commit of a release.
+- Layer 5 must pass for the exact publication commit before Pages deploys the release.

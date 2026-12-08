@@ -20,7 +20,8 @@ environment (except that `install.ps1` adds `~\.redvig\bin` to the current sessi
 
 The generator (`cli/installgen`) has two modes:
 
-- `installgen render` — pure: templates + `VERSION` + the module table (`dist/install/modules.json`) →
+- `installgen render` — pure: templates + effective build version + the module table
+  (`dist/install/modules.json`) →
   the scripts. It runs in the Bazel `install_scripts` rule (see [../build/bazel.md](../build/bazel.md))
   and is the only thing the build does. It reads no files off disk beyond its declared inputs and
   never reaches the network; Layer 1 tests it.
@@ -32,10 +33,10 @@ The generator (`cli/installgen`) has two modes:
   against the fixture archives committed under `cli/installgen/testdata/` and the `modules.json`
   manifest in that directory.
 
-`render` reads `install.sh.tmpl` and `install.ps1.tmpl` (in `dist/install/`) plus the `VERSION`
-constant and the module table. The templates hold all the logic; the generator fills in only the
-version and the module table, writing every value as a quoted literal, escaped for the script's
-language. Rendering fails if a placeholder is left over, a platform is missing, or the output
+`render` reads `install.sh.tmpl` and `install.ps1.tmpl` (in `dist/install/`), the effective version,
+and the module table. The templates hold the installer logic. The generator writes the version and
+module table as quoted literals and derives the script ID from the rendered bytes
+([signing.md](signing.md)). Rendering fails if a placeholder is left over, a platform is missing, or the output
 contains non-ASCII bytes (PowerShell 5.1 misreads UTF-8 without a BOM). Layer 1 tests `render` with
 real scripts from test data.
 
@@ -49,8 +50,8 @@ real scripts from test data.
   runs on either. If the platform is not in the baked table — an unsupported OS/arch, e.g. macOS x64 or
   a 32-bit arch — the script prints one line `ERROR: redvig does not support <os>/<arch>` to stderr and
   exits 1, installing nothing.
-- Needs `curl` or `wget`, `sha256sum` or `shasum`, and `unzip` or `tar`. If any is missing, it prints
-  what to install and exits.
+- Needs `curl` or `wget`, `sha256sum` or `shasum`, and the extractor for the chosen module formats.
+  The POSIX v1 archives use `tar` and gzip support. Report missing tools before downloading.
 - For each module:
   1. If the target directory exists, skip the module.
   2. Download into a new `binaries/.tmp.*` directory: `curl -fsSL --retry 3 --connect-timeout 30` or
@@ -58,8 +59,8 @@ real scripts from test data.
   3. Check the SHA-256, unpack, and check `path`.
   4. `mv` the result to the target. If another installer got there first, delete own copy and use
      theirs: the same name means the same archive.
-- Hand off with stdin from `/dev/null` and the module variables set only for that child. A non-zero exit
-  fails the script.
+- Hand off with stdin from `/dev/null`, with the module variables and `REDVIG_INSTALL_SCRIPT_ID`
+  set only for that child. A non-zero exit fails the script.
 
 ## `install.ps1` (PowerShell 5.1 and 7)
 
@@ -73,8 +74,9 @@ real scripts from test data.
   <os>/<arch>` to stderr and exits 1, installing nothing.
 - Uses `Invoke-WebRequest -UseBasicParsing`, `Get-FileHash`, and `Expand-Archive`. `Move-Item` puts
   the source inside an existing directory instead of failing, so the script checks for that case.
-- Hands off with `$null | & $start install redvig`, checks `$LASTEXITCODE` on the next line, then adds
-  `~\.redvig\bin` to the current session's `$env:PATH`.
+- Hands off with `$null | & $start install redvig`, passing the module variables and script ID
+  for the child, and checks `$LASTEXITCODE` on the next line. Restore the temporary variables and
+  add `~\.redvig\bin` to the current session's `$env:PATH` on success.
 
 Exit code 0 means installed (or already installed). Anything else is a failure with one `ERROR:` line
 on stderr.

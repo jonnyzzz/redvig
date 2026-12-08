@@ -22,7 +22,10 @@
   [specs/cli/README.md](specs/cli/README.md); the language, build, targets, and dependency policy are in
   [specs/cli/rust.md](specs/cli/rust.md). Build it with Bazel (`./bazelw`), never with system cargo;
   `cargo test` is a developer convenience.
-- `cli/VERSION` is the single version constant, read at build time.
+- `cli/VERSION` contains only the base major version. CI appends a suffix once per candidate
+  and shares the result across all runners. The release commit records it in
+  `dist/install/release/version.txt` so later site builds can use the same value.
+- Java packaging and runtime integration are deferred.
 
 ## Website
 

@@ -35,7 +35,7 @@ tools/hugo/                     Hugo toolchain: pinned binaries (extensions.bzl)
 tools/install_scripts/defs.bzl  the Starlark `install_scripts` rule definition
 website/BUILD.bazel             //website:site, //website:site_test, //website:dev
 cli/                            Rust workspace: redvig (the core), installgen (the generator), testing
-                                (the fake cores), VERSION (the release version)
+                                (the fake cores), VERSION (the base major version)
 dist/install/                   install.sh / install.ps1 templates, the module table, the `install_scripts` rule usage, the rendered outputs, their tests (//dist/install:*_test), and the committed `.sig` files (//dist/install/release:*)
 licenses/                       one CycloneDX file per third-party component + the licenses:*_test checks
 ```
@@ -102,14 +102,14 @@ The [test strategy](../distribution/test-strategy.md) maps onto Bazel like this:
 
 | Piece | Bazel shape |
 |---|---|
-| `render(templates, version, modules)` generator | A Rust binary target (`//cli/installgen`, `render` mode) and a Starlark rule `install_scripts(templates, module_table)` (`tools/install_scripts/defs.bzl`) that calls it and checks the output. The build runs `render` only — it never downloads, never checks `path` against archive bytes, and never touches the network |
+| `render(templates, effective_version, modules)` generator | A Rust binary target (`//cli/installgen`, `render` mode) and a Starlark rule `install_scripts(templates, module_table)` (`tools/install_scripts/defs.bzl`) that calls it and checks the output. The build runs `render` only — it never downloads, never checks `path` against archive bytes, and never touches the network |
 | `validate` the archives | The release-time mode of `//cli/installgen` — given the archives (local files or downloaded URLs), checks size, SHA-256, `path` existence, and the license id — a manual Bazel target tagged `manual` + `requires-network`, run only by the release workflow |
 | Rendered `install.sh` / `install.ps1` | Outputs of that rule (`//dist/install:install.sh`, `//dist/install:install.ps1`). `//website:site` takes them as inputs, so the site always ships the scripts it was tested with — the rendered scripts are the only source; nothing is committed to `website/static/` for them. The site test checks each committed `.sig` (`//dist/install/release`) against the rendered script it ships with — once signing lands; until then no `.sig` is published and auto-update is off |
 | Layer 1: Rust unit tests, script text, licenses | `rules_rust` tests (`//cli/...`, `//licenses:*_test`), on every OS. They are hermetic and cacheable |
 | Layer 1b: script lint (`sh -n`) | A plain `sh_test` (`//dist/install:*_test`), on every OS. It is hermetic and cacheable |
 | Layer 1b: script lint (shellcheck, PSScriptAnalyzer) | `sh_test` wrapping the host tool, tagged `requires-shellcheck` / `requires-pwsh` and carrying `target_compatible_with` (`linux` / `windows` — shellcheck runs on Linux only, because the scripts are identical everywhere). The `sh_test` carries `local = True` and `env_inherit = ["PATH"]`, so the host tool is found under `--incompatible_strict_action_env`; the first implementation PR verifies one real target early. They run in CI where the tools are present; `sh -n` and the CycloneDX checks run everywhere |
 | Layer 2: container lanes (ubuntu, debian, fedora, alpine) | `sh_test` with `tags = ["requires-docker", "no-remote-exec"]`, `target_compatible_with = ["@platforms//os:linux"]`, and images pinned by digest. This is where Docker belongs: the container is the thing under test. Find `docker` through a repository rule that also passes `DOCKER_HOST` and `DOCKER_CONTEXT`. Lanes never bind-mount host paths (no `-v`, `--volume`, or `--mount`) and never read the user's `HOME`: files go into a container with `docker create`, `docker cp`, and `docker start`, and images are built with `docker build`. Bazel's output base can sit under the home folder (on macOS it is `~/Library/Caches/bazel`), and Docker must never need that folder shared. `//tools:no_docker_mounts_test` enforces the rule |
-| Layer 3: native macOS | Tests with `target_compatible_with = ["@platforms//os:macos"]`. They are skipped elsewhere and run on the macOS runner |
+| Layer 3: native macOS | Tests with `target_compatible_with = ["@platforms//os:macos"]` and a CI-only opt-in through `--config=ci-macos` (tracked in [#10](https://github.com/jonnyzzz/redvig/issues/10)) |
 | Layer 4: native Windows | Tests with `target_compatible_with = ["@platforms//os:windows"]`. `powershell.exe` and `pwsh` come from the host, tagged `requires-pwsh` |
 | Layer 5: release checks (real network) | `tags = ["manual", "requires-network"]`, run only by the release workflow |
 
@@ -149,7 +149,7 @@ The generator is a Rust binary (`//cli/installgen`), and the Bazel side is a thi
 the templates, `VERSION`, and the module table to its `render` mode. The alternative — a
 Starlark/shell macro that renders the scripts — was dropped: the render logic is real (escaping
 literals for shell and PowerShell, rejecting bad module tables, checking placeholders, enforcing
-ASCII), it has unit tests, and it must stay in lockstep with `cli/redvig`'s version constant. One
+ASCII), it has unit tests, and it uses the same effective version as the core. One
 language for both binaries, one set of tests, one Bazel target graph. A ShellRule would duplicate that
 logic in a second language and be untestable.
 
@@ -167,17 +167,19 @@ Add Rust to the root module (versions current on 2026-12-06):
 
 ```starlark
 bazel_dep(name = "rules_rust", version = "...")
-bazel_dep(name = "crate_universe", version = "...")
-
 rust_toolchains = use_extension("@rules_rust//rust:extensions.bzl", "rust")
-crates = use_extension("@crate_universe//:extensions.bzl", "crate_universe")
+crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
+crate.from_cargo(
+    name = "crates",
+    cargo_lockfile = "//cli:Cargo.lock",
+    manifests = ["//cli:Cargo.toml"],
+)
+use_repo(crate, "crates")
 ```
 
-Implementation note, not a pin: `rules_rust` with a pinned toolchain and `crate_universe` for the
-crates from the committed `Cargo.lock` (`./bazelw run @crates//:export_lockfile` to regenerate it).
-Rust crates resolve through `crate_universe`'s pinned `Cargo.lock` — the same lock file `cargo test`
-uses — so the two builds cannot disagree. The musl static toolchain and the five target triples are
-wired in [rust.md](../cli/rust.md); the exact musl wiring lands with the first core PR.
+Crate Universe resolves dependencies from the Cargo workspace and its committed lockfile.
+Use the repin procedure for the selected `rules_rust` version through `./bazelw`. See
+[rust.md](../cli/rust.md) for the five targets and static musl requirements.
 
 - In IntelliJ IDEA, open the repository with the JetBrains Rust plugin; the `cli/` workspace builds
   with plain `cargo test`.
@@ -189,10 +191,13 @@ Each of the five runners (`ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15`, `windo
 `windows-11-arm`) builds the one target it matches, `//cli/redvig`, from the shared def with the
 runner's own triple (the musl static triple on Linux, the stock triple on macOS and Windows). The
 same target builds all five archives; the triple comes from the toolchain configured for the runner
-(exact wiring lands with the first core PR — [rust.md](../cli/rust.md)). Each runner packages
-`redvig-<version>-<os>-<arch>.tar.gz` (`.zip` on Windows) with the binary at the root and
-`THIRD-PARTY-NOTICES.txt` generated from `/licenses`, and uploads it as a workflow artifact. The
-archive name and the binary's `--version` output both come from the `VERSION` constant.
+(see [rust.md](../cli/rust.md)).
+
+CI appends a unique, path-safe suffix to the base major in `cli/VERSION` once per candidate. Each
+runner uses that full version in the binary and archive name and uploads the archive as a workflow
+artifact. The archive contains the binary at its root and `THIRD-PARTY-NOTICES.txt` generated from
+`/licenses`. The release workflow saves the full version as `dist/install/release/version.txt` in
+the publication commit for subsequent Pages builds.
 
 On Linux, the unpacked binary is also asserted static — `ldd` / `file` on the unpacked binary — before
 it is packaged (this is the [ldd / file] check named in [rust.md](../cli/rust.md)).
@@ -203,14 +208,15 @@ it is packaged (this is the [ldd / file] check named in [rust.md](../cli/rust.md
   `ubuntu-latest` only. The first implementation PR must rewrite it as the five-runner matrix above,
   with `--config=ci --config=ci-<os>` on each runner, the archive build and upload of the section
   above, and the Layer 5-free hermetic default. Until then, the specs describe the target state.
-- `.github/workflows/pages.yml` builds and tests `//website/...` (which builds the rendered scripts
-  and checks each committed `.sig` against the rendered script) and uploads
-  `bazel-bin/website/site/`. Its `paths:` include `website/**`, `dist/**`, `cli/**`, and `tools/**`, so
-  script or generator changes trigger a rebuild.
-- A separate release workflow runs the `requires-network` release checks: `installgen validate` over
-  the release archives, the vendor signatures, the previous-release-verifier `.sig` check, and the
-  deploy-blocking CI checks — all manual, all tagged `requires-network`.
+- `.github/workflows/pages.yml` builds and tests `//website/...` from `main` and publishes
+  `bazel-bin/website/site/`. Deploying installers also requires Layer 5 to pass for the exact
+  publication commit ([release-process.md](../distribution/release-process.md)).
+- The release workflow runs the explicit Layer 5 targets, tagged `manual` and `requires-network`,
+  for archive validation and signature compatibility. The Pages wiring is tracked in
+  [#7](https://github.com/jonnyzzz/redvig/issues/7).
 - Both workflows use `bazel-contrib/setup-bazel` only for its caches (Bazelisk, disk, and repository
   caches). The build itself still goes through `./bazelw`.
 - Later, a remote cache (for example BuildBuddy, EngFlow, or `bazel-remote`) can be added with a
   `--config=remote` block in `.bazelrc`.
+
+The specs PR keeps `ci-macos` as a no-op until the native macOS lane has a CI opt-in.

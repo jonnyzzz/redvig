@@ -9,8 +9,9 @@ lists everything the binary owes the distribution. Each item is tested ([test-st
   messages below go to stderr.
 - **Stdin:** `install redvig` and the updater never read stdin and never prompt.
 - **Home:** always `~/.redvig` (`%USERPROFILE%\.redvig`); the literal appears once in the code.
-- **Version:** `redvig --version` prints the release version (`MAJOR.MINOR.PATCH`), the same constant
-  the build writes into the archive. Any other version string is a dev build: no auto-update.
+- **Version:** `redvig --version` prints the effective build version. CI appends the suffix to
+  the base major from `cli/VERSION` and supplies the same full version to every release target.
+  Development builds disable updates through a build setting.
 - **Modules:** the binary reads module paths only from `REDVIG_MODULES` and `REDVIG_MODULE_<ID>`
   ([modules.md](modules.md)). It never scans `binaries/`.
 - **Keys:** the two public keys from `distribution/allowed_signers` are compiled in.
@@ -23,19 +24,13 @@ returns 0 on success and non-zero on failure. In order:
 1. **Check** that `REDVIG_MODULES` contains `redvig` and every listed module path exists.
 2. **Put `~/.redvig/bin` on `PATH`** (platform rules below). A `PATH` problem is reported as a warning
    and does not fail the command. Agents start the launcher by its absolute path.
-3. **Newer-launcher guard:** if the existing launcher's `redvig launcher version:` line is missing,
-   the launcher is corrupt or pre-migration and is rewritten. If the line names a newer version — or a
-   version that cannot be parsed as `MAJOR.MINOR.PATCH` (any dev/pre-release stamp, for example a
-   `SNAPSHOT` build), which is newer than any release — keep it and exit 0. The guard prints nothing:
-   there is no "next steps" tail in this path, and the launcher is already in place.
-4. **Write the launcher** ([launcher.md](launcher.md)) as the last step: write
-   `bin/redvig.new.<random>` (Windows: `bin/redvig.cmd.new.<random>`), set it executable, then rename
-   it over the old file in one step. If the rename fails, retry a few times, then keep the old launcher
-   and exit non-zero.
-5. **Print** the launcher path and the MCP server command line (`<launcher> mcp`). This is the only
-   "next steps" text; the scripts print none, and nothing is printed that refers to a command not in
-   v1. The PATH warning (step 2) and the new-terminal notice (step 4) are allowed on stderr and are
-   not "next steps" text.
+3. **Write the launcher** ([launcher.md](launcher.md)) as the last install step. Store the script ID
+   from `REDVIG_INSTALL_SCRIPT_ID` in the launcher when present. A direct install without an ID
+   leaves the launcher without an update baseline. Write `bin/redvig.new.<random>` (Windows:
+   `bin/redvig.cmd.new.<random>`), set it executable, then rename it over the old file in one step.
+   If the rename fails, retry a few times, then keep the old launcher and exit non-zero.
+4. **Print** the launcher path and the MCP server command line (`<launcher> mcp`). This is the only
+   next-steps text. PATH warnings and the new-terminal notice may also go to stderr.
 
 It never registers redvig with an agent and never touches an IDE. Agent registration is a separate
 explicit command and is not in v1: `redvig install <x>` for any `x` other than `redvig` is not an
@@ -103,15 +98,16 @@ In `redvig mcp` only, as specified in [updates.md](updates.md):
 
 - Check the off switches (`~/.redvig/no-update`, `REDVIG_NO_UPDATE`, dev build) before every network
   call.
-- Verify the `.sig` file natively ([signing.md](signing.md)) before reading anything from the script.
+- Verify the hybrid post-quantum signature natively ([signing.md](signing.md)) before reading
+  the script header. Compare its script ID to the active launcher ID.
 - Run the verified file as it is: `/bin/sh <file>` on macOS and Linux; on Windows, the file is named
   `*.ps1` (Windows PowerShell's `-File` accepts no other extension) and run with
   `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive
   -ExecutionPolicy Bypass -File <file>`. Stdin is closed, and output goes to the update log.
 - On timeout, kill the whole process tree: repeat "kill every descendant, then the script host" until
   no descendant is left (the tree can change while it is being killed), and only then clean up.
-- Manage the marker files, write `updated-<version>`, and print the restart notice once per process,
-  also as an MCP `notifications/message`.
+- Manage the marker files and report a successful update once per running session, on stderr
+  and as an MCP `notifications/message`.
 - An update failure never stops or slows the session. Errors are logged at most once per check.
 
 ## 4. What the binary does not do

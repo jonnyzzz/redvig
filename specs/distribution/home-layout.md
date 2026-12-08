@@ -1,6 +1,6 @@
 # Home layout
 
-The home is `~/.redvig` (`%USERPROFILE%\.redvig` on Windows), laid out like devrig's `~/.mcp-steroid`.
+The home is `~/.redvig` (`%USERPROFILE%\.redvig` on Windows), laid out like our previous version’s `~/.mcp-steroid`.
 It is not configurable; tests change `HOME` / `USERPROFILE` instead.
 
 ```
@@ -9,7 +9,7 @@ It is not configurable; tests change `HOME` / `USERPROFILE` instead.
 ├── binaries/                                                   written by the install scripts
 │   ├── <module>-<os>-<cpu>-<version>-<sha12>/   one module, unpacked as is
 │   └── .tmp.*                        download and unpack staging
-├── update/                           update markers, downloaded script     written by the binary
+├── update/                           update markers, private downloads     written by the binary
 ├── logs/                             update logs                            written by the binary
 └── no-update                         optional: if present, auto-update is off
 ```

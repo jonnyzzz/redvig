@@ -1,36 +1,39 @@
 # Release process
 
-1. **Third-party modules:** in v1 there are none — the core is self-contained. If a third module
-   ships, pick the exact vendor builds, check their vendor signatures, record URL, version,
-   SHA-256, and size. Update their files in `/licenses`.
-2. **Build** our modules. The core includes `THIRD-PARTY-NOTICES.txt`, generated from `/licenses`.
-3. **Publish** the GitHub release `v<version>` with our archives. The canonical URLs for the core
-   archives are the release-asset paths under that tag (see [modules.md](modules.md)).
-4. **Validate** the release with `installgen validate` — a Layer 5 release check, a manual Bazel
-   target tagged `manual` + `requires-network`, run only by the release workflow with its own filter.
-   The expected size comes from the row's `size` field in `modules.json`; the checks are the size,
-   SHA-256, `path` existence, and the license id. This is the step that checks the archives; `render`
-   (used by the build) never does.
-5. **Sign** both scripts offline, with the primary key in `ssh-agent`:
-   `ssh-keygen -Y sign -n redvig-release -f primary.pub install.sh` (and the same for `install.ps1`).
-   Check both signatures with the same verifier code the binary uses. The scripts themselves are not
-   hand-edited or committed anywhere: the site renders them from `dist/install/` on every build, so
-   the rendered scripts are the only source. Until signing lands, no `.sig` is published and
-   auto-update stays off — that is a release state, not a config switch.
-6. **Commit** the two `.sig` files to `dist/install/release/` (`install.sh.sig` / `install.ps1.sig`)
-   on `main`. The site test verifies each `.sig` against the rendered script it ships with (after
-   signing lands); the Pages workflow picks up `dist/**` and publishes the site. From then on, new
-   installs and running copies get the new release.
+1. **Build** the five Rust archives from the candidate source. CI takes the base major from
+   `cli/VERSION` and appends a suffix once per candidate. All targets, archive names, and the
+   GitHub release tag use that full version. Save the CI-produced version for the publication
+   commit at `dist/install/release/version.txt`.
+2. **Publish** the archives to the GitHub release at their canonical URLs ([modules.md](modules.md)).
+   Prepare the candidate module table with each archive's URL, size, SHA-256, and path.
+3. **Validate** the archived artifacts with `installgen validate`. Its Layer 5 target is
+   `manual` and `requires-network`. Run the checks against the candidate module table and published
+   assets.
+4. **Render** the scripts from the candidate inputs, finalize their line endings, and sign the
+   exact output offline with OpenSSH 10.6p2 or later. Use a hybrid `mldsa44-ed25519` key, for example
+   `ssh-keygen -Y sign -n redvig-release -f primary.pub install.sh` and the same for
+   `install.ps1`. Check both with the release verifier.
+5. **Commit** the generated version, module table, changed render inputs, and both signatures in
+   one publication commit. Put the signatures in `dist/install/release/`. Land script-changing
+   inputs together with the signatures. Pages renders from that commit and publishes the exact
+   scripts and their signatures together. Unrelated site builds keep using the recorded release
+   version and verify that the rendered scripts still match.
 
-The private key never leaves the operator's machine. Signing never runs in CI.
+The private keys stay with the release operator. CI verifies signatures. Before the signed
+updater lands, the site can publish both installers without signatures and auto-update stays off.
 
 ## CI check before deploy
 
-A job separate from the Hugo build (which runs without network) fails the deploy unless:
+For releases with installers, Pages deployment depends on successful Layer 5 checks for the exact
+publication commit. The gate checks that:
 
-- both `.sig` files verify against `distribution/allowed_signers`;
-- both `.sig` files verify with the verifier from the previous release's binary (what installed
-  copies will run);
-- both header lines name the same version; if the scripts changed, that version is newer than the one
-  already published;
-- every module URL in the scripts exists. This is what makes step 3 come before step 6.
+- each archive matches the release table, is available at its published URL, and contains the
+  binary for the declared platform with the recorded CI-generated version;
+- the rendered scripts match the candidate inputs and have valid script IDs;
+- for a signed release, both detached signatures verify against the keys in
+  `distribution/allowed_signers` using the candidate verifier;
+- once a verifier-equipped release has shipped, both signatures also verify using that previous
+  release's verifier and trust keys. The first signed release can bootstrap with the candidate
+  verifier if no earlier release shipped one.
+
+Require both signatures for every release following the first signed release.

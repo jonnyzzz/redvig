@@ -1,68 +1,51 @@
 # Updates
 
-An update is running today's install script. The installed binary downloads the script and its
-signature, checks the signature with its built-in keys ([signing.md](signing.md)), and runs the bytes it
-checked. The binary knows nothing about modules, archive URLs, or unpacking, so the update logic in an
-old version cannot go out of date.
+An update runs the current installer from `redvig.dev`. The installed binary verifies its detached
+post-quantum signature, checks its script ID, and runs the verified bytes if that ID differs from
+the ID of the currently installed script.
 
 ## When
 
-Only long-lived sessions (`redvig mcp`) update. The first check runs 1–60 s after start, then one every
-3–8 h, both with random jitter. Other commands never touch the network for updates. To update by hand,
-re-run the install one-liner.
+Only `redvig mcp` checks for updates. It first checks after 1–60 s, then every 3–8 h, with random
+jitter. To update manually, rerun the install one-liner.
 
 ## Turning updates off
 
-Auto-update is off when either is true:
+Auto-update is off when any of these applies:
 
-- the file `~/.redvig/no-update` exists (contents ignored);
-- `REDVIG_NO_UPDATE` is `1`, `true`, `yes`, or `on` (any case).
+- The file `~/.redvig/no-update` exists. Its contents are ignored.
+- `REDVIG_NO_UPDATE` is `1`, `true`, `yes`, or `on`, ignoring case.
+- The running binary is a development build, lacks the updater, or has no recorded installer ID.
 
-Dev builds never update. The file is there because agents often start `redvig mcp` with an
-environment the user did not set up, and a file works for every process. Delete it to turn updates back
-on.
+Check the off switches before each network request and before starting the installer.
 
 ## One check
 
-Each step continues or **stops**. Stopping leaves the installed version as it was, and the next check
-tries again. There is no retry limit.
-
-1. Updates off → stop.
-2. Download `install.sh.sig`, then `install.sh` (`install.ps1*` on Windows), with a cache-busting query
-   and a 30 s timeout, into a new private file in `update/` (named `*.sh` / `*.ps1`). Failure → stop.
-3. Check the signature, then read the header line. Failure → delete the file, print one warning on
-   stderr, stop. **An unsigned or badly signed script never runs.**
-4. If the header version is not newer than the running version → delete, stop.
-5. If `updated-<version>` exists → print the restart notice, delete, stop.
-6. If another process holds a live `update-<pid>-version-*` marker → delete, stop.
-7. Create own marker `update-<pid>-version-<version>`. If a live marker with a lower pid now exists, or
-   updates were turned off meanwhile, remove own marker and stop.
-8. Run the checked file: `/bin/sh <file>`, or on Windows
+1. Download `install.sh.sig`, then `install.sh` (the equivalent `.ps1` files on Windows), with a
+   cache-busting query and a 30 s timeout. Store them privately under `update/`.
+2. Verify the signature over the script bytes. Then check the filename and recompute the script ID
+   as described in [signing.md](signing.md). On failure, log the reason and stop.
+3. Read the installer ID stored with the active launcher. If the verified ID equals it, stop. If
+   the active launcher has a different ID from the running session, tell that session to restart.
+   If there is no installed ID to compare, stop. Version labels play no part in this decision.
+4. Coordinate active checks using the marker files below. Re-read the active launcher ID before
+   launching so that two sessions checking the same script avoid redundant installs.
+5. Run the verified bytes unchanged with stdin closed. Use `/bin/sh <file>` on POSIX and
    `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive
-   -ExecutionPolicy Bypass -File <file>`. Stdin closed; output to `logs/update-<pid>-<version>.log`.
-   After 1 h, kill the process and all its children.
-9. Exit code 0 → create `updated-<version>` and print the restart notice. Other result → print one line
-   on stderr with the log path. In every case, remove own marker and the file.
+   -ExecutionPolicy Bypass -File <file>` on Windows. Keep the `.ps1` extension. Send output to the
+   update log. After one hour, terminate the full process tree.
+6. Confirm that the successful install recorded the candidate ID with the launcher. Report the
+   restart once per running session, on stderr and as an MCP notification. On failure, keep the
+   existing launcher and log the failure. Remove the private downloads and own marker on every path.
 
-**Markers:** only the file name (pid, version) and mtime matter. A marker is stale when its pid is not
-alive or it is older than 24 h; whoever sees a stale marker deletes it. Each check also deletes
-`updated-<v>` records older than the running version, and logs older than 30 days. There are no locks.
-If two processes update at the same moment, the scripts still produce correct module directories. In
-the rare case that two different versions write the launcher within milliseconds of each other, the
-last write wins. Accepted for v1: the next release, or re-running the one-liner, fixes it.
+**Markers:** use `update-<pid>-<script-id>` while installing. A marker is stale if its pid is dead
+or it is older than 24 h. If multiple live contenders exist, the lowest pid proceeds. Remove
+stale markers and logs older than 30 days. The launcher records the successful installation, so
+a session can recognize it without keeping a permanent history of attempted IDs.
 
-**Restart notice:** `redvig <version> is installed - restart your agent session to use it.` Printed
-once per process on stderr, and sent as an MCP `notifications/message`. Nothing on the update path
-writes to stdout, which carries the MCP protocol.
+**Restart notice:** `redvig <version> is installed - restart your agent session to use it.`
+The version is for display. Session requests continue while the updater runs.
 
-## Fallback
-
-The installed version keeps working whatever fails:
-
-| Failure | Result |
-|---|---|
-| No network, proxy, HTTP error, timeout | Nothing changes. Try again at the next check. |
-| Bad signature, unknown key, bad header, older version | The script is deleted and never run. |
-| A module download, hash check, or unpack fails | No partial directory gets its final name. The script stops before the handoff, so the launcher is unchanged. |
-| The new binary cannot start, or `install redvig` fails | The launcher still points at the old version. No `updated-` record. |
-| A broken release goes out | Publish a fixed, higher version. |
+An older, validly signed script with different contents is still eligible. An update failure
+leaves the active install available. The next scheduled check retries.
+Implementation is tracked in [#9](https://github.com/jonnyzzz/redvig/issues/9).

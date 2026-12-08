@@ -21,10 +21,11 @@ third-party vendor modules carry the vendor's own fixed `https://` URL.
 
 The generator has two modes (see [install-scripts.md](install-scripts.md) § Generation):
 
-- `installgen render` — pure: templates + `VERSION` + this table → the scripts. It runs in the Bazel
+- `installgen render` — pure: templates + the effective build version + this table → the scripts. It runs in the Bazel
   `install_scripts` rule. It reads nothing off the network, and nothing off disk beyond the declared
   inputs. It validates the rows and fails the build on a bad id, a non-HTTPS or `latest` URL, an
-  unknown `format`, `zip` outside Windows, an absolute or `..` `path`, an absent or non-integer
+  unsupported format for the platform (`zip` on Windows, `tar.gz` on POSIX), an absolute or
+  `..` `path`, an absent or non-integer
   `size`, or a third-party module without a `license` id. It does **not** check `path` against
   archive bytes — it has none.
 - `installgen validate` — release-time: given the archives (local files or downloaded URLs) and the
@@ -44,7 +45,7 @@ The release bakes into the scripts a list of modules for each supported platform
 | `url` | `https://`, a fixed release URL (never `latest`). |
 | `sha256` | SHA-256 of the archive. |
 | `size` | The archive's size in bytes, an integer. |
-| `format` | `zip` or `tar.gz` (`zip` on Windows). |
+| `format` | `zip` on Windows, `tar.gz` on POSIX. |
 | `path` | A relative path inside the unpacked archive. For the core, the binary's relative name (`redvig` / `redvig.exe`). |
 | `license` | For third-party modules: the id of its file in `/licenses`. |
 
@@ -60,6 +61,7 @@ Once all modules of the platform are in place, the script runs the core binary w
   example `REDVIG_MODULE_REDVIG`);
 - `REDVIG_MODULES`: the release's module ids, separated by spaces. The core ignores any
   `REDVIG_MODULE_*` variable whose id is not in this list.
+- `REDVIG_INSTALL_SCRIPT_ID`: the installer's content identity ([signing.md](signing.md)).
 
 The core writes the same variables into the launcher ([launcher.md](launcher.md)). The v1 core has no
 runtime dependency: it needs no other module at launch, and it runs anywhere the binary runs.

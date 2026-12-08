@@ -31,8 +31,9 @@ earlier private projects, needs no file.
 
 ## First entries
 
-- `devrig` (github.com/jonnyzzz/devrig, Apache-2.0, usage `derived-source`): the signing/update logic
-  and the launcher scripts are adapted from it.
+- Record source adapted from [JetBrains/devrig](https://github.com/JetBrains/devrig), our previous
+  version, with usage `derived-source`. Verify the revision, supplier, license, and NOTICE before
+  adding its CycloneDX entry. See [licenses/README.md](../../licenses/README.md).
 - `mcp-steroid` (Apache-2.0, with its NOTICE): the install templates, launcher, and update logic are
   adapted from it.
 - The Rust dependencies of the first release (see [../cli/rust.md](../cli/rust.md) for the list), each
@@ -40,5 +41,5 @@ earlier private projects, needs no file.
 - The components our build and release use, each with the `usage: build-tool` file: the pinned Hugo
   release binary (`tools/hugo/extensions.bzl`), `rules_rust`, `crate_universe`, the pinned Rust
   toolchain, `rules_shell`, Bazelisk and Bazel, the toolchain wrapper (`bazelw`),
-  `bazel-contrib/setup-bazel` (used by the CI and Pages workflows), and OpenSSH (used by the release
-  to sign).
+  `bazel-contrib/setup-bazel` (used by CI and Pages), and the pinned OpenSSH 10.6p2 or later release
+  signing tool.
