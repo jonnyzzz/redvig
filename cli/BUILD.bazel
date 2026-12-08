@@ -140,8 +140,8 @@ sh_test(
 sh_test(
     name = "docker_install",
     srcs = ["tests/docker_install.sh"],
-    args = ["$(rootpath :redvig_musl)", "$(rootpath :VERSION)", "$(rootpath :tests/inner-shell.sh)"],
-    data = ["tests/inner-shell.sh", ":redvig_musl", ":VERSION"],
+    args = ["$(rootpath :redvig_musl)", "$(rootpath :effective_version.txt)", "$(rootpath :tests/inner-shell.sh)"],
+    data = ["tests/inner-shell.sh", ":redvig_musl", ":effective_version.txt"],
     target_compatible_with = select({
         "@platforms//os:osx": [],
         "@platforms//os:linux": [],
