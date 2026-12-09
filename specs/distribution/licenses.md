@@ -31,11 +31,11 @@ earlier private projects, needs no file.
 
 ## First entries
 
-- Record source adapted from [JetBrains/devrig](https://github.com/JetBrains/devrig), our previous
-  version, with usage `derived-source`. Verify the revision, supplier, license, and NOTICE before
-  adding its CycloneDX entry. See [licenses/README.md](../../licenses/README.md).
-- `mcp-steroid` (Apache-2.0, with its NOTICE): the install templates, launcher, and update logic are
-  adapted from it.
+- `mcp-steroid`, our previous version, from [JetBrains/mcp-steroid](https://github.com/JetBrains/mcp-steroid)
+  (Apache-2.0, with its NOTICE), usage `derived-source`: the install templates, launcher, and update
+  logic are adapted from it. The file names JetBrains as the supplier, pins the upstream release tag
+  it was adapted from in `version` and `purl` (`pkg:github/JetBrains/mcp-steroid@<tag>`), links the
+  repository, and carries the upstream NOTICE verbatim in `redvig:notice`.
 - The Rust dependencies of the first release (see [../cli/rust.md](../cli/rust.md) for the list), each
   with the `usage: bundled` file.
 - The components our build and release use, each with the `usage: build-tool` file: the pinned Hugo

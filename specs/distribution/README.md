@@ -18,7 +18,7 @@ How redvig is installed, launched, updated, and how its third-party licenses are
 ## The design in five lines
 
 1. **Install trusts HTTPS.** `curl -fsSL https://redvig.dev/install.sh | sh` runs a generated script.
-   Every module's URL and SHA-256 is baked into it, as in devrig.
+   Every module's URL and SHA-256 is baked into it, as in our previous version.
 2. **Update is install.** A running redvig downloads the current `install.sh` and runs it. When the
    script changes, there is an update.
 3. **Updates must be signed.** The script runs only if its `.sig` verifies with a key built into the

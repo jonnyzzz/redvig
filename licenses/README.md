@@ -12,9 +12,3 @@ component in `metadata.component` and carries the full license text. The format 
 
 `//website:site_test` checks that every font redvig.dev serves has its license text beside it and a
 file here whose SHA-256 matches the served font.
-
-## Derived-source provenance awaiting verification
-
-redvig uses source adapted from [JetBrains/devrig](https://github.com/JetBrains/devrig), our
-previous version, in an independent Git repository. The upstream revision, supplier, license, and
-NOTICE still need verification before adding the CycloneDX entry. [#12](https://github.com/jonnyzzz/redvig/issues/12)

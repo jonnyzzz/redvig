@@ -125,7 +125,7 @@ generated from the right files and is present in the core archive.
 
 ## Layer 1b: script lint (`sh -n` everywhere, the rest in CI)
 
-Modelled on the mcp-steroid installer-gen integration tests. The CycloneDX check stays in Layer 1
+Modelled on the `installer-gen` integration tests of [JetBrains/mcp-steroid](https://github.com/JetBrains/mcp-steroid). The CycloneDX check stays in Layer 1
 (licenses); it is not repeated here.
 
 - `sh -n` on the rendered `install.sh`, on every OS (a `sh_test`; on Windows it runs through the host's
