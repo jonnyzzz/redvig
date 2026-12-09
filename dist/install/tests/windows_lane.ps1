@@ -27,7 +27,8 @@ param(
   [Parameter(Mandatory = $true, ParameterSetName = 'Inner')] [string]$ShellName,
   [Parameter(Mandatory = $true, ParameterSetName = 'Inner')] [string]$InstallUrl,
   [Parameter(Mandatory = $true, ParameterSetName = 'Inner')] [string]$InstallPs1,
-  [Parameter(Mandatory = $true, ParameterSetName = 'Inner')] [string]$Version
+  [Parameter(Mandatory = $true, ParameterSetName = 'Inner')] [string]$Version,
+  [Parameter(Mandatory = $true, ParameterSetName = 'Inner')] [string]$ScriptId
 )
 
 Set-StrictMode -Version Latest
@@ -130,6 +131,7 @@ if ($Inner) {
   foreach ($b in $launcherBytes) { if ($b -gt 127) { Fail "launcher is not pure ASCII" } }
   $launcherText = [System.IO.File]::ReadAllText($launcher)
   if (-not $launcherText.Contains("rem redvig launcher version: $Version")) { Fail "launcher version stamp missing or wrong: $launcherText" }
+  if (-not $launcherText.Contains("rem redvig installer id: $ScriptId")) { Fail "launcher missing the script ID: $launcherText" }
   if (-not $launcherText.Contains("`r`n")) { Fail "launcher must be CRLF" }
 
   # --version through the documented cmd.exe form --
@@ -155,6 +157,30 @@ if ($Inner) {
   $result = Invoke-Install "re-run"
   if ($result.ExitCode -ne 0) { Fail "re-run failed (exit $($result.ExitCode)): $($result.Log)" }
   if ($result.Log -notmatch 'already installed') { Fail "re-run must report 'already installed': $($result.Log)" }
+
+  # ---- direct install re-run: the launcher keeps the script ID -------------
+  Step "direct install (keeps the script ID)"
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = 'cmd.exe'
+  $psi.Arguments = '/d /s /c ""' + $launcher + '" install redvig"'
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardOutput = $true
+  $psi.RedirectStandardError = $true
+  $psi.RedirectStandardInput = $true
+  $proc = [System.Diagnostics.Process]::Start($psi)
+  $proc.StandardInput.Close()
+  if (-not $proc.WaitForExit(60000)) {
+    $proc.Kill()
+    $proc.WaitForExit()
+    Fail "direct install did not exit within 60 seconds"
+  }
+  $directOut = $proc.StandardOutput.ReadToEnd()
+  $directErr = $proc.StandardError.ReadToEnd()
+  if ($proc.ExitCode -ne 0) {
+    Fail "direct install failed (exit $($proc.ExitCode)): $($directOut)$directErr"
+  }
+  $launcherText = [System.IO.File]::ReadAllText($launcher)
+  if (-not $launcherText.Contains("rem redvig installer id: $ScriptId")) { Fail "launcher lost the script ID after the direct install: $launcherText" }
 
   # ---- REG_SZ preserved: absolute entry, unchanged type --------------------
   Step "registry case: REG_SZ"
@@ -371,6 +397,14 @@ listener.serve_forever()
   if ($LASTEXITCODE -ne 0) { Fail "installgen render failed (exit $LASTEXITCODE)" }
   Step "rendered install.ps1 and install.sh"
 
+  # Capture the script ID the way the POSIX lanes do (the render already
+  # round-trips it): this is what the launcher must record after the install.
+  $scriptId = (& $Installgen script-id $installPs1).Trim()
+  if ($LASTEXITCODE -ne 0 -or -not $scriptId) {
+    Fail "could not compute the script ID from the rendered install.ps1 (exit $LASTEXITCODE)"
+  }
+  Step "script ID: $scriptId"
+
   Copy-Item -LiteralPath $installPs1 -Destination (Join-Path $fixtures "install.ps1") -Force
   $installUrl = "https://127.0.0.1:$port/install.ps1"
 
@@ -384,7 +418,7 @@ listener.serve_forever()
     Step "spawning $cmd (inner)"
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $cmdInfo.Source
-    $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$scriptSelf`" -Inner -ShellName `"$cmd`" -InstallUrl `"$installUrl`" -InstallPs1 `"$installPs1`" -Version `"$version`""
+    $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$scriptSelf`" -Inner -ShellName `"$cmd`" -InstallUrl `"$installUrl`" -InstallPs1 `"$installPs1`" -Version `"$version`" -ScriptId `"$scriptId`""
     $psi.UseShellExecute = $false
     $psi.RedirectStandardInput = $true
     # Capture the inner output so a silent inner failure is never invisible:

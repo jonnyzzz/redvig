@@ -29,6 +29,7 @@ version=$(tr -d '[:space:]' < "$VERSION_FILE")
 setup_work "$INSTALLGEN" "$REDVIG" "$version" "$TEMPLATE_SH" "$TEMPLATE_PS"
 start_server
 render_fixtures
+script_id="$("$INSTALLGEN" script-id "$WORK_DIR/install.sh")"
 export CURL_CA_BUNDLE="$CA_FILE"
 
 log() { echo "[macos-native] $*"; }
@@ -73,6 +74,7 @@ check_layout() {
   [ "$out" = "$version" ] || fail "launcher --version = '$out', expected '$version'"
   launcher_version=$(sed -n 's/^# redvig launcher version: //p' "$launcher")
   [ "$launcher_version" = "$version" ] || fail "launcher version line = '$launcher_version', expected '$version'"
+  grep -q "redvig installer id: $script_id" "$launcher"     || fail "launcher is missing the script ID"
 }
 
 # -- fresh install via each shell ------------------------------------------
@@ -192,5 +194,16 @@ HOME="$home" /bin/zsh -l -c "$WORK_DIR/install.sh" < /dev/null \
   || fail "re-run via the sourced profile failed:\n$(cat "$WORK_DIR/err-login5.log")"
 grep -q "already installed" "$WORK_DIR/err-login5.log" \
   || fail "re-run must report 'already installed': $(cat "$WORK_DIR/err-login5.log")"
+
+# A direct `redvig install redvig` re-run keeps the script ID.
+direct_home="$(fresh_home)"
+HOME="$direct_home" SHELL=/bin/zsh PATH="/bin:/usr/bin" /bin/zsh "$WORK_DIR/install.sh" < /dev/null \
+  > "$WORK_DIR/out-direct.log" 2> "$WORK_DIR/err-direct.log" \
+  || fail "install failed:\n$(cat "$WORK_DIR/err-direct.log")"
+launcher="$direct_home/.redvig/bin/redvig"
+HOME="$direct_home" "$launcher" install redvig > "$WORK_DIR/direct.log" 2> "$WORK_DIR/err-direct.log" \
+  || fail "direct install failed:\n$(cat "$WORK_DIR/err-direct.log")"
+grep -q "redvig installer id: $script_id" "$launcher" \
+  || fail "launcher lost the script ID after a direct install"
 
 echo "OK: macOS native lane passed (shells + PATH scenarios)"

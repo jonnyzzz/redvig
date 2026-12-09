@@ -46,6 +46,7 @@ setup_work "$INSTALLGEN" "$REDVIG" "$version" "$TEMPLATE_SH" "$TEMPLATE_PS" "$pl
 SERVER_HOST="$sidecar_name"
 SERVER_PORT=443
 render_fixtures
+script_id="$("$INSTALLGEN" script-id "$WORK_DIR/install.sh")"
 cp "$WORK_DIR/install.sh" "$WORK_DIR/fixtures/install.sh"
 start_docker_sidecar "$docker"
 
@@ -131,6 +132,7 @@ inner_script=$(cat <<INNER
   [ "\$rc" = 0 ] || { echo "FAIL: install failed (rc=\$rc)" >&2; exit 1; }
   launcher="\$HOME/.redvig/bin/redvig"
   [ -x "\$launcher" ] || { echo "LAUNCHER MISSING" >&2; exit 1; }
+  grep -q "redvig installer id: $script_id" "\$launcher" || { echo "FAIL: launcher missing the script ID" >&2; exit 1; }
   version_out="\$("\$launcher" --version)"
   [ "\$version_out" = "$version" ] || { echo "VERSION MISMATCH: \$version_out" >&2; exit 1; }
   rc=0
@@ -138,6 +140,12 @@ inner_script=$(cat <<INNER
   cat /tmp/install2.log
   [ "\$rc" = 0 ] || { echo "FAIL: re-run failed (rc=\$rc)" >&2; exit 1; }
   grep -q "already installed" /tmp/install2.log || { echo "RE-RUN MISSING ALREADY-INSTALLED" >&2; exit 1; }
+  # A direct `redvig install redvig` re-run keeps the script ID.
+  rc=0
+  "\$launcher" install redvig > /tmp/install3.log 2>&1 || rc=\$?
+  cat /tmp/install3.log
+  [ "\$rc" = 0 ] || { echo "FAIL: direct install failed (rc=\$rc)" >&2; exit 1; }
+  grep -q "redvig installer id: $script_id" "\$launcher" || { echo "FAIL: launcher lost the script ID after direct install" >&2; exit 1; }
 INNER
 )
 
