@@ -1,6 +1,6 @@
 """The `install_scripts` rule: renders install.sh and install.ps1.
 
-`installgen render` is pure — templates + the VERSION constant + the module table
+`installgen render` is pure — templates + the effective version + the module table
 are its only inputs, and it writes every value as a quoted literal escaped for the
 script's language (see specs/distribution/install-scripts.md). The rendered scripts
 are byte-stable outputs, shared with the website build and the test goldens.
@@ -25,8 +25,9 @@ def _install_scripts_impl(ctx):
     args.add("--out-ps")
     args.add(out_ps.path)
 
-    # installgen validates the VERSION file (MAJOR.MINOR.PATCH, no leading
-    # zeros) before baking it in: a bad VERSION makes the build fail here.
+    # installgen validates the effective version file (the effective-version
+    # charset, e.g. 0-dev or 0.42.1-gabcdef123456) before baking it in:
+    # a bad version makes the build fail here.
     ctx.actions.run(
         executable = ctx.executable._installgen,
         arguments = [args],
@@ -49,10 +50,10 @@ def _install_scripts_impl(ctx):
 
 install_scripts = rule(
     implementation = _install_scripts_impl,
-    doc = "Renders install.sh and install.ps1 from the templates, the VERSION constant, and the module table.",
+    doc = "Renders install.sh and install.ps1 from the templates, the effective version, and the module table.",
     attrs = {
         "version_file": attr.label(
-            doc = "The file holding the release version (MAJOR.MINOR.PATCH).",
+            doc = "The effective version file — the same bytes the core embeds (//cli:effective_version).",
             mandatory = True,
             allow_single_file = True,
         ),

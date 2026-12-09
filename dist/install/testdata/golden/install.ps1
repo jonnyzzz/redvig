@@ -1,4 +1,4 @@
-# redvig-release: version=0.1.0 script=install.ps1
+# redvig-release: script=install.ps1 script-id=b441ad29e57ac0551eaddc70814a927c357eafbdd1c3f991f7110373945cacfc
 $ErrorActionPreference = 'Stop'
 $ProgressPreferencePrev = $ProgressPreference
 $ProgressPreference = 'SilentlyContinue'
@@ -8,7 +8,7 @@ try {
     Set-StrictMode -Version Latest
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-    $Version = '0.1.0'
+    $Version = '0-dev'
 
     function Write-Log([string]$m) { [Console]::Error.WriteLine("$m") }
     function Fail([string]$m) { Write-Log "ERROR: $m"; exit 1 }
@@ -137,11 +137,15 @@ $Table = @{
 
     Write-Log "registering redvig (redvig install redvig)..."
     $prevModules = $env:REDVIG_MODULES
+    $prevScriptId = $env:REDVIG_INSTALL_SCRIPT_ID
     $exitCode = -1
     foreach ($m in $mods) {
       [Environment]::SetEnvironmentVariable($envNames[$m.id], $absPaths[$m.id], 'Process')
     }
     $env:REDVIG_MODULES = ($modIds -join ' ')
+    # The script ID goes only to that one child; the generator fills the
+    # literal in the same pass as the header, so the two always match.
+    [Environment]::SetEnvironmentVariable('REDVIG_INSTALL_SCRIPT_ID', 'b441ad29e57ac0551eaddc70814a927c357eafbdd1c3f991f7110373945cacfc', 'Process')
     try {
       $null | & $absPaths[$coreId] install redvig
       $exitCode = $LASTEXITCODE
@@ -152,6 +156,8 @@ $Table = @{
       }
       if ($null -eq $prevModules) { [Environment]::SetEnvironmentVariable('REDVIG_MODULES', $null, 'Process') }
       else { $env:REDVIG_MODULES = $prevModules }
+      if ($null -eq $prevScriptId) { [Environment]::SetEnvironmentVariable('REDVIG_INSTALL_SCRIPT_ID', $null, 'Process') }
+      else { [Environment]::SetEnvironmentVariable('REDVIG_INSTALL_SCRIPT_ID', $prevScriptId, 'Process') }
     }
     if ($exitCode -ne 0) { Fail "'redvig install redvig' failed (exit $exitCode) - the launcher could not register itself" }
 

@@ -1,5 +1,6 @@
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("@rules_rust//rust:defs.bzl", "rust_test")
 load("//tools/install_scripts:defs.bzl", "install_scripts")
 
 # Shell scripts the //tools:no_docker_mounts_test guard scans.
@@ -13,10 +14,36 @@ filegroup(
 # install.ps1. Built from the templates by //cli:installgen (render mode).
 install_scripts(
     name = "install_scripts",
-    version_file = "//cli:VERSION",
+    version_file = "//cli:effective_version.txt",
     modules_json = "//dist/install:modules.json",
     template_sh = "//dist/install:install.sh.tmpl",
     template_ps = "//dist/install:install.ps1.tmpl",
+    visibility = ["//visibility:public"],
+)
+
+# PR check for the release artifacts (specs/distribution/release-process.md
+# § PR check): if dist/install/release/script-ids.txt exists, the rendered
+# scripts' IDs must equal it; if it does not exist, no *.sig may be committed
+# in the release dir. Written as a rust_test (not an sh_test) so it also runs
+# on Windows runners.
+rust_test(
+    name = "release_match_test",
+    srcs = ["release_match_test.rs"],
+    crate_name = "release_match_test",
+    crate_root = "release_match_test.rs",
+    deps = ["@rules_rust//rust/runfiles"],
+    data = [
+        ":install_scripts",
+        "//cli:installgen",
+    ] + glob(
+        ["release/**"],
+        # The release files only exist in publication commits.
+        allow_empty = True,
+    ),
+    env = {
+        "RELEASE_MATCH_INSTALLGEN": "$(rlocationpath //cli:installgen)",
+        "RELEASE_MATCH_SCRIPTS": "$(rlocationpaths :install_scripts)",
+    },
     visibility = ["//visibility:public"],
 )
 
@@ -57,14 +84,14 @@ sh_test(
     args = [
         "$(location //cli:installgen)",
         "$(location //cli:redvig)",
-        "$(location //cli:VERSION)",
+        "$(location //cli:effective_version.txt)",
         "$(location :install.sh.tmpl)",
         "$(location :install.ps1.tmpl)",
     ],
     data = [
         "//cli:installgen",
         "//cli:redvig",
-        "//cli:VERSION",
+        "//cli:effective_version.txt",
         ":install.sh.tmpl",
         ":install.ps1.tmpl",
         "fixture-env.sh",
@@ -87,14 +114,14 @@ sh_test(
     args = [
         "$(location //cli:installgen)",
         "$(location //cli:redvig)",
-        "$(location //cli:VERSION)",
+        "$(location //cli:effective_version.txt)",
         "$(location :install.sh.tmpl)",
         "$(location :install.ps1.tmpl)",
     ],
     data = [
         "//cli:installgen",
         "//cli:redvig",
-        "//cli:VERSION",
+        "//cli:effective_version.txt",
         ":install.sh.tmpl",
         ":install.ps1.tmpl",
         "fixture-env.sh",
@@ -116,14 +143,14 @@ sh_test(
     args = [
         "$(location //cli:installgen)",
         "$(location //cli:redvig)",
-        "$(location //cli:VERSION)",
+        "$(location //cli:effective_version.txt)",
         "$(location :install.sh.tmpl)",
         "$(location :install.ps1.tmpl)",
     ],
     data = [
         "//cli:installgen",
         "//cli:redvig",
-        "//cli:VERSION",
+        "//cli:effective_version.txt",
         ":install.sh.tmpl",
         ":install.ps1.tmpl",
         "fixture-env.sh",
@@ -144,14 +171,14 @@ sh_test(
     args = [
         "$(location //cli:installgen)",
         "$(location //cli:redvig_musl)",
-        "$(location //cli:VERSION)",
+        "$(location //cli:effective_version.txt)",
         "$(location :install.sh.tmpl)",
         "$(location :install.ps1.tmpl)",
     ],
     data = [
         "//cli:installgen",
         "//cli:redvig_musl",
-        "//cli:VERSION",
+        "//cli:effective_version.txt",
         ":install.sh.tmpl",
         ":install.ps1.tmpl",
         "fixture-env.sh",
@@ -172,14 +199,14 @@ sh_test(
     args = [
         "$(location //cli:installgen)",
         "$(location //cli:redvig)",
-        "$(location //cli:VERSION)",
+        "$(location //cli:effective_version.txt)",
         "$(location :install.sh.tmpl)",
         "$(location :install.ps1.tmpl)",
     ],
     data = [
         "//cli:installgen",
         "//cli:redvig",
-        "//cli:VERSION",
+        "//cli:effective_version.txt",
         ":install.sh.tmpl",
         ":install.ps1.tmpl",
         "fixture-env.sh",
@@ -208,12 +235,12 @@ sh_test(
     srcs = ["tests/release_packager_test.sh"],
     args = [
         "$(location :release_archives)",
-        "$(location //cli:VERSION)",
+        "$(location //cli:effective_version.txt)",
         "$(locations //licenses:licenses)",
     ],
     data = [
         ":release_archives",
-        "//cli:VERSION",
+        "//cli:effective_version.txt",
         "//licenses:licenses",
     ],
     local = True,

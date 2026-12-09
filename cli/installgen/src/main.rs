@@ -1,10 +1,17 @@
 //! installgen - the generator for the redvig install scripts.
 //!
-//! Two modes, per specs/distribution/install-scripts.md:
-//! - `render` - pure: templates + VERSION + the module table (dist/install/modules.json)
-//!   -> install.sh + install.ps1. No network, no disk access beyond the declared inputs.
+//! Modes, per specs/distribution/install-scripts.md:
+//! - `render` - pure: templates + the effective version + the module table
+//!   (dist/install/modules.json) -> install.sh + install.ps1. No network, no disk
+//!   access beyond the declared inputs.
 //! - `validate` - release-time: given the archives (local files), checks size, SHA-256,
 //!   path existence, and the module license id. Not needed in default runs.
+//! - `script-id` - given a rendered script: recomputes its script ID (replace every
+//!   occurrence of the embedded ID with 64 zeros, hash, compare) and exits 1 on a
+//!   mismatch. Prints the verified ID on stdout.
+//! - `release-match` - given the rendered scripts and the release dir: verifies the
+//!   scripts, then compares the recomputed IDs with dist/install/release/script-ids.txt
+//!   (or, when that file is absent, only checks that no `*.sig` is committed without it).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -21,18 +28,108 @@ const ALL_PLATFORMS: [&str; 5] = [
     "windows-arm64",
 ];
 
+/// The zero placeholder the generator substitutes for the script ID in both
+/// places (header + handoff literal) before hashing. The committed digest is
+/// always 64 lowercase hex chars, exactly the same length.
+const SCRIPT_ID_ZEROES: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+
+// ---------------------------------------------------------------------------
+// SHA-256 (FIPS 180-4), pure Rust — used by the render, script-id and
+// release-match modes. Kept dependency-free on purpose: the generator runs
+// in the build and in the test lanes on every target.
+
+const SHA256_K: [u32; 64] = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+];
+
+/// SHA-256 of `data` as a lowercase hex digest (64 chars).
+fn sha256_hex(data: &[u8]) -> String {
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+    ];
+
+    let bit_len = (data.len() as u64) * 8;
+    let mut padded = data.to_vec();
+    padded.push(0x80);
+    while padded.len() % 64 != 56 {
+        padded.push(0);
+    }
+    padded.extend_from_slice(&bit_len.to_be_bytes());
+
+    for block in padded.chunks_exact(64) {
+        let mut w = [0u32; 64];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([block[i * 4], block[i * 4 + 1], block[i * 4 + 2], block[i * 4 + 3]]);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+        }
+
+        let (mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh) =
+            (h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]);
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ (!e & g);
+            let t1 = hh.wrapping_add(s1).wrapping_add(ch).wrapping_add(SHA256_K[i]).wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            hh = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(t1);
+            d = c;
+            c = b;
+            b = a;
+            a = t1.wrapping_add(t2);
+        }
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+        h[5] = h[5].wrapping_add(f);
+        h[6] = h[6].wrapping_add(g);
+        h[7] = h[7].wrapping_add(hh);
+    }
+
+    let mut out = String::with_capacity(64);
+    for word in h {
+        out.push_str(&format!("{word:08x}"));
+    }
+    out
+}
+
+/// 64 lowercase hex characters, exactly the script-ID shape.
+fn is_valid_installer_id(id: &str) -> bool {
+    id.len() == 64 && id.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     let Some(subcommand) = args.get(1) else {
-        eprintln!("usage: installgen <render|validate> [--flags]");
+        eprintln!("usage: installgen <render|validate|script-id|release-match> [--flags]");
         eprintln!("  render:  (--version <v> | --version-file <f>) --modules <modules.json> --template-sh <f> --template-ps <f> --out-sh <f> --out-ps <f>");
         eprintln!("  validate: --modules <modules.json> --archives-dir <dir> --licenses-dir <dir>");
+        eprintln!("  script-id: <file> (prints the verified script ID)");
+        eprintln!("  release-match: --sh <file> --ps <file> --release-dir <dir>");
         return ExitCode::from(2);
     };
     let result = match subcommand.as_str() {
         "render" => parse_flags(&args[2..]).and_then(render_mode),
         "validate" => parse_flags(&args[2..]).and_then(validate_mode),
-        _ => Err(format!("unknown subcommand '{subcommand}' (expected render or validate)")),
+        "script-id" => script_id_mode(&args[2..]),
+        "release-match" => parse_flags(&args[2..]).and_then(release_match_mode),
+        _ => Err(format!("unknown subcommand '{subcommand}' (expected render, validate, script-id or release-match)")),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -98,17 +195,14 @@ struct ValidTable {
     platforms: BTreeMap<String, Vec<ValidRow>>,
 }
 
-/// A strict release version: MAJOR.MINOR.PATCH, decimal, no leading zeros
-/// (`1.4.0` is valid; `01.4.0` is not), exactly the form the VERSION file and
-/// the headers of the rendered scripts carry.
-fn is_strict_release_version(v: &str) -> bool {
-    fn valid_component(part: &str) -> bool {
-        !part.is_empty()
-            && part.chars().all(|c| c.is_ascii_digit())
-            && (part.len() == 1 || !part.starts_with('0'))
-    }
-    let parts: Vec<&str> = v.split('.').collect();
-    parts.len() == 3 && parts.iter().all(|p| valid_component(p))
+/// The effective version: a base major with an optional `-dev` suffix or
+/// `.<suffix>` (`0-dev`, `0.42.1-gabcdef123456`). The build registers the
+/// suffix with `--//cli:version_suffix` (see cli/version.bzl); the rule fails
+/// the build on a bad suffix, so the generator just checks the charset.
+fn is_valid_effective_version(v: &str) -> bool {
+    !v.is_empty()
+        && v.len() <= 128
+        && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
 }
 
 /// The archive filename for a module row: the basename of the row's URL, which
@@ -392,7 +486,9 @@ fn render_script(template: &str, subs: &[(&str, &str)], name: &str) -> Result<St
     for (key, value) in subs {
         out = out.replace(&format!("@@{key}@@"), value);
     }
-    if let Some(leftover) = regex_placeholder(&out) {
+    // The only placeholder allowed to survive is @@SCRIPT_ID@@: the render
+    // pipeline replaces it itself (with zeros, then with the derived digest).
+    if let Some(leftover) = regex_placeholder_beyond_script_id(&out) {
         return Err(format!("unresolved placeholder {leftover} in {name}"));
     }
     for (i, ch) in out.char_indices() {
@@ -403,8 +499,9 @@ fn render_script(template: &str, subs: &[(&str, &str)], name: &str) -> Result<St
     Ok(out)
 }
 
-fn regex_placeholder(text: &str) -> Option<String> {
-    // Cheap scan for an unresolved @@...@@ placeholder instead of pulling in a regex crate.
+/// Scan for any @@...@@ placeholder other than @@SCRIPT_ID@@ (which the
+/// render pipeline handles). Returns the first offending one.
+fn regex_placeholder_beyond_script_id(text: &str) -> Option<String> {
     let bytes = text.as_bytes();
     let mut i = 0;
     while i + 2 < bytes.len() {
@@ -413,7 +510,10 @@ fn regex_placeholder(text: &str) -> Option<String> {
             if let Some(end) = rest.find("@@") {
                 let inner = &rest[..end];
                 if !inner.is_empty() && inner.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-                    return Some(format!("@@{inner}@@"));
+                    let placeholder = format!("@@{inner}@@");
+                    if placeholder != "@@SCRIPT_ID@@" {
+                        return Some(placeholder);
+                    }
                 }
             }
         }
@@ -422,13 +522,20 @@ fn regex_placeholder(text: &str) -> Option<String> {
     None
 }
 
+/// Render the final bytes of one script: the template is substituted with the
+/// version, the module table, and the 64 ASCII zeros standing in for the
+/// script ID (in both places: the header and the literal handed to the core).
+/// The line endings are fixed (LF for install.sh, CRLF for install.ps1,
+/// independent of the checkout) and the script ID is derived from those bytes
+/// (specs/distribution/signing.md): replace each run of 64 zeros with the
+/// lowercase hex digest of the zero-rendered bytes.
 fn render_scripts(
     version: &str,
     table: &ValidTable,
     template_sh: &str,
     template_ps: &str,
 ) -> Result<(String, String), String> {
-    let sh = render_script(
+    let sh_raw = render_script(
         template_sh,
         &[
             ("VERSION", version),
@@ -436,7 +543,8 @@ fn render_scripts(
         ],
         "install.sh",
     )?;
-    let ps = render_script(
+    let sh = finalize_script(&sh_raw, "install.sh", false)?;
+    let ps_raw = render_script(
         template_ps,
         &[
             ("VERSION", version),
@@ -444,7 +552,54 @@ fn render_scripts(
         ],
         "install.ps1",
     )?;
+    let ps = finalize_script(&ps_raw, "install.ps1", true)?;
     Ok((sh, ps))
+}
+
+/// Normalize line endings to the final bytes, then replace the two zero runs
+/// (in the header and the handoff literal) with the script ID derived from the
+/// zero-rendered bytes. Fails if the template did not carry exactly two
+/// @@SCRIPT_ID@@ placeholders. The placeholder positions are tracked while the
+/// zeros are substituted, so a sha256 value that happens to be all zeros is
+/// never mistaken for a placeholder.
+fn finalize_script(script: &str, name: &str, crlf: bool) -> Result<String, String> {
+    let normalized = if crlf { to_crlf(script) } else { to_lf_normal(script) };
+    let mut spans: Vec<usize> = Vec::new();
+    let mut out = String::with_capacity(normalized.len());
+    let mut pos = 0;
+    loop {
+        match normalized[pos..].find("@@SCRIPT_ID@@") {
+            None => {
+                out.push_str(&normalized[pos..]);
+                break;
+            }
+            Some(i) => {
+                let start = pos + i;
+                out.push_str(&normalized[pos..start]);
+                let span_start = out.len();
+                out.push_str(SCRIPT_ID_ZEROES);
+                spans.push(span_start);
+                pos = start + "@@SCRIPT_ID@@".len();
+            }
+        }
+    }
+    if spans.len() != 2 {
+        return Err(format!(
+            "{name}: expected the script ID placeholder in exactly 2 places (header and handoff); found {}",
+            spans.len()
+        ));
+    }
+    let digest = sha256_hex(out.as_bytes());
+    // Every replacement is 64 chars -> 64 chars, so spans stay valid.
+    for &start in spans.iter() {
+        out.replace_range(start..start + SCRIPT_ID_ZEROES.len(), &digest);
+    }
+    Ok(out)
+}
+
+/// Normalise a rendered script to LF line endings (idempotent).
+fn to_lf_normal(s: &str) -> String {
+    s.replace("\r\n", "\n").replace('\r', "\n")
 }
 
 fn render_mode(flags: BTreeMap<String, Vec<String>>) -> Result<(), String> {
@@ -460,9 +615,9 @@ fn render_mode(flags: BTreeMap<String, Vec<String>>) -> Result<(), String> {
     if version.is_empty() {
         return Err("the version is empty".into());
     }
-    if !is_strict_release_version(&version) {
+    if !is_valid_effective_version(&version) {
         return Err(format!(
-            "the version '{version}' must be MAJOR.MINOR.PATCH (decimal, no leading zeros)"
+            "the version '{version}' must contain only [0-9A-Za-z.-] (the effective-version charset, e.g. 0-dev or 0.42.1-gabcdef123456)"
         ));
     }
     let modules_path = flag_value(&flags, "modules")?;
@@ -480,14 +635,10 @@ fn render_mode(flags: BTreeMap<String, Vec<String>>) -> Result<(), String> {
     let template_ps = fs::read_to_string(template_ps_path)
         .map_err(|e| format!("cannot read template '{template_ps_path}': {e}"))?;
 
+    // render_scripts writes the final bytes itself: LF for install.sh and CRLF
+    // for install.ps1, independent of the checkout — and derives the script ID
+    // from those bytes (specs/distribution/signing.md).
     let (sh, ps) = render_scripts(&version, &table, &template_sh, &template_ps)?;
-
-    // The rendered .ps1 is a Windows launcher-ish file: .gitattributes pins
-    // `*.ps1` to `text eol=crlf`, so the rendered bytes must be CRLF too —
-    // otherwise the committed golden (checked out as CRLF on every platform)
-    // differs from the render byte for byte. The POSIX script stays LF like
-    // the rest of the repository.
-    let ps = to_crlf(&ps);
     fs::write(out_sh_path, &sh).map_err(|e| format!("cannot write '{out_sh_path}': {e}"))?;
     fs::write(out_ps_path, &ps).map_err(|e| format!("cannot write '{out_ps_path}': {e}"))?;
     Ok(())
@@ -602,11 +753,190 @@ fn validate_mode(flags: BTreeMap<String, Vec<String>>) -> Result<(), String> {
 }
 
 // ---------------------------------------------------------------------------
+// script ID verification (specs/distribution/signing.md)
+
+const MAX_SCRIPT_BYTES: usize = 1_048_576; // 1 MiB
+
+/// The header line form, exactly what the generator writes:
+/// `# redvig-release: script=<install.sh|install.ps1> script-id=<sha256>`.
+/// The header is line 2 of install.sh, line 1 of install.ps1.
+fn parse_header(content: &str) -> Result<(String, String), String> {
+    let lines: Vec<&str> = content.lines().collect();
+    if lines.is_empty() {
+        return Err("script is empty (no header)".into());
+    }
+    // install.sh starts with a shebang, so its header is line 2; install.ps1
+    // carries the header at line 1.
+    let header_line = if lines[0].starts_with("#!") {
+        lines.get(1).ok_or_else(|| "install.sh is missing line 2 (the header)".to_string())?
+    } else {
+        lines[0]
+    };
+    let header = header_line.trim_end();
+    let rest = header
+        .strip_prefix("# redvig-release: ")
+        .ok_or_else(|| "missing header line '# redvig-release: ...'".to_string())?;
+    let (script_part, id) = rest
+        .split_once(" script-id=")
+        .ok_or_else(|| "header is missing the script-id field".to_string())?;
+    let script = script_part
+        .strip_prefix("script=")
+        .ok_or_else(|| "header is missing the script field".to_string())?;
+    if script != "install.sh" && script != "install.ps1" {
+        return Err(format!("header names an unexpected script '{script}'"));
+    }
+    if !is_valid_installer_id(id) {
+        return Err(format!("header script-id is not 64 lowercase hex characters: '{id}'"));
+    }
+    Ok((script.to_string(), id.to_string()))
+}
+
+/// Recompute the script ID from a script's bytes: replace every occurrence of
+/// the embedded ID with 64 zeros and hash the result (specs/distribution/signing.md).
+fn recompute_script_id(content: &str, embedded: &str) -> String {
+    let zeroed = content.replace(embedded, SCRIPT_ID_ZEROES);
+    sha256_hex(zeroed.as_bytes())
+}
+
+/// Verify one rendered script: the header is where the spec says it lives, the
+/// filename matches the header's script name (if the basename is recognizable),
+/// and the embedded ID recomputes from the bytes. Returns the verified ID.
+fn verify_script(file_hint: &str, content: &str) -> Result<String, String> {
+    if content.len() > MAX_SCRIPT_BYTES {
+        return Err(format!("script exceeds the {} byte limit", MAX_SCRIPT_BYTES));
+    }
+    let base = Path::new(file_hint)
+        .file_name()
+        .map(|b| b.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let (script, embedded) = parse_header(content)?;
+    if base == "install.sh" && script != "install.sh" {
+        return Err(format!("header names install.ps1 but the file is install.sh"));
+    }
+    if base == "install.ps1" && script != "install.ps1" {
+        return Err(format!("header names install.sh but the file is install.ps1"));
+    }
+    let recomputed = recompute_script_id(content, &embedded);
+    if recomputed != embedded {
+        return Err(format!("script ID mismatch: embedded {embedded}, recomputed {recomputed}"));
+    }
+    Ok(embedded)
+}
+
+/// Verify one script file on disk. Returns the verified script ID.
+fn script_id_of(path: &str) -> Result<String, String> {
+    let bytes = fs::read(path).map_err(|e| format!("cannot read '{path}': {e}"))?;
+    let content = String::from_utf8(bytes)
+        .map_err(|_| format!("'{path}' is not valid UTF-8 text"))?;
+    verify_script(path, &content)
+}
+
+fn script_id_mode(argv: &[String]) -> Result<(), String> {
+    let file = argv.first().ok_or_else(|| {
+        "usage: installgen script-id <file> (recompute + verify the embedded script ID)".to_string()
+    })?;
+    let id = script_id_of(file)?;
+    println!("{id}");
+    Ok(())
+}
+
+/// Compare the rendered scripts' IDs with dist/install/release/script-ids.txt
+/// (lines `install.sh <id>` / `install.ps1 <id>`), per specs/distribution/release-process.md § PR check.
+/// When the file is absent, fail only if any `*.sig` is committed in the release dir.
+fn release_match_mode(flags: BTreeMap<String, Vec<String>>) -> Result<(), String> {
+    let sh_path = flag_value(&flags, "sh")?;
+    let ps_path = flag_value(&flags, "ps")?;
+    let release_dir = flag_value(&flags, "release-dir")?;
+
+    let sh_id = script_id_of(sh_path).map_err(|e| format!("install.sh: {e}"))?;
+    let ps_id = script_id_of(ps_path).map_err(|e| format!("install.ps1: {e}"))?;
+
+    let dir = Path::new(release_dir);
+    let ids_file = dir.join("script-ids.txt");
+    if ids_file.is_file() {
+        let text = fs::read_to_string(&ids_file)
+            .map_err(|e| format!("cannot read '{}': {e}", ids_file.display()))?;
+        let mut committed: std::collections::BTreeMap<&str, String> = std::collections::BTreeMap::new();
+        for (i, raw_line) in text.lines().enumerate() {
+            let line = raw_line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            let mut parts = line.split_whitespace();
+            let script = parts.next().unwrap_or("");
+            let id = parts.next().unwrap_or("");
+            if script.is_empty() || id.is_empty() || !is_valid_installer_id(id)
+                || script != "install.sh" && script != "install.ps1"
+                || parts.next().is_some()
+            {
+                return Err(format!(
+                    "script-ids.txt line {}: expected 'install.sh <id>' or 'install.ps1 <id>' (got '{line}')",
+                    i + 1
+                ));
+            }
+            if committed.insert(script, id.to_string()).is_some() {
+                return Err(format!("script-ids.txt line {}: duplicate line for {script}", i + 1));
+            }
+        }
+        let mut problems: Vec<String> = Vec::new();
+        for (script, id) in [("install.sh", &sh_id), ("install.ps1", &ps_id)] {
+            match committed.get(script) {
+                None => problems.push(format!("script-ids.txt has no line for {script}")),
+                Some(committed_id) if committed_id != id => problems.push(format!(
+                    "{script}: rendered ID {id} != script-ids.txt {committed_id}"
+                )),
+                _ => {}
+            }
+        }
+        if !problems.is_empty() {
+            return Err(format!(
+                "{problems}\n\nSee specs/distribution/release-process.md § PR check: a change that alters the rendered scripts lands in a publication commit.",
+                problems = problems.join("\n  - ")
+            ));
+        }
+        println!("OK: release match (install.sh, install.ps1)");
+        return Ok(());
+    }
+
+    // No script-ids.txt: fail only if any *.sig is present — signatures must
+    // not be committed without the file that pairs them.
+    let mut sigs: Vec<String> = Vec::new();
+    if dir.is_dir() {
+        let entries = fs::read_dir(dir).map_err(|e| format!("cannot read '{release_dir}': {e}"))?;
+        for entry in entries {
+            let entry = entry.map_err(|e| format!("cannot list '{release_dir}': {e}"))?;
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.ends_with(".sig") {
+                sigs.push(name);
+            }
+        }
+    }
+    if !sigs.is_empty() {
+        return Err(format!(
+            "{release_dir} contains signature(s): {} — but no script-ids.txt. Signatures land together with script-ids.txt in a publication commit (specs/distribution/release-process.md § PR check).",
+            sigs.join(", ")
+        ));
+    }
+    println!("OK: release match (no script-ids.txt; no signatures committed)");
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
 // tests
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Replace only the first occurrence of `from` in `haystack`.
+    fn replacen(haystack: &str, from: &str, to: &str) -> String {
+        let Some(idx) = haystack.find(from) else { return haystack.to_string() };
+        let mut out = String::with_capacity(haystack.len());
+        out.push_str(&haystack[..idx]);
+        out.push_str(to);
+        out.push_str(&haystack[idx + from.len()..]);
+        out
+    }
 
     fn row(id: &str, format: &str, path: &str, version: &str, url: &str) -> ModuleRowRaw {
         ModuleRowRaw {
@@ -771,10 +1101,23 @@ mod tests {
         assert!(validate_row("linux-x64", &r).is_ok());
     }
 
+    /// A representative template pair: the header and the handoff literal both
+    /// carry the `@@SCRIPT_ID@@` placeholder, exactly like the real templates.
+    fn template_pair() -> (&'static str, &'static str) {
+        (
+            "#!/bin/sh\n# redvig-release: script=install.sh script-id=@@SCRIPT_ID@@\n# redvig version: @@VERSION@@\nset -eu\nVERSION='@@VERSION@@'\nmain() {\n  case \"$key\" in\n@@PLATFORM_CASE_SH@@\n    *) fail 'no' ;;\n  esac\n  REDVIG_INSTALL_SCRIPT_ID='@@SCRIPT_ID@@' \"$core\" install redvig < /dev/null\n}\nmain \"$@\"\n",
+            "# redvig-release: script=install.ps1 script-id=@@SCRIPT_ID@@\n# redvig version: @@VERSION@@\n$v = '@@VERSION@@'\n@@PLATFORM_TABLE_PS@@\n$mods = $Table[$platform]\nREDVIG_INSTALL_SCRIPT_ID_HANDOFF='@@SCRIPT_ID@@'\n",
+        )
+    }
+
+    fn render_two(version: &str, rows: &[(&str, Vec<ModuleRowRaw>)], template_sh: &str, template_ps: &str) -> (String, String) {
+        let table = validate_table(&table_rows(rows)).unwrap();
+        render_scripts(version, &table, template_sh, template_ps).unwrap()
+    }
+
     #[test]
     fn render_produces_sh_and_ps_with_all_platforms_and_no_placeholder() {
-        let template_sh = "#!/bin/sh\n# redvig-release: version=@@VERSION@@ script=install.sh\nset -eu\nVERSION='@@VERSION@@'\nmain() {\n  case \"$key\" in\n@@PLATFORM_CASE_SH@@\n    *) fail 'no' ;;\n  esac\n}\nmain \"$@\"\n";
-        let template_ps = "# redvig-release: version=@@VERSION@@ script=install.ps1\n$v = '@@VERSION@@'\n@@PLATFORM_TABLE_PS@@\n$mods = $Table[$key]\n";
+        let (template_sh, template_ps) = template_pair();
 
         let rows: Vec<(&str, Vec<ModuleRowRaw>)> = vec![
             ("linux-x64", vec![row("redvig", "tar.gz", "redvig", "0.1.0", "https://example.com/a.tar.gz")]),
@@ -783,10 +1126,27 @@ mod tests {
             ("windows-x64", vec![row("redvig", "zip", "redvig.exe", "0.1.0", "https://example.com/d.zip")]),
             ("windows-arm64", vec![row("redvig", "zip", "redvig.exe", "0.1.0", "https://example.com/e.zip")]),
         ];
-        let table = validate_table(&table_rows(&rows)).unwrap();
-        let (sh, ps) = render_scripts("0.1.0", &table, template_sh, template_ps).unwrap();
+        let (sh, ps) = render_two("0.1.0", &rows, template_sh, template_ps);
 
-        assert!(sh.contains("# redvig-release: version=0.1.0 script=install.sh"), "{sh}");
+        assert!(sh.contains("# redvig-release: script=install.sh script-id="), "{sh}");
+        assert!(sh.contains("# redvig version: 0.1.0"), "{sh}");
+        let (script, id) = parse_header(&sh).unwrap();
+        assert_eq!(script, "install.sh");
+        assert_eq!(id.len(), 64);
+        assert!(is_valid_installer_id(&id));
+        assert!(sh.contains(&format!("REDVIG_INSTALL_SCRIPT_ID='{id}'")), "{sh}");
+        assert!(recompute_script_id(&sh, &id) == id);
+        // install.sh is LF and recomputes from its final bytes.
+        assert!(!sh.contains('\r'), "{sh}");
+
+        let (script, id) = parse_header(&ps).unwrap();
+        assert_eq!(script, "install.ps1");
+        assert!(ps.contains(&format!("REDVIG_INSTALL_SCRIPT_ID_HANDOFF='{id}'")), "{ps}");
+        assert!(recompute_script_id(&ps, &id) == id);
+        // install.ps1 is CRLF: no bare LF anywhere.
+        assert!(ps.contains("\r\n"), "{ps}");
+        assert!(ps.replace("\r\n", "").find('\n').is_none(), "{ps}");
+
         for key in WINDOWS_PLATFORMS {
             assert!(ps.contains(&format!("'{}'", key)), "{ps}");
             assert!(!sh.contains(key), "sh must not carry Windows arms {key}");
@@ -801,8 +1161,7 @@ mod tests {
 
     #[test]
     fn render_rejects_non_ascii_values() {
-        let template_sh = "# redvig-release: version=@@VERSION@@ script=install.sh\nset -eu\nVERSION='@@VERSION@@'\n@@PLATFORM_CASE_SH@@\n";
-        let template_ps = "# redvig-release: version=@@VERSION@@ script=install.ps1\n$v = '@@VERSION@@'\n@@PLATFORM_TABLE_PS@@\n";
+        let (template_sh, template_ps) = template_pair();
 
         let mut r = row("redvig", "tar.gz", "redvig", "0.1.0", "https://example.com/x.tar.gz");
         r.url = Some("https://example.com/\u{2603}.tar.gz".into()); // non-ASCII (snowman)
@@ -820,8 +1179,7 @@ mod tests {
 
     #[test]
     fn render_escapes_shell_and_powershell_values() {
-        let template_sh = "# redvig-release: version=@@VERSION@@ script=install.sh\n# v = '@@VERSION@@'\n@@PLATFORM_CASE_SH@@\n";
-        let template_ps = "# redvig-release: version=@@VERSION@@ script=install.ps1\n# v = '@@VERSION@@'\n@@PLATFORM_TABLE_PS@@\n";
+        let (template_sh, template_ps) = template_pair();
 
         let nasty_url = "https://example.com/a'b c$`d/x.tar.gz";
         let r = row("redvig", "tar.gz", "re'd vig/x", "0.1.0", nasty_url);
@@ -853,12 +1211,203 @@ mod tests {
     }
 
     #[test]
-    fn placeholder_scan_finds_stray_placeholders() {
-        assert_eq!(regex_placeholder("intact"), None);
-        assert_eq!(regex_placeholder("@@LEFTOVER@@").as_deref(), Some("@@LEFTOVER@@"));
-        assert_eq!(regex_placeholder("a@@B@@b").as_deref(), Some("@@B@@"));
-        assert_eq!(regex_placeholder("@@has-dashes@@"), None);
+    fn to_lf_normalizes_line_endings() {
+        assert_eq!(to_lf_normal("a\r\nb\r\n"), "a\nb\n");
+        assert_eq!(to_lf_normal("a\nb\n"), "a\nb\n");
+        assert_eq!(to_lf_normal("a\rb\n"), "a\nb\n");
+        assert_eq!(to_lf_normal("\r\n"), "\n");
+        assert_eq!(to_lf_normal("\r"), "\n");
     }
+
+    #[test]
+    fn crlf_template_renders_identical_sh_bytes() {
+        let (template_sh, template_ps) = template_pair();
+        let crlf_sh = template_sh.replace('\n', "\r\n");
+        let crlf_ps = template_ps.replace('\n', "\r\n");
+        let rows: Vec<(&str, Vec<ModuleRowRaw>)> = vec![
+            ("linux-x64", vec![row("redvig", "tar.gz", "redvig", "0.1.0", "https://example.com/a.tar.gz")]),
+            ("linux-arm64", vec![row("redvig", "tar.gz", "redvig", "0.1.0", "https://example.com/b.tar.gz")]),
+            ("macos-arm64", vec![row("redvig", "tar.gz", "redvig", "0.1.0", "https://example.com/c.tar.gz")]),
+            ("windows-x64", vec![row("redvig", "zip", "redvig.exe", "0.1.0", "https://example.com/d.zip")]),
+            ("windows-arm64", vec![row("redvig", "zip", "redvig.exe", "0.1.0", "https://example.com/e.zip")]),
+        ];
+        // The same template should render identical bytes whether it is LF or CRLF.
+        let (sh_lf, ps_lf) = render_two("0.1.0", &rows, template_sh, template_ps);
+        let (sh_crlf, ps_crlf) = render_two("0.1.0", &rows, &crlf_sh, &crlf_ps);
+        assert_eq!(sh_lf, sh_crlf, "LF and CRLF templates must render identical install.sh bytes");
+        assert_eq!(ps_lf, ps_crlf, "LF and CRLF templates must render identical install.ps1 bytes");
+    }
+
+    #[test]
+    fn placeholder_scan_finds_stray_placeholders() {
+        assert_eq!(regex_placeholder_beyond_script_id("intact"), None);
+        assert_eq!(regex_placeholder_beyond_script_id("@@LEFTOVER@@").as_deref(), Some("@@LEFTOVER@@"));
+        assert_eq!(regex_placeholder_beyond_script_id("a@@B@@b").as_deref(), Some("@@B@@"));
+        assert_eq!(regex_placeholder_beyond_script_id("@@has-dashes@@"), None);
+        assert_eq!(regex_placeholder_beyond_script_id("@@SCRIPT_ID@@"), None);
+        assert_eq!(regex_placeholder_beyond_script_id("@@SCRIPT_ID@@ @@STRAGER@@").as_deref(), Some("@@STRAGER@@"));
+    }
+
+    #[test]
+    fn effective_version_charset_is_accepted() {
+    assert!(is_valid_effective_version("0-dev"));
+    assert!(is_valid_effective_version("0.42.1-gabcdef123456"));
+    assert!(is_valid_effective_version("0.1.0"));
+    assert!(is_valid_effective_version("1.42.1-gabcdef123456"));
+    assert!(is_valid_effective_version("1.42.1-gabcdef123456.789"));
+    assert!(!is_valid_effective_version(""));
+    assert!(!is_valid_effective_version("0-dev "));
+    assert!(!is_valid_effective_version("0/dev"));
+    assert!(!is_valid_effective_version("0.1.0/1"));
+    assert!(!is_valid_effective_version("0 dev"));
+    assert!(!is_valid_effective_version("0\u{2603}" as &str));
+    assert!(!is_valid_effective_version(&"a".repeat(129)));
+    }
+
+    #[test]
+    fn sha256_hex_matches_known_vectors() {
+    assert_eq!(sha256_hex(b""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    assert_eq!(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    assert_eq!(
+        sha256_hex(b"The quick brown fox jumps over the lazy dog"),
+        "d7a8fbb307d7809469ca9abcb0082e4f8d5651e46d3cdb762d02d0bf37c9e592"
+    );
+    }
+
+    #[test]
+    fn script_id_embedded_in_both_places_recomputes() {
+    let (template_sh, template_ps) = template_pair();
+    let rows: Vec<(&str, Vec<ModuleRowRaw>)> = vec![
+        ("linux-x64", vec![row("redvig", "tar.gz", "redvig", "0.1.0", "https://example.com/a.tar.gz")]),
+        ("linux-arm64", vec![row("redvig", "tar.gz", "redvig", "0.1.0", "https://example.com/b.tar.gz")]),
+        ("macos-arm64", vec![row("redvig", "tar.gz", "redvig", "0.1.0", "https://example.com/c.tar.gz")]),
+        ("windows-x64", vec![row("redvig", "zip", "redvig.exe", "0.1.0", "https://example.com/d.zip")]),
+        ("windows-arm64", vec![row("redvig", "zip", "redvig.exe", "0.1.0", "https://example.com/e.zip")]),
+    ];
+    let (sh, ps) = render_two("0.1.0", &rows, template_sh, template_ps);
+    for (script, text) in [("install.sh", &sh), ("install.ps1", &ps)] {
+        let id = verify_script(script, text).unwrap();
+        // Recompute agrees by construction: replace the digest with zeros, hash.
+        assert_eq!(recompute_script_id(text, &id), id);
+        // Both places carry the digest — the same one the header declares.
+        assert_eq!(text.matches(&id).count(), 2, "{script} must carry the ID exactly twice: {text}");
+    }
+    }
+
+    #[test]
+    fn script_id_verification_rejects_wrong_bytes_and_names() {
+    let (template_sh, _template_ps) = template_pair();
+    let rows: Vec<(&str, Vec<ModuleRowRaw>)> = vec![
+        ("linux-x64", vec![row("redvig", "tar.gz", "redvig", "0.1.0", "https://example.com/a.tar.gz")]),
+        ("linux-arm64", vec![row("redvig", "tar.gz", "redvig", "0.1.0", "https://example.com/b.tar.gz")]),
+        ("macos-arm64", vec![row("redvig", "tar.gz", "redvig", "0.1.0", "https://example.com/c.tar.gz")]),
+        ("windows-x64", vec![row("redvig", "zip", "redvig.exe", "0.1.0", "https://example.com/d.zip")]),
+        ("windows-arm64", vec![row("redvig", "zip", "redvig.exe", "0.1.0", "https://example.com/e.zip")]),
+    ];
+    let table = validate_table(&table_rows(&rows)).unwrap();
+    let (sh, _ps) = render_scripts("0.1.0", &table, template_sh, &template_pair().1).unwrap();
+
+    // A script whose header declares a wrong ID.
+    let wrong = sh.replacen(&id_from(&sh), &"0".repeat(64).to_string(), 1);
+    let (script, wrong_id) = parse_header(&wrong).unwrap();
+    assert_eq!(script, "install.sh");
+    assert_ne!(recompute_script_id(&wrong, &wrong_id), wrong_id);
+    assert!(verify_script("install.sh", &wrong).is_err());
+
+    // A script with no header line at all.
+    let no_header = "#!/bin/sh\nset -eu\n";
+    assert!(verify_script("install.sh", no_header).unwrap_err().contains("missing header"));
+
+    // A mismatched filename: the header names install.ps1 but the file is install.sh.
+    let tampered = sh.replace("script=install.sh", "script=install.ps1");
+    assert!(verify_script("install.sh", &tampered).unwrap_err().contains("install.ps1"));
+
+    // Wrong digest in the header (recompute disagrees).
+    let garbage = replacen(&sh, &id_from(&sh), &"deadbeef".repeat(8));
+    assert!(verify_script("install.sh", &garbage).is_err());
+    }
+
+    #[test]
+    fn release_match_mode_checks_ids_and_signatures() {
+    // Build the fixture dir with the committed rendered scripts.
+    let tmp = tempfile_scratch("release-match");
+    let dir = tmp.join("release");
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let (template_sh, template_ps) = template_pair();
+    let rows: Vec<(&str, Vec<ModuleRowRaw>)> = vec![
+        ("linux-x64", vec![row("redvig", "tar.gz", "redvig", "0.1.0", "https://example.com/a.tar.gz")]),
+        ("linux-arm64", vec![row("redvig", "tar.gz", "redvig", "0.1.0", "https://example.com/b.tar.gz")]),
+        ("macos-arm64", vec![row("redvig", "tar.gz", "redvig", "0.1.0", "https://example.com/c.tar.gz")]),
+        ("windows-x64", vec![row("redvig", "zip", "redvig.exe", "0.1.0", "https://example.com/d.zip")]),
+        ("windows-arm64", vec![row("redvig", "zip", "redvig.exe", "0.1.0", "https://example.com/e.zip")]),
+    ];
+    let table = validate_table(&table_rows(&rows)).unwrap();
+    let (sh, ps) = render_scripts("0.1.0", &table, template_sh, template_ps).unwrap();
+    let sh_path = tmp.join("install.sh");
+    let ps_path = tmp.join("install.ps1");
+    std::fs::write(&sh_path, &sh).unwrap();
+    std::fs::write(&ps_path, &ps).unwrap();
+
+    let mut flags = BTreeMap::new();
+    flags.insert("sh".to_string(), vec![sh_path.to_string_lossy().to_string()]);
+    flags.insert("ps".to_string(), vec![ps_path.to_string_lossy().to_string()]);
+    flags.insert("release-dir".to_string(), vec![dir.to_string_lossy().to_string()]);
+
+    // No script-ids.txt: the scripts match an empty release dir.
+    release_match_mode(flags.clone()).unwrap();
+
+    // A committed .sig without script-ids.txt must fail.
+    std::fs::write(dir.join("install.sh.sig"), "fake-sig").unwrap();
+    let err = release_match_mode(flags.clone()).unwrap_err();
+    assert!(err.contains(".sig"), "{err}");
+    assert!(err.contains("release-process"), "{err}");
+    std::fs::remove_file(dir.join("install.sh.sig")).unwrap();
+
+    // script-ids.txt with matching IDs passes.
+    let (_, sh_id) = parse_header(&sh).unwrap();
+    let (_, ps_id) = parse_header(&ps).unwrap();
+    std::fs::write(
+        dir.join("script-ids.txt"),
+        format!("install.sh {sh_id}\ninstall.ps1 {ps_id}\n"),
+    )
+    .unwrap();
+    release_match_mode(flags.clone()).unwrap();
+
+    // A mismatch is rejected with a pointer to the PR check.
+    std::fs::write(
+        dir.join("script-ids.txt"),
+        format!("install.sh {}\ninstall.ps1 {ps_id}\n", "0".repeat(64)),
+    )
+    .unwrap();
+    let err = release_match_mode(flags.clone()).unwrap_err();
+    assert!(err.contains("install.sh"), "{err}");
+    assert!(err.contains("release-process"), "{err}");
+
+    // A missing line is rejected.
+    std::fs::write(dir.join("script-ids.txt"), format!("install.sh {sh_id}\n")).unwrap();
+    let err = release_match_mode(flags.clone()).unwrap_err();
+    assert!(err.contains("install.ps1"), "{err}");
+
+    let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    fn temp_file_for(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("installgen-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+    }
+
+    fn id_from(script: &str) -> String {
+    parse_header(script).unwrap().1
+    }
+
+  
+    fn tempfile_scratch(tag: &str) -> PathBuf {
+        temp_file_for(tag)
+    }
+
 }
 
 #[cfg(test)]
@@ -1032,15 +1581,4 @@ mod committed_fixture_tests {
         assert!(err.contains("has no file"), "{err}");
     }
 
-    #[test]
-    fn strict_release_version_validation() {
-        assert!(is_strict_release_version("0.1.0"));
-        assert!(is_strict_release_version("1.10.20"));
-        assert!(!is_strict_release_version("01.4.0"));
-        assert!(!is_strict_release_version("1.4"));
-        assert!(!is_strict_release_version("1.4.0.0"));
-        assert!(!is_strict_release_version(""));
-        assert!(!is_strict_release_version("1.x.0"));
-        assert!(!is_strict_release_version("1.02.0"));
-    }
 }
