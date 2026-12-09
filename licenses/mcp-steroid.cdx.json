@@ -7,9 +7,9 @@
       "type": "file",
       "bom-ref": "mcp-steroid",
       "supplier": {
-        "name": "jonnyzzz",
+        "name": "JetBrains",
         "url": [
-          "https://github.com/jonnyzzz/mcp-steroid"
+          "https://github.com/JetBrains/mcp-steroid"
         ]
       },
       "authors": [
@@ -35,11 +35,15 @@
         }
       ],
       "copyright": "Copyright 2025-2026 Eugene Petrenko (mcp@jonnyzzz.com); Copyright 2025-2026 JetBrains",
-      "purl": "pkg:github/jonnyzzz/mcp-steroid@0.102",
+      "purl": "pkg:github/JetBrains/mcp-steroid@v0.102",
       "externalReferences": [
         {
           "type": "website",
-          "url": "https://github.com/jonnyzzz/mcp-steroid"
+          "url": "https://github.com/JetBrains/mcp-steroid"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/JetBrains/mcp-steroid/tree/v0.102"
         }
       ],
       "properties": [
