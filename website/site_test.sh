@@ -11,20 +11,21 @@ installgen=$1
 shift
 rendered_sh=
 rendered_ps=
+remaining=
 for arg in "$@"; do
-  case "$(basename -- "$arg")" in
-    install.sh|install.ps1) ;;
-    *) continue ;;
-  esac
   case "$(basename -- "$arg")" in
     install.sh) rendered_sh="$arg" ;;
     install.ps1) rendered_ps="$arg" ;;
+    *) remaining="$remaining${remaining:+ }$arg" ;;
   esac
 done
 for v in rendered_sh rendered_ps; do
   eval "x=\$$v"
   [ -n "$x" ] || fail "missing rendered script arg: $v"
 done
+# The trailing args ($licenses) drive the font-license check.
+# shellcheck disable=SC2086
+set -- $remaining
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
