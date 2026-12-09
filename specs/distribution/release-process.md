@@ -2,8 +2,9 @@
 
 1. **Build** the five Rust archives from the candidate source. CI takes the base major from
    `cli/VERSION` and appends a suffix once per candidate. All targets, archive names, and the
-   GitHub release tag use that full version. Save the CI-produced version for the publication
-   commit at `dist/install/release/version.txt`.
+   GitHub release tag use that full version. Write it to `dist/install/release/version.txt` in the
+   release working tree; it is the render version from here on ([rust.md](../cli/rust.md)). Run each
+   archive's `--version` on a runner of its own OS and CPU and check it prints that version.
 2. **Publish** the archives to the GitHub release at their canonical URLs ([modules.md](modules.md)).
    Prepare the candidate module table with each archive's URL, size, SHA-256, and path.
 3. **Validate** the archived artifacts with `installgen validate`. Its Layer 5 target is
@@ -15,7 +16,8 @@
    render and signing may touch them: no editor, no `unix2dos`, no copy through a Git checkout. Use a
    hybrid `mldsa44-ed25519` key, for example
    `ssh-keygen -Y sign -n redvig-release -f primary.pub bazel-bin/dist/install/install.sh` and the
-   same for `install.ps1`. Check both with the release verifier.
+   same for `install.ps1`. Check both with `redvig verify-script` from the candidate's Linux x64
+   archive ([../cli/README.md](../cli/README.md)).
 5. **Commit** the generated version, module table, changed render inputs, both signatures, and the
    two script IDs in one publication commit. Put the signatures and `script-ids.txt` (one line per
    script: `install.sh <id>`, `install.ps1 <id>`) in `dist/install/release/`. Land script-changing
@@ -28,17 +30,19 @@ updater lands, the site can publish both installers without signatures and auto-
 
 ## CI check before deploy
 
-For releases with installers, Pages deployment depends on successful Layer 5 checks for the exact
-publication commit. The gate checks that:
+For releases with installers, Pages deployment depends on a successful run of the release
+workflow's Layer 5 job for the exact publication commit SHA. The gate checks that:
 
 - each archive matches the release table, is available at its published URL, and contains the
-  binary for the declared platform with the recorded CI-generated version;
+  binary for the declared platform; the release workflow ran each archive's `--version` on a runner
+  of its own OS and CPU and saw the recorded version;
 - the rendered scripts match the candidate inputs and have valid script IDs;
-- for a signed release, both detached signatures verify against the keys in
-  `distribution/allowed_signers` using the candidate verifier;
-- once a verifier-equipped release has shipped, both signatures also verify using that previous
-  release's verifier and trust keys. The first signed release can bootstrap with the candidate
-  verifier if no earlier release shipped one.
+- for a signed release, both detached signatures verify with `redvig verify-script` from the
+  candidate's Linux x64 archive, whose embedded keys match `distribution/allowed_signers`;
+- once a verifier-equipped release has shipped, both signatures also verify with
+  `redvig verify-script` from the previous release's Linux x64 archive, downloaded from its
+  published URL. This proves that installations already in the field accept the new scripts. The
+  first signed release bootstraps with the candidate alone.
 
 Require both signatures for every release following the first signed release.
 

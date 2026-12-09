@@ -24,14 +24,18 @@ are what each command owes.
 | `redvig --help` / `redvig -h` / `redvig help` | none | the usage text on stdout | 0 | The usage lists the commands below |
 | `redvig mcp` | none | MCP frames on stdout, diagnostics on stderr | 0 | stdio MCP server, see below. The only long-lived command |
 | `redvig install redvig` | none | launcher path and the MCP command line on stderr | 0 | the binary-contract, see [../distribution/binary-contract.md](../distribution/binary-contract.md) §2 |
+| `redvig verify-script <file>` | a script path | the script ID on stdout | 0 valid, 1 invalid, 2 usage | Release tooling. Reads `<file>.sig` and runs the updater's own checks offline: the signature against the built-in keys, the filename, the header, and the script ID ([../distribution/signing.md](../distribution/signing.md)). Never runs the script and never touches the network. Lands with the updater ([#9](https://github.com/jonnyzzz/redvig/issues/9)) |
 
 ## `redvig mcp`
 
 The stub uses newline-delimited JSON-RPC 2.0 over stdio. Stdout carries only MCP frames.
 
-- `initialize` → `protocolVersion` (echo the requested version when supported; otherwise select the
-  latest protocol version supported by this binary), a `capabilities` object
-  (`{"tools": {}}`), and a `serverInfo` block naming the binary and its version.
+- `initialize` → `protocolVersion`, a `capabilities` object, and a `serverInfo` block naming the
+  binary and its version. The supported revisions are `2025-11-25`, `2025-06-18`, and `2025-03-26`:
+  echo the requested one when it is in that list, otherwise answer `2025-11-25`. The stub's
+  capabilities are `{"tools": {}}`; a build with the updater adds `"logging": {}` and accepts
+  `logging/setLevel`, for the restart notice
+  ([../distribution/binary-contract.md](../distribution/binary-contract.md) § 3).
 - `tools/list` → `{"tools": []}`.
 - `ping` → `{}`.
 

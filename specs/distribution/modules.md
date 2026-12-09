@@ -61,9 +61,12 @@ Once all modules of the platform are in place, the script runs the core binary w
   example `REDVIG_MODULE_REDVIG`);
 - `REDVIG_MODULES`: the release's module ids, separated by spaces. The core ignores any
   `REDVIG_MODULE_*` variable whose id is not in this list.
-- `REDVIG_INSTALL_SCRIPT_ID`: the installer's content identity ([signing.md](signing.md)).
+- `REDVIG_INSTALL_SCRIPT_ID`: the installer's content identity ([signing.md](signing.md)), for this
+  handoff only.
 
-The core writes the same variables into the launcher ([launcher.md](launcher.md)). The v1 core has no
+The core writes `REDVIG_MODULES` and the `REDVIG_MODULE_<ID>` variables into the launcher. It records
+the installer ID only as a comment there and clears any inherited `REDVIG_INSTALL_SCRIPT_ID`
+([launcher.md](launcher.md)). The v1 core has no
 runtime dependency: it needs no other module at launch, and it runs anywhere the binary runs.
 
 If any module fails to install, the script stops before the handoff, and the launcher stays on the

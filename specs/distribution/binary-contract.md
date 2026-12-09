@@ -83,13 +83,9 @@ exits 2. `redvig install` with no argument is a missing-argument usage error.
      whose references are never expanded — and write the value back **with its original type**
      (`RegistryKey.SetValue` with that `RegistryValueKind`). Never use `setx`, which cuts values at 1024
      characters.
-  4. Broadcast the change so that new terminals see it: set a throwaway user variable to a non-empty
-     value, then remove it —
-     `[Environment]::SetEnvironmentVariable('REDVIG_PATH_REFRESH', '1', 'User')` followed by
-     `[Environment]::SetEnvironmentVariable('REDVIG_PATH_REFRESH', $null, 'User')` sends
-     `WM_SETTINGCHANGE` with `"Environment"`. (Writing `Path` itself through that API would lose the
-     `REG_EXPAND_SZ` type. Removing a variable that does not exist does not reliably send the
-     notification, so the variable is set first.)
+  4. Broadcast the change so that new terminals see it: call `SendMessageTimeoutW(HWND_BROADCAST,
+     WM_SETTINGCHANGE, 0, "Environment", SMTO_ABORTIFHUNG, 5000, ...)` directly. Never set or remove a
+     user variable to trigger the broadcast; that would clobber a variable of the same name.
 - Whenever the binary writes an agent registration (a separate, explicit command), the Windows command
   is `cmd.exe /d /s /c ""<USERPROFILE>\.redvig\bin\redvig.cmd" mcp"` ([launcher.md](launcher.md)).
 - Replacing `redvig.cmd` while `cmd.exe` runs it works: `cmd.exe` opens the file with full sharing.
@@ -107,10 +103,16 @@ In `redvig mcp` only, as specified in [updates.md](updates.md):
   `*.ps1` (Windows PowerShell's `-File` accepts no other extension) and run with
   `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive
   -ExecutionPolicy Bypass -File <file>`. Stdin is closed, and output goes to the update log.
-- On timeout, kill the whole process tree: repeat "kill every descendant, then the script host" until
-  no descendant is left (the tree can change while it is being killed), and only then clean up.
-- Manage the marker files and report a successful update once per running session, on stderr
-  and as an MCP `notifications/message`.
+- Contain the installer from its first instruction: on POSIX it starts as the leader of a new
+  process group; on Windows it starts suspended, joins a Job Object with
+  `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, and only then resumes. On timeout, kill the group
+  (`SIGKILL`) or terminate the job, and clean up only after that. The install scripts never start
+  detached processes or leave the group.
+- Hold the per-home update lock and report a successful update once per running session, on stderr
+  and as an MCP `notifications/message` ([updates.md](updates.md)). A build with the updater
+  advertises the `logging` capability in `initialize` and sends the notice with level `notice`,
+  logger `redvig`, and the notice text as `data`. If the client set a higher minimum level with
+  `logging/setLevel`, the notice goes to stderr only.
 - An update failure never stops or slows the session. Errors are logged at most once per check.
 
 ## 4. What the binary does not do

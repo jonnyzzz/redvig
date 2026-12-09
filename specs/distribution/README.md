@@ -29,7 +29,7 @@ How redvig is installed, launched, updated, and how its third-party licenses are
 5. **Updates can be turned off** with `~/.redvig/no-update` or `REDVIG_NO_UPDATE=1`.
 
 Requirements on the machine are what a stock OS ships: `sh`, `curl` or `wget`, `sha256sum` or
-`shasum`, `tar` or `unzip`, and PowerShell 5.1 or later on Windows.
+`shasum`, `tar` with gzip support, and PowerShell 5.1 or later on Windows.
 
 Not in v1: garbage collection of old versions, an uninstall command, a rollback command, manual update
 commands (re-run the one-liner instead), package managers, Intel macOS, and a configurable home.

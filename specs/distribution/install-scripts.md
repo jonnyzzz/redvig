@@ -58,14 +58,21 @@ real scripts from test data.
   2. Download into a new `binaries/.tmp.*` directory: `curl -fsSL --retry 3 --connect-timeout 30` or
      `wget -q --tries=3`.
   3. Check the SHA-256, unpack, and check `path`.
-  4. `mv` the result to the target. If another installer got there first, delete own copy and use
-     theirs: the same name means the same archive.
+  4. Publish with one rename that refuses an existing target. Unpack into
+     `binaries/.tmp.*/<target-name>` and run `mv binaries/.tmp.*/<target-name> binaries/`: the rename
+     goes to `binaries/<target-name>` and fails when another installer already published that
+     non-empty directory, so the losing copy can never land inside the winner. (Never
+     `mv <staging> binaries/<target-name>`: if the target exists, that nests the staging directory
+     inside it.) If the rename fails and the target exists, delete own copy and use theirs: the same
+     name means the same archive.
 - Hand off with stdin from `/dev/null`, with the module variables and `REDVIG_INSTALL_SCRIPT_ID`
   set only for that child. A non-zero exit fails the script.
 
 ## `install.ps1` (PowerShell 5.1 and 7)
 
-- Same steps. The header line is line 1. The code runs inside `& { ... }` with
+- Same steps. Publish a module with `[System.IO.Directory]::Move(<staging>, <target>)`, which throws
+  when the target exists; never `Move-Item`, which nests the source inside an existing target. The
+  header line is line 1. The code runs inside `& { ... }` with
   `Set-StrictMode -Version Latest` and `$ErrorActionPreference = 'Stop'`. TLS 1.2 is enabled.
 - `$ProgressPreference = 'SilentlyContinue'` while it runs (the progress bar makes downloads crawl).
   The old value is restored in `finally`, because `irm | iex` runs in the caller's session.

@@ -20,35 +20,51 @@ Auto-update is off when any of these applies:
 
 Check the off switches before each network request and before starting the installer.
 
+## Session ID
+
+When `redvig mcp` starts, it reads the active launcher once. If the launcher's core path is the
+running executable (compared after resolving links; case-insensitively on Windows), the launcher's
+installer ID becomes the **session ID**. Otherwise another install replaced the launcher between
+dispatch and startup: the session has no ID and is already stale, so its first check sends the
+restart notice.
+
 ## One check
 
-1. Download `install.sh.sig`, then `install.sh` (the equivalent `.ps1` files on Windows), with a
+1. **Is this session stale?** Read the active launcher's installer ID and core path. If the ID
+   differs from the session ID, or the session has none, another process has installed an update:
+   send the restart notice once. This step comes before any download, so a failed download cannot
+   hide the notice. If the active launcher has no ID, stop.
+2. **Download** `install.sh.sig`, then `install.sh` (the equivalent `.ps1` files on Windows), with a
    cache-busting query and a 30 s timeout. Store them privately under `update/`.
-2. Verify the signature over the script bytes. Then check the filename and recompute the script ID
-   as described in [signing.md](signing.md). On failure, delete the files, log the reason, and stop.
-   **An unsigned or badly signed script never runs.**
-3. Read the installer ID recorded in the active launcher, then decide in this order:
-   1. If it differs from the session's ID (the launcher's ID read when this `redvig mcp` started),
-      another process has installed an update: send the restart notice once, then go on.
-   2. If the active launcher has no ID, stop.
-   3. If the verified ID equals the active launcher's ID, stop.
-   4. Otherwise, go on to install.
-
-   Version labels play no part in this decision.
-4. Coordinate active checks using the marker files below. Re-read the active launcher ID before
-   launching so that two sessions checking the same script avoid redundant installs.
-5. Run the verified bytes unchanged with stdin closed. Use `/bin/sh <file>` on POSIX and
+3. **Verify** the signature over the script bytes. Then check the filename and recompute the script
+   ID as described in [signing.md](signing.md). On failure, delete the files, log the reason, and
+   stop. **An unsigned or badly signed script never runs.**
+4. **Compare.** If the verified ID equals the active launcher's ID, stop. Version labels play no
+   part in this decision.
+5. **Lock.** Try to take the per-home update lock without waiting: an exclusive OS file lock on
+   `~/.redvig/update/update.lock` (`flock` on POSIX, `LockFileEx` on Windows). If another process
+   holds it, stop; the next check tries again. Under the lock, re-read the active launcher's ID and
+   stop if it now equals the verified ID. Hold the lock until the installer and every process it
+   started are gone. The OS releases the lock if the holder dies, so it never goes stale. The
+   handle is not inherited by the installer.
+6. **Run** the verified bytes unchanged with stdin closed. Use `/bin/sh <file>` on POSIX and
    `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive
    -ExecutionPolicy Bypass -File <file>` on Windows. Keep the `.ps1` extension. Send output to the
-   update log. After one hour, terminate the full process tree.
-6. Confirm that the successful install recorded the candidate ID with the launcher. Report the
-   restart once per running session, on stderr and as an MCP notification. On failure, keep the
-   existing launcher and log the failure. Remove the private downloads and own marker on every path.
+   update log. Start the installer in its own process group (POSIX) or in a Job Object created with
+   kill-on-close before it runs (Windows); after one hour, kill the whole group or job.
+7. **Report.** The atomic launcher replacement inside `install redvig` is the commit point: before
+   it nothing has changed, after it the update has happened whatever the installer does next.
+   After the installer exits or is killed, read the active launcher once more:
+   - it records the candidate ID: the update is installed;
+   - it records another ID: a different install superseded this one; the session is stale anyway;
+   - it is unchanged: the update failed; log it and keep the existing launcher.
 
-**Markers:** use `update-<pid>-<script-id>` while installing. A marker is stale if its pid is dead
-or it is older than 24 h. If multiple live contenders exist, the lowest pid proceeds. Remove
-stale markers and logs older than 30 days. The launcher records the successful installation, so
-a session can recognize it without keeping a permanent history of attempted IDs.
+   In the first two cases send the restart notice once per running session, on stderr and as an MCP
+   notification ([binary-contract.md](binary-contract.md) § 3). Reporting is best-effort and never
+   changes the installation. Remove the private downloads on every path, then release the lock.
+
+The updater keeps no history of attempted IDs: the launcher records the successful installation.
+Remove update logs older than 30 days.
 
 **Restart notice:** `redvig <version> is installed - restart your agent session to use it.`
 The version is for display. Session requests continue while the updater runs.

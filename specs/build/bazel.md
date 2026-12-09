@@ -16,10 +16,18 @@ which reads `.bazelversion` and downloads that Bazel. We commit a tiny wrapper a
 | `bazelw` (POSIX `sh`) and `bazelw.cmd` (Windows) | Download Bazelisk `v1.31.0` for this OS and CPU, check its SHA-256, cache it in `~/.cache/redvig/bazelisk/` (`%LOCALAPPDATA%\redvig\bazelisk\` on Windows), and run it with the given arguments |
 | `.bazelversion` | Pins Bazel (`9.3.3`). Bazelisk downloads it into `~/.cache/bazelisk/` and checks Bazel's signature |
 
-What the machine needs: `sh`, `curl` or `wget`, and `sha256sum` or `shasum`. No toolchains to install —
-the Hugo binary and the Rust toolchain (pinned, both fetched by Bazel) are the only toolchains, so the
-machine needs nothing else. These are the same tools the install scripts need
-([install-scripts.md](../distribution/install-scripts.md)).
+What the machine needs: `sh`, `curl` or `wget`, and `sha256sum` or `shasum` — the same tools the
+install scripts need ([install-scripts.md](../distribution/install-scripts.md)). Bazel fetches the
+pinned Hugo binary, the Rust toolchain, and, on Linux, the musl C toolchain that links the static
+binary. Two platforms also need the vendor's linker and SDK, which Bazel cannot download:
+
+| Host | Also needs |
+|---|---|
+| Linux | nothing |
+| macOS | Xcode Command Line Tools (`xcode-select --install`): the system linker and SDK |
+| Windows | Visual Studio Build Tools with the C++ workload (the MSVC linker and Windows SDK), and Git for Windows, whose Bash runs `sh_test` (Bazel finds it, or set `BAZEL_SH`) |
+
+GitHub's hosted runners have all of these.
 
 To upgrade: change `.bazelversion`. To upgrade Bazelisk: change the version and the four (plus two
 Windows) hashes in the wrappers, using the `digest` values from the GitHub release.
@@ -52,8 +60,8 @@ licenses/                       one CycloneDX file per third-party component + t
 | `//cli/testing:fake_core` | The test-only fake core, Windows script-test fixture (named `redvig.exe`) |
 | `//cli/testing:fake_core_sh` | The test-only POSIX fake core, a tiny executable `sh` script (named `redvig`) |
 | `//dist/install:install.sh` / `//dist/install:install.ps1` | The rendered install scripts, from `dist/install/` by `//cli/installgen` via the `install_scripts` rule |
-| `//licenses:*_test` | The CycloneDX 1.6 schema and required-fields checks on `licenses/*.cdx.json` |
-| `//dist/install:*_test` | The script-lane and lint tests on the rendered scripts (`sh -n`, shellcheck, PSScriptAnalyzer, Docker lanes) |
+| `//licenses:*_test` (shorthand for the tests in `//licenses`) | The CycloneDX 1.6 schema and required-fields checks on `licenses/*.cdx.json` |
+| `//dist/install:*_test` (shorthand for the tests in `//dist/install`) | The script-lane and lint tests on the rendered scripts (`sh -n`, shellcheck, PSScriptAnalyzer, Docker lanes) |
 
 (The `//licenses:*_test` target lives in the target state here; the `licenses/BUILD.bazel` it needs —
 with an actual `*_test` rule, not just the committed filegroup — lands with the first implementation PR,
@@ -102,7 +110,7 @@ The [test strategy](../distribution/test-strategy.md) maps onto Bazel like this:
 
 | Piece | Bazel shape |
 |---|---|
-| `render(templates, effective_version, modules)` generator | A Rust binary target (`//cli/installgen`, `render` mode) and a Starlark rule `install_scripts(templates, module_table)` (`tools/install_scripts/defs.bzl`) that calls it and checks the output. The build runs `render` only — it never downloads, never checks `path` against archive bytes, and never touches the network |
+| `render(templates, render_version, modules)` generator | A Rust binary target (`//cli/installgen`, `render` mode) and a Starlark rule `install_scripts(templates, module_table)` (`tools/install_scripts/defs.bzl`) that calls it and checks the output. The build runs `render` only — it never downloads, never checks `path` against archive bytes, and never touches the network |
 | `//dist/install:release_match_test` | Layer 1, every OS: the rendered scripts' IDs equal `dist/install/release/script-ids.txt` when it exists ([release-process.md](../distribution/release-process.md) § PR check) |
 | `validate` the archives | The release-time mode of `//cli/installgen` — given the archives (local files or downloaded URLs), checks size, SHA-256, `path` existence, and the license id — a manual Bazel target tagged `manual` + `requires-network`, run only by the release workflow |
 | Rendered `install.sh` / `install.ps1` | Outputs of that rule (`//dist/install:install.sh`, `//dist/install:install.ps1`). `//website:site` takes them as inputs, so the site always ships the scripts it was tested with — the rendered scripts are the only source; nothing is committed to `website/static/` for them. The site test checks each committed `.sig` (`//dist/install/release`) against the rendered script it ships with — once signing lands; until then no `.sig` is published and auto-update is off |
@@ -110,7 +118,7 @@ The [test strategy](../distribution/test-strategy.md) maps onto Bazel like this:
 | Layer 1b: script lint (`sh -n`) | A plain `sh_test` (`//dist/install:*_test`), on every OS. It is hermetic and cacheable |
 | Layer 1b: script lint (shellcheck, PSScriptAnalyzer) | `sh_test` wrapping the host tool, tagged `requires-shellcheck` / `requires-pwsh` and carrying `target_compatible_with` (`linux` / `windows` — shellcheck runs on Linux only, because the scripts are identical everywhere). The `sh_test` carries `local = True` and `env_inherit = ["PATH"]`, so the host tool is found under `--incompatible_strict_action_env`; the first implementation PR verifies one real target early. They run in CI where the tools are present; `sh -n` and the CycloneDX checks run everywhere |
 | Layer 2: container lanes (ubuntu, debian, fedora, alpine) | `sh_test` with `tags = ["requires-docker", "no-remote-exec"]`, `target_compatible_with = ["@platforms//os:linux"]`, and images pinned by digest. This is where Docker belongs: the container is the thing under test. Find `docker` through a repository rule that also passes `DOCKER_HOST` and `DOCKER_CONTEXT`. Lanes never bind-mount host paths (no `-v`, `--volume`, or `--mount`) and never read the user's `HOME`: files go into a container with `docker create`, `docker cp`, and `docker start`, and images are built with `docker build`. Bazel's output base can sit under the home folder (on macOS it is `~/Library/Caches/bazel`), and Docker must never need that folder shared. `//tools:no_docker_mounts_test` enforces the rule |
-| Layer 3: native macOS | Tests with `target_compatible_with = ["@platforms//os:macos"]`. CI runs them once `--config=ci-macos` opts them in ([#10](https://github.com/jonnyzzz/redvig/issues/10)); until then `ci-macos` re-enables nothing |
+| Layer 3: native macOS | Tests with `target_compatible_with = ["@platforms//os:macos"]` and no tag: they need only what every Mac has, so they run on the macOS CI runner and on any developer's Mac. `ci-macos` re-enables no tag. None exist until [#10](https://github.com/jonnyzzz/redvig/issues/10) |
 | Layer 4: native Windows | Tests with `target_compatible_with = ["@platforms//os:windows"]`. `powershell.exe` and `pwsh` come from the host, tagged `requires-pwsh` |
 | Layer 5: release checks (real network) | `tags = ["manual", "requires-network"]`, run only by the release workflow |
 
@@ -201,7 +209,7 @@ artifact. The archive contains the binary at its root and `THIRD-PARTY-NOTICES.t
 the publication commit for subsequent Pages builds.
 
 On Linux, the unpacked binary is also asserted static — `ldd` / `file` on the unpacked binary — before
-it is packaged (this is the [ldd / file] check named in [rust.md](../cli/rust.md)).
+it is packaged (this is the `ldd` / `file` check named in [rust.md](../cli/rust.md)).
 
 ## CI
 

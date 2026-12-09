@@ -96,7 +96,13 @@ runs in the binary with compiled-in keys.
 - a different validly signed ID triggers install even when the release label is unchanged, and an
   older signed script is installed too (accepted rollback, [signing.md](signing.md));
 - no installed ID → skip;
-- lower pid wins; stale markers are deleted;
+- the session ID is taken only when the launcher points at the running executable; a launcher
+  replaced between dispatch and startup gives no session ID and a restart notice at the first check;
+- a failed download still sends a pending restart notice;
+- the update lock: a second session that finds it held makes no install; the launcher ID is re-read
+  under the lock; a holder that dies releases it; the installer does not inherit the handle;
+- after the installer exits, a launcher with the candidate ID or with a third ID reports the
+  restart, and an unchanged launcher logs a failure;
 - a bad signature never spawns;
 - a failure retries at the next check; logs over 30 days old are deleted;
 - the restart notice appears once per process on stderr and once as an MCP notification;
@@ -128,9 +134,8 @@ generated from the right files and is present in the core archive.
 Modelled on the `installer-gen` integration tests of [JetBrains/mcp-steroid](https://github.com/JetBrains/mcp-steroid). The CycloneDX check stays in Layer 1
 (licenses); it is not repeated here.
 
-- `sh -n` on the rendered `install.sh`, on every OS (a `sh_test`; on Windows it runs through the host's
-  MSYS2 `sh` — the first implementation PR verifies one real target early, and if the route fails, the
-  POSIX-only `sh_test` route needs a Windows-native check instead).
+- `sh -n` on the rendered `install.sh`, on every OS (a `sh_test`; on Windows it runs through the
+  Bash of Git for Windows, a host prerequisite listed in [bazel.md](../build/bazel.md)).
 - shellcheck on the rendered `install.sh` — Linux CI runners only (the scripts are identical everywhere),
   tagged `requires-shellcheck`, `target_compatible_with = ["@platforms//os:linux"]`.
 - PSScriptAnalyzer and the PowerShell parser check on the rendered `install.ps1` — Windows CI runners,
@@ -164,19 +169,26 @@ Files reach containers through `docker cp` or a `docker build` context. The Linu
   - `tar` missing: fails before any download. Installation succeeds without `unzip`;
   - a tampered archive, a corrupt archive, and an archive missing `path`: no directory created;
   - a script cut off halfway runs nothing;
-  - two installers at once: one directory, both exit 0;
+  - two installers at once, held at the publish step so both find the target missing: one
+    directory with the archive's contents and no `.tmp.*` inside it, both exit 0;
   - a fake core that fails: the script fails and the launcher is unchanged;
   - an unsupported platform (`REDVIG_OS` / `REDVIG_CPU` set to an OS/arch that is not in the baked
     table, e.g. `linux`/`i386`): the script prints `ERROR: redvig does not support <os>/<arch>`, exits 1,
     and installs nothing;
   - `.tmp.*` older than 24 h is removed, and newer ones are kept.
-- **Update end to end, with a debug core build carrying the test-key seam** (not the release artifact):
+- **Update end to end, with the updater fixture build** `//cli/redvig:redvig_update_fixture`
+  (`testonly`, not the release artifact): the release updater code compiled with the Cargo feature
+  `update-fixture`, which reads the base URL, a CA bundle, the trusted keys, and shortened timings
+  from `REDVIG_TEST_UPDATE_*` variables and treats the build as update-eligible. No shipped target
+  enables the feature; a Layer 1 test checks that the release binary contains none of those variable
+  names. The lanes add the fixture CA only through that variable, never to the system store:
   install A; serve a signed B; start `redvig mcp`: B is installed, the launcher points at B, and the
   restart notice appears. Serve B again and it is skipped. Serve a script signed by an unknown
   key and it is rejected. A validly signed script with different bytes is eligible even if its
   version label is unchanged.
-- **Timeout:** the fixture installer hangs; after the (test-shortened) timeout, the child and the
-  grandchild are gone before the marker is removed, and the next check retries.
+- **Timeout:** the fixture installer starts a child, which starts a grandchild, and the child exits
+  so the grandchild is orphaned; the installer hangs. After the (test-shortened) timeout the installer
+  and the grandchild are gone before the lock is released, and the next check retries.
 
 ## Layer 3: native macOS (`macos-15`, arm64 runner, CI)
 
@@ -237,8 +249,9 @@ them out of `//...`, and the release workflow is the only runner (its own filter
 - Download every module URL in the new scripts and compare hashes.
 - Each Linux core archive contains a static binary (`ldd` / `file` on the unpacked binary).
   The binary in each archive reports the CI-generated version recorded with the release.
-- Verify both signatures with the candidate verifier and with the previous release's verifier
-  once a verifier-equipped release has shipped.
+- Verify both signatures with `redvig verify-script` from the candidate's Linux x64 archive and,
+  once a verifier-equipped release has shipped, from the previous release's Linux x64 archive.
+- Run each archive's `--version` on a runner of its own OS and CPU.
 - The CI checks before deploy ([release-process.md](release-process.md)).
 
 ## Gating
@@ -247,5 +260,7 @@ them out of `//...`, and the release workflow is the only runner (its own filter
 - Layer 2 must pass on every PR (CI; needs a Docker daemon).
 - Layers 3 and 4 run on every PR (CI; `target_compatible_with`, one per runner) and must pass before
   merging any change to the templates, the generator, the module table, the core's binary, the updater,
-  or the binary contract.
+  or the binary contract. Layer 3 has no tests until [#10](https://github.com/jonnyzzz/redvig/issues/10)
+  lands; from then on it gates the same way. Its tests need only what every Mac has, so they also run
+  on a developer's Mac.
 - Layer 5 must pass for the exact publication commit before Pages deploys the release.
