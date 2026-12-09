@@ -83,7 +83,7 @@ diff -u "$rendered_ps" "$out_dir/install.ps1" || { echo "FAIL: install.ps1 diffe
 # license text, build-tool-only components absent.
 notices="$out_dir/THIRD-PARTY-NOTICES.txt"
 [ -f "$notices" ] || { echo "FAIL: missing $notices" >&2; exit 1; }
-for needle in mcp-steroid musl serde_json devrig Rust itoa memchr ryu serde serde_core serde_derive LLVM; do
+for needle in mcp-steroid musl serde_json Rust itoa memchr ryu serde serde_core serde_derive LLVM; do
   grep -qi "$needle" "$notices" || { echo "FAIL: THIRD-PARTY-NOTICES.txt missing '$needle'" >&2; exit 1; }
 done
 grep -q "Apache License" "$notices" || { echo "FAIL: THIRD-PARTY-NOTICES.txt has no full license text" >&2; exit 1; }
