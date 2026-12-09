@@ -173,10 +173,22 @@ fn resolve_installer_id<'a>(
     let existing = existing.as_deref()?;
     let existing_core = launcher::launcher_core_path(existing, bin_dir)?;
     let desired_core = launcher::normalize_path(&core.path);
-    if existing_core != desired_core {
+    if !same_core_path(input.platform, &existing_core, &desired_core) {
         return None;
     }
     launcher::launcher_installer_id(existing)
+}
+
+/// Windows paths are case-insensitive and accept both separators, so a
+/// re-run that spells the same core path differently still keeps the ID.
+fn same_core_path(platform: Platform, a: &Path, b: &Path) -> bool {
+    match platform {
+        Platform::Posix => a == b,
+        Platform::Windows => {
+            let norm = |p: &Path| p.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
+            norm(a) == norm(b)
+        }
+    }
 }
 
 fn link_path(input: &mut InstallInput<'_>, bin_dir: &Path) -> PathOutcome {
@@ -262,6 +274,16 @@ fn set_executable(path: &Path, platform: Platform) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn windows_core_path_match_ignores_case_and_separators() {
+        let a = Path::new("C:\\Users\\Tester\\.redvig\\binaries\\core\\redvig.exe");
+        let b = Path::new("c:/users/tester/.redvig/binaries/core/REDVIG.EXE");
+        assert!(same_core_path(Platform::Windows, a, b));
+        assert!(!same_core_path(Platform::Posix, a, b));
+        let other = Path::new("C:/Users/Tester/.redvig/binaries/core2/redvig.exe");
+        assert!(!same_core_path(Platform::Windows, a, other));
+    }
+
     use super::*;
     use crate::path_windows::PathRegistrar;
     use std::collections::HashMap;
