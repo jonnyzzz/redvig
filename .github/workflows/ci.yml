@@ -177,4 +177,4 @@ jobs:
           disk-cache: cli-docker-${{ matrix.runner }}
           repository-cache: true
       - name: Run the Docker lanes
-        run: ./bazelw test --config=ci --config=ci-linux //cli:docker_static_check //cli:docker_install
+        run: ./bazelw test --config=ci --config=ci-docker //cli:docker_static_check //cli:docker_install //dist/install:docker_lanes
