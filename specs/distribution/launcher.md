@@ -16,21 +16,26 @@ exec '<core binary>' "$@"
 ```
 
 ```bat
-@setlocal EnableExtensions DisableDelayedExpansion
-@set "REDVIG_INSTALL_SCRIPT_ID="& set "REDVIG_MODULES=redvig"& set "REDVIG_MODULE_REDVIG=%~dp0..\binaries\<core dir>\redvig.exe"& "%~dp0..\binaries\<core dir>\redvig.exe" %*& goto :eof
-rem redvig launcher - managed by the redvig binary. Do not edit.
-rem redvig launcher version: <version>
-rem redvig installer id: <script-id>
+@setlocal EnableExtensions DisableDelayedExpansion& rem redvig launcher - managed by the redvig binary. Do not edit. redvig launcher version: <version> redvig installer id: <script-id> <padding>
+@set "REDVIG_INSTALL_SCRIPT_ID=" <padding>& set "REDVIG_MODULES=redvig"& set "REDVIG_MODULE_REDVIG=%~dp0..\binaries\<core dir>\redvig.exe"& "%~dp0..\binaries\<core dir>\redvig.exe" %*
 ```
 
-Line 1 is the same bytes in every launcher: it turns on command extensions, which `%~dp0` and
-`goto :eof` need, whatever the user's registry says. Line 2 is the whole dispatch, ending in
-`goto :eof`; the comments follow it and never run. `cmd.exe` reads a batch file by byte offset and
-reopens it by name, so an update that replaces `redvig.cmd` while a session runs must not leave
-anything for the old `cmd.exe` to read: line 2 starts at the same offset in every launcher, it is
-parsed whole before the core starts, and `goto :eof` ends the batch without reading further,
-keeping the core's exit code. The core path is written out on line 2 because `%VAR%` expands when
-the line is parsed, before its `set` runs.
+The Windows launcher is **exactly two lines of fixed size**: line 1 is 256 bytes and line 2 is
+768 bytes, each including its CRLF, so every launcher is 1024 bytes. `<padding>` is the run of
+spaces that makes up the size: on line 1 it ends the comment, and on line 2 it sits after the
+closing quote of a `set "..."`, where `cmd.exe` ignores it. The binary refuses to write a launcher
+whose lines do not fit.
+
+- Line 1 turns on command extensions, which `%~dp0` needs, whatever the user's registry says, and
+  carries the version and installer ID in its comment.
+- Line 2 is the whole dispatch. The core is its **last command**, so `cmd.exe /c` returns the core's
+  exit code; any command after it, even `goto :eof` or a `rem`, would replace that code.
+- `cmd.exe` reads a batch file by byte offset and reopens it by name for each line. Because line 2
+  starts at byte 256 and the file ends at byte 1024 in every launcher, an update that replaces
+  `redvig.cmd` while a session runs leaves an old `cmd.exe` reading either the whole of a line 2 or
+  the end of the file, never part of a line.
+- The core path is written out on line 2 because `%VAR%` expands when the line is parsed, before
+  its `set` runs.
 
 - **POSIX:** absolute paths as single-quoted literals (`'` is written as `'\''`). The file is UTF-8, so
   any home path works.
@@ -42,10 +47,12 @@ the line is parsed, before its `set` runs.
 - **Windows callers** cannot start a `.cmd` file directly (`CreateProcess` needs `cmd.exe` for batch
   files). Agent registrations and any other program start it as:
   ```
-  cmd.exe /d /s /c ""<USERPROFILE>\.redvig\bin\redvig.cmd" <args>"
+  cmd.exe /d /e:on /v:off /s /c ""%USERPROFILE%\.redvig\bin\redvig.cmd" <args>"
   ```
   Everything after `/c` is **one** argument wrapped in an extra pair of quotes, which `/s` makes `cmd`
-  strip exactly, so a quoted launcher path and quoted arguments both survive. Programs pass that
+  strip exactly, so a quoted launcher path and quoted arguments both survive. `%USERPROFILE%` is written
+  literally and expanded once by that `cmd.exe`, so a profile path containing `%` is never expanded
+  a second time. Programs pass that
   string as a single argument (Node: `windowsVerbatimArguments: true`). This is the form written into
   agent configuration. `%*` then passes the arguments unchanged if they use only letters, digits,
   spaces (inside a pair of quotes), `-`, `=`, `/`, `\`, `:`, and `.`. Arguments with `%`, `!`, `&`, `|`, `^`, or embedded `"` are not supported.

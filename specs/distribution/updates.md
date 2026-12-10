@@ -52,14 +52,18 @@ When `redvig mcp` starts, it reads the active launcher once:
    always have an owner that outlives the installer:
    - **POSIX:** `redvig mcp` does not run the installer itself. It starts a **supervisor**, the same
      core binary in the internal mode `redvig update-run <file>`, as the leader of a new session.
-     The supervisor takes the lock, runs step 6, enforces the deadline, kills the installer's
-     process group, releases the lock, and exits; `redvig mcp` waits for it and then reports. If
-     `redvig mcp` dies, the supervisor carries on to the end. Only the supervisor holds the lock;
-     the installer does not inherit it.
+     The supervisor takes the lock and does steps 6 and 7 under it: it runs the installer,
+     enforces the deadline, kills the installer's process group, reads the launcher, and removes
+     the downloads. Then it releases the lock and exits with the outcome (`0` installed, `3`
+     superseded, `1` failed); `redvig mcp` waits for it and sends the notice. If `redvig mcp` dies,
+     the supervisor carries on to the end. Only the supervisor holds the lock; the installer does
+     not inherit it.
    - **Windows:** `redvig mcp` holds the lock and the Job Object. If it dies, kill-on-close ends the
      installer and the OS releases the lock.
 
-   So a lock never goes stale: whatever dies, the installer ends within the hour. The lock only
+   So a lock never goes stale when `redvig mcp` dies: the installer still ends within the hour. If
+   the supervisor itself is killed, the OS releases the lock and the next check may start a second
+   installer next to the orphan, which is safe (below). The lock only
    saves redundant work. Safety does not depend on it: two installers at once are safe by design,
    because module publishing refuses an existing target and the launcher swap is atomic.
 6. **Run** the verified bytes unchanged with stdin closed. Use `/bin/sh <file>` on POSIX and
@@ -74,9 +78,10 @@ When `redvig mcp` starts, it reads the active launcher once:
    - it records another ID: a different install superseded this one; the session is stale anyway;
    - it is unchanged: the update failed; log it and keep the existing launcher.
 
-   In the first two cases send the restart notice once per running session, on stderr and as an MCP
+   Remove the private downloads on every path, then release the lock. In the first two cases
+   `redvig mcp` sends the restart notice once per running session, on stderr and as an MCP
    notification ([binary-contract.md](binary-contract.md) § 3). Reporting is best-effort and never
-   changes the installation. Remove the private downloads on every path, then release the lock.
+   changes the installation.
 
 The updater keeps no history of attempted IDs: the launcher records the successful installation.
 Remove update logs older than 30 days.

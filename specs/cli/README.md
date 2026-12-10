@@ -24,7 +24,7 @@ are what each command owes.
 | `redvig --help` / `redvig -h` / `redvig help` | none | the usage text on stdout | 0 | The usage lists the commands below |
 | `redvig mcp` | none | MCP frames on stdout, diagnostics on stderr | 0 | stdio MCP server, see below. The only long-lived command |
 | `redvig install redvig` | none | launcher path and the MCP command line on stderr | 0 | the binary-contract, see [../distribution/binary-contract.md](../distribution/binary-contract.md) §2 |
-| `redvig update-run <file>` | internal | nothing on stdout | the installer's exit code | POSIX only, started by `redvig mcp` as the update supervisor ([../distribution/updates.md](../distribution/updates.md) step 5). Not in the help text |
+| `redvig update-run <file>` | internal | nothing on stdout | 0 installed, 3 superseded, 1 failed | POSIX only, started by `redvig mcp` as the update supervisor ([../distribution/updates.md](../distribution/updates.md) step 5). Not in the help text |
 | `redvig verify-script <file>` | a script path | the script ID on stdout | 0 valid, 1 invalid, 2 usage | Release tooling. Reads `<file>.sig` and runs the updater's own checks offline: the signature against the built-in keys, the filename, the header, and the script ID ([../distribution/signing.md](../distribution/signing.md)). Never runs the script and never touches the network. Lands with the updater ([#9](https://github.com/jonnyzzz/redvig/issues/9)) |
 
 ## `redvig mcp`
@@ -51,7 +51,7 @@ Auto-update, the real tool list, and agent registration are later PRs. See
 After a successful install it prints, on stderr and nothing else: the launcher path
 (`~/.redvig/bin/redvig`, or `%USERPROFILE%\.redvig\bin\redvig.cmd` on Windows) and the MCP command
 line — `<launcher> mcp` (Windows:
-`cmd.exe /d /s /c ""<USERPROFILE>\.redvig\bin\redvig.cmd" mcp"`). That is the only "next steps" text.
+`cmd.exe /d /e:on /v:off /s /c ""%USERPROFILE%\.redvig\bin\redvig.cmd" mcp"`). That is the only "next steps" text.
 It never prints a command that is not in v1. A PATH warning and the new-terminal notice are allowed
 on stderr and are not "next steps" text. The install scripts print nothing more.
 

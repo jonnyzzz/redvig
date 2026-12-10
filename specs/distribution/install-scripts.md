@@ -56,7 +56,7 @@ real scripts from test data.
 - For each module:
   1. If the target directory exists, skip the module.
   2. Download into a new `binaries/.tmp.*` directory: `curl -fsSL --retry 3 --connect-timeout 30 --max-time 900` or
-     `wget -q --tries=3 --timeout=60`. Every download has a bound, so an installer always ends.
+     `wget -q --tries=3`.
   3. Check the SHA-256, unpack, and check `path`.
   4. Publish with one rename that refuses an existing target. Unpack into
      `"$staging/<target-name>"`, where `$staging` is the `binaries/.tmp.*` directory this run created,
