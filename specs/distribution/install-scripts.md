@@ -20,7 +20,7 @@ environment (except that `install.ps1` adds `~\.redvig\bin` to the current sessi
 
 The generator (`cli/installgen`) has two modes:
 
-- `installgen render` — pure: templates + effective build version + the module table
+- `installgen render` — pure: templates + the render version (`dist/install/release/version.txt`, or `<major>-dev` before the first release; [../cli/rust.md](../cli/rust.md)) + the module table
   (`dist/install/modules.json`) →
   the scripts. It runs in the Bazel `install_scripts` rule (see [../build/bazel.md](../build/bazel.md))
   and is the only thing the build does. It reads no files off disk beyond its declared inputs and
@@ -33,8 +33,8 @@ The generator (`cli/installgen`) has two modes:
   against the fixture archives committed under `cli/installgen/testdata/` and the `modules.json`
   manifest in that directory.
 
-`render` reads `install.sh.tmpl` and `install.ps1.tmpl` (in `dist/install/`), the effective version,
-and the module table. The templates hold the installer logic. The generator writes the version and
+`render` reads `install.sh.tmpl` and `install.ps1.tmpl` (in `dist/install/`), the render version
+([../cli/rust.md](../cli/rust.md)), and the module table. The templates hold the installer logic. The generator writes the version and
 module table as quoted literals, writes the final line endings (LF for `install.sh`, CRLF for
 `install.ps1`, independent of the checkout), and derives the script ID from those final bytes
 ([signing.md](signing.md)). The output of `render` is exactly what is signed and served. Rendering fails if a placeholder is left over, a platform is missing, or the output
@@ -59,10 +59,11 @@ real scripts from test data.
      `wget -q --tries=3`.
   3. Check the SHA-256, unpack, and check `path`.
   4. Publish with one rename that refuses an existing target. Unpack into
-     `binaries/.tmp.*/<target-name>` and run `mv binaries/.tmp.*/<target-name> binaries/`: the rename
+     `"$staging/<target-name>"`, where `$staging` is the `binaries/.tmp.*` directory this run created,
+     and run `mv "$staging/<target-name>" "$binaries/"`: the rename
      goes to `binaries/<target-name>` and fails when another installer already published that
      non-empty directory, so the losing copy can never land inside the winner. (Never
-     `mv <staging> binaries/<target-name>`: if the target exists, that nests the staging directory
+     `mv "$staging" "$binaries/<target-name>"`: if the target exists, that nests the staging directory
      inside it.) If the rename fails and the target exists, delete own copy and use theirs: the same
      name means the same archive.
 - Hand off with stdin from `/dev/null`, with the module variables and `REDVIG_INSTALL_SCRIPT_ID`
@@ -80,8 +81,7 @@ real scripts from test data.
   on the .NET that base Windows 10 ships.) `REDVIG_OS` / `REDVIG_CPU` override both, for tests. If the
   platform is not in the baked table, the script prints one line `ERROR: redvig does not support
   <os>/<arch>` to stderr and exits 1, installing nothing.
-- Uses `Invoke-WebRequest -UseBasicParsing`, `Get-FileHash`, and `Expand-Archive`. `Move-Item` puts
-  the source inside an existing directory instead of failing, so the script checks for that case.
+- Uses `Invoke-WebRequest -UseBasicParsing`, `Get-FileHash`, and `Expand-Archive`.
 - Hands off with `$null | & $start install redvig`, passing the module variables and script ID
   for the child, and checks `$LASTEXITCODE` on the next line. Restore the temporary variables and
   add `~\.redvig\bin` to the current session's `$env:PATH` on success.

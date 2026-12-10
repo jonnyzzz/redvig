@@ -21,7 +21,7 @@ third-party vendor modules carry the vendor's own fixed `https://` URL.
 
 The generator has two modes (see [install-scripts.md](install-scripts.md) § Generation):
 
-- `installgen render` — pure: templates + the effective build version + this table → the scripts. It runs in the Bazel
+- `installgen render` — pure: templates + the render version ([../cli/rust.md](../cli/rust.md)) + this table → the scripts. It runs in the Bazel
   `install_scripts` rule. It reads nothing off the network, and nothing off disk beyond the declared
   inputs. It validates the rows and fails the build on a bad id, a non-HTTPS or `latest` URL, an
   unsupported format for the platform (`zip` on Windows, `tar.gz` on POSIX), an absolute or

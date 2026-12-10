@@ -34,17 +34,24 @@ For releases with installers, Pages deployment depends on a successful run of th
 workflow's Layer 5 job for the exact publication commit SHA. The gate checks that:
 
 - each archive matches the release table, is available at its published URL, and contains the
-  binary for the declared platform; the release workflow ran each archive's `--version` on a runner
-  of its own OS and CPU and saw the recorded version;
+  binary for the declared platform: its executable format and machine type (ELF, Mach-O, or PE,
+  and the CPU) match, and the release workflow ran its `--version` on a runner of its own OS and CPU
+  and saw the recorded version;
 - the rendered scripts match the candidate inputs and have valid script IDs;
 - for a signed release, both detached signatures verify with `redvig verify-script` from the
   candidate's Linux x64 archive, whose embedded keys match `distribution/allowed_signers`;
 - once a verifier-equipped release has shipped, both signatures also verify with
   `redvig verify-script` from the previous release's Linux x64 archive, downloaded from its
-  published URL. This proves that installations already in the field accept the new scripts. The
+  published URL and checked against the size and SHA-256 in that release's publication commit
+  before it is unpacked or run. This proves that installations already in the field accept the new scripts. The
   first signed release bootstraps with the candidate alone.
 
 Require both signatures for every release following the first signed release.
+
+The Pages deploy of a publication commit starts only after that Layer 5 job succeeds for its SHA.
+A later site-only deploy reuses the result when the rendered scripts and signatures are
+byte-identical to the validated ones; otherwise it does not deploy. Tracked in
+[#7](https://github.com/jonnyzzz/redvig/issues/7).
 
 ## PR check
 

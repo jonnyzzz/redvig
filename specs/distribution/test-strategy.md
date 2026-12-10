@@ -25,13 +25,14 @@ document.
 | Layer 1b: script lint (`sh -n`) | `./bazelw test //...` and CI, on all five targets | `//dist/install:*_test` |
 | Layer 1b: script lint (shellcheck, PSScriptAnalyzer, the PowerShell parser) | CI only; shellcheck on Linux, PSScriptAnalyzer and the parser check on Windows | `//dist/install:*_test`, tagged `requires-shellcheck` / `requires-pwsh` |
 | Layer 2: Docker lanes (Linux install) | CI only, Linux runners (needs a Docker daemon; each runner runs its native-arch lanes — no QEMU) | `//dist/install:*_test` tagged `requires-docker` |
-| Layer 3: native macOS | CI opt-in on macos-15 | macOS-compatible targets selected by `--config=ci-macos` |
+| Layer 3: native macOS | Any Mac and CI on macos-15, once [#10](https://github.com/jonnyzzz/redvig/issues/10) lands | untagged `macos`-compatible test targets |
 | Layer 4: native Windows | CI only (windows-2025, windows-11-arm) | `windows`-compatible test targets |
 | Layer 5: release checks | CI only, release workflow | manual Bazel targets tagged `manual` + `requires-network` |
 
 `./bazelw test //...` runs Layer 1 plus the `sh -n` part of Layer 1b on every machine, hermetic and
 cacheable. Shellcheck, PSScriptAnalyzer, and the parser check run in CI where the tools are present;
-the CI configs opt into the container and native lanes supported by their runners.
+the CI configs opt into the tagged lanes supported by their runners. The native macOS and Windows
+lanes are selected by `target_compatible_with`; the Windows ones also need `requires-pwsh`.
 
 ## Test seams
 
@@ -39,7 +40,8 @@ the CI configs opt into the container and native lanes supported by their runner
 |---|---|
 | `render(templates, version, modules) -> scripts`, pure | generator and all script lanes |
 | A fake core (script lanes): on POSIX platforms a tiny executable `sh` script, `//cli/testing:fake_core_sh`; on Windows a test-only Rust binary, `//cli/testing:fake_core`. Same name as the real binary (`redvig` / `redvig.exe`); it prints its arguments and environment and exits with the code in `REDVIG_FAKE_CORE_EXIT` | script lanes |
-| Updater with injectable HTTP, clock, random jitter, process spawner, pid-liveness check, home, and key set | updater unit tests |
+| Updater with injectable HTTP, clock, random jitter, process spawner, lock, home, and key set | updater unit tests |
+| The updater fixture build `//cli/redvig:redvig_update_fixture` | update end to end, layers 2, 3, and 4 |
 | `REDVIG_OS` / `REDVIG_CPU` | script lanes for other platforms |
 | A fixture installer that starts a child and a grandchild and then hangs | native timeout tests |
 
@@ -63,6 +65,7 @@ wrong archive format for the target platform, absolute or `..` `path`, an absent
 `size`, and a third-party module without a `license` id are all rejected. The output has no leftover
 placeholders and contains only ASCII. Values with `'`, spaces, or `$` still produce working scripts.
 The script IDs match the final rendered bytes using the procedure in [signing.md](signing.md).
+Changing `--//cli:version_suffix` or `--//cli:release` leaves the rendered bytes unchanged.
 `install.sh` is LF-only and `install.ps1` is CRLF-only, also when the templates are checked out with
 the other line endings. `//website:site_test` checks that the served scripts are byte-identical to the
 `render` outputs, that their embedded script IDs recompute, and, once signing lands, that each
@@ -105,7 +108,12 @@ runs in the binary with compiled-in keys.
   restart, and an unchanged launcher logs a failure;
 - a bad signature never spawns;
 - a failure retries at the next check; logs over 30 days old are deleted;
-- the restart notice appears once per process on stderr and once as an MCP notification;
+- the restart notice appears once per process on stderr and once as an MCP `notifications/message`;
+  after `logging/setLevel` above `notice`, it appears on stderr only;
+- startup with no launcher or no valid ID: no check, no notice; the ID removed while a check is in
+  flight: no install;
+- the lock outlives a killed `redvig mcp` while its installer runs (POSIX), and the installer dies
+  with it (Windows);
 - while checks fail, the session keeps answering MCP requests without delay;
 - nothing but MCP frames appears on stdout, on every path.
 
@@ -181,7 +189,10 @@ Files reach containers through `docker cp` or a `docker build` context. The Linu
   `update-fixture`, which reads the base URL, a CA bundle, the trusted keys, and shortened timings
   from `REDVIG_TEST_UPDATE_*` variables and treats the build as update-eligible. No shipped target
   enables the feature; a Layer 1 test checks that the release binary contains none of those variable
-  names. The lanes add the fixture CA only through that variable, never to the system store:
+  names. Two trust paths: the updater trusts the signed-script endpoint only through
+  `REDVIG_TEST_UPDATE_CA`; the installer it starts downloads archives with the lane's system trust,
+  which carries the fixture CA (the Layer 2 image, a temporary keychain on macOS,
+  `LocalMachine\Root` on Windows). The test:
   install A; serve a signed B; start `redvig mcp`: B is installed, the launcher points at B, and the
   restart notice appears. Serve B again and it is skipped. Serve a script signed by an unknown
   key and it is rejected. A validly signed script with different bytes is eligible even if its
@@ -199,8 +210,7 @@ Files reach containers through `docker cp` or a `docker build` context. The Linu
 - The launcher runs the bundled core binary; it always sets `REDVIG_MODULES` and
   `REDVIG_MODULE_REDVIG`, overriding any inherited values, and it does not change the caller's
   environment in any other way.
-- Update end to end and the timeout test, as in layer 2, with a macOS debug build carrying the
-  test-key seam (not the release artifact).
+- Update end to end and the timeout test, as in layer 2, with the updater fixture build.
 
 ## Layer 4: native Windows (`windows-2025` and `windows-11-arm`, CI)
 
@@ -208,7 +218,7 @@ Run everything under both `powershell.exe` 5.1 and `pwsh` 7, with a spaced profi
 profile. The fake core is the test-only Rust binary `//cli/testing:fake_core` — named `redvig.exe`,
 printing its arguments and environment, exiting with the code in `REDVIG_FAKE_CORE_EXIT`. (A batch
 file named `redvig.exe` cannot be executed by the install script or the launcher, so the fixture cannot
-be a script.) The update tests run a debug build carrying the test-key seam, not the release artifact.
+be a script.) The update tests run the updater fixture build, not the release artifact.
 
 - `irm <local https>/install.ps1 | iex` with the real core: the install succeeds; the output never
   contains `The property 'OSArchitecture' cannot be found`; the caller's `$ProgressPreference` and

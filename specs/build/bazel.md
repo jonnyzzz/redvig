@@ -155,10 +155,12 @@ through `--config=ci`.
 ### The generator: Rust binary, not a Starlark rule
 
 The generator is a Rust binary (`//cli/installgen`), and the Bazel side is a thin rule that passes
-the templates, `VERSION`, and the module table to its `render` mode. The alternative — a
+the templates, the render version (`dist/install/release/version.txt`, or `<major>-dev` before the
+first release), and the module table to its `render` mode. It never reads `VERSION` or
+`//cli:effective_version`. The alternative — a
 Starlark/shell macro that renders the scripts — was dropped: the render logic is real (escaping
 literals for shell and PowerShell, rejecting bad module tables, checking placeholders, enforcing
-ASCII), it has unit tests, and it uses the same effective version as the core. One
+ASCII), it has unit tests, and it renders from the committed release version, not the core's. One
 language for both binaries, one set of tests, one Bazel target graph. A ShellRule would duplicate that
 logic in a second language and be untestable.
 

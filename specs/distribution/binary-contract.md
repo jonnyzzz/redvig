@@ -72,10 +72,11 @@ exits 2. `redvig install` with no argument is a missing-argument usage error.
   1. Read the user `Path` from `HKCU\Environment` **unexpanded**
      (`RegistryKey.GetValue('Path', '', 'DoNotExpandEnvironmentNames')`), together with its type. If the
      value is missing, treat it as empty with type `REG_EXPAND_SZ`.
-  2. Split the stored value on `;`; drop empty segments and every segment that resolves to
-     `<profile>\.redvig\bin` (expand the segment's environment references, compare case-insensitively,
-     ignoring a trailing `\` — this matches the raw stored form `%USERPROFILE%\.redvig\bin` and any
-     expanded or absolute form of the same directory). If the surviving segments, with the canonical
+  2. Split the stored value on `;` and drop every segment that resolves to `<profile>\.redvig\bin`.
+     Compare case-insensitively, ignoring a trailing `\`; for `REG_EXPAND_SZ`, expand the segment's
+     environment references for the comparison only, which matches the raw `%USERPROFILE%\.redvig\bin`;
+     for `REG_SZ`, compare the segment as stored. Keep every other segment exactly as stored, empty
+     ones included. If the surviving segments, with the canonical
      entry appended, are exactly the original value, stop — the entry is already there. Otherwise
      continue with the surviving segments, appending the canonical entry at the end (step 3).
   3. Append the entry — the raw `%USERPROFILE%\.redvig\bin` for `REG_EXPAND_SZ` (storing the expanded
@@ -108,7 +109,7 @@ In `redvig mcp` only, as specified in [updates.md](updates.md):
   `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, and only then resumes. On timeout, kill the group
   (`SIGKILL`) or terminate the job, and clean up only after that. The install scripts never start
   detached processes or leave the group.
-- Hold the per-home update lock and report a successful update once per running session, on stderr
+- Hold the per-home update lock as [updates.md](updates.md) step 5 describes, and report a successful update once per running session, on stderr
   and as an MCP `notifications/message` ([updates.md](updates.md)). A build with the updater
   advertises the `logging` capability in `initialize` and sends the notice with level `notice`,
   logger `redvig`, and the notice text as `data`. If the client set a higher minimum level with

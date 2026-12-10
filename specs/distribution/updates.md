@@ -22,18 +22,22 @@ Check the off switches before each network request and before starting the insta
 
 ## Session ID
 
-When `redvig mcp` starts, it reads the active launcher once. If the launcher's core path is the
-running executable (compared after resolving links; case-insensitively on Windows), the launcher's
-installer ID becomes the **session ID**. Otherwise another install replaced the launcher between
-dispatch and startup: the session has no ID and is already stale, so its first check sends the
-restart notice.
+When `redvig mcp` starts, it reads the active launcher once:
+
+- no launcher, or a launcher without a valid installer ID: auto-update is off for this session, and
+  no restart notice is ever sent;
+- a valid ID and a core path that is the running executable (compared after resolving links;
+  case-insensitively on Windows): that ID is the **session ID**;
+- a valid ID and a different core path: another install replaced the launcher between dispatch and
+  startup. The session is already stale; its first check sends the restart notice.
 
 ## One check
 
-1. **Is this session stale?** Read the active launcher's installer ID and core path. If the ID
-   differs from the session ID, or the session has none, another process has installed an update:
-   send the restart notice once. This step comes before any download, so a failed download cannot
-   hide the notice. If the active launcher has no ID, stop.
+1. **Is this session stale?** Read the active launcher's installer ID. If it has no valid ID,
+   stop without a notice: there is no baseline to update from. If its ID differs from the session
+   ID, or the session started stale, another process has installed an update: send the restart
+   notice once, then go on. This step comes before any download, so a failed download cannot hide
+   the notice.
 2. **Download** `install.sh.sig`, then `install.sh` (the equivalent `.ps1` files on Windows), with a
    cache-busting query and a 30 s timeout. Store them privately under `update/`.
 3. **Verify** the signature over the script bytes. Then check the filename and recompute the script
@@ -44,9 +48,11 @@ restart notice.
 5. **Lock.** Try to take the per-home update lock without waiting: an exclusive OS file lock on
    `~/.redvig/update/update.lock` (`flock` on POSIX, `LockFileEx` on Windows). If another process
    holds it, stop; the next check tries again. Under the lock, re-read the active launcher's ID and
-   stop if it now equals the verified ID. Hold the lock until the installer and every process it
-   started are gone. The OS releases the lock if the holder dies, so it never goes stale. The
-   handle is not inherited by the installer.
+   stop if it has no valid ID or now equals the verified ID. The lock lives as long as the installer:
+   on POSIX the installer inherits the locked descriptor, so the lock stays held until the updater
+   and every process of the installer have closed it, even if `redvig mcp` dies first; on Windows
+   the Job Object below kills the installer when `redvig mcp` dies, and the OS then releases the
+   lock. A lock never goes stale.
 6. **Run** the verified bytes unchanged with stdin closed. Use `/bin/sh <file>` on POSIX and
    `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive
    -ExecutionPolicy Bypass -File <file>` on Windows. Keep the `.ps1` extension. Send output to the
@@ -79,7 +85,8 @@ The installed version keeps working whatever fails:
 
 | Failure | Result |
 |---|---|
-| No network, proxy, HTTP error, timeout | Nothing changes. Try again at the next check. |
+| No network, proxy, HTTP error, download timeout | Nothing changes. Try again at the next check. |
+| The installer times out | It is killed. If the launcher was already replaced, the update is installed (step 7); otherwise nothing changed and the next check retries. |
 | Bad signature, unknown key, bad header, wrong filename or script ID | The files are deleted and never run. |
 | A module download, hash check, or unpack fails | No partial directory gets its final name. The script stops before the handoff, so the launcher is unchanged. |
 | The new binary cannot start, or `install redvig` fails | The launcher still points at the old version and keeps the old script ID. The next check retries. |
