@@ -55,8 +55,8 @@ cli/
   `--//cli:release`; `//cli:effective_version` is what the core reads. Release eligibility is an
   explicit build input and is independent of the version label.
 - The generator never reads `//cli:effective_version`. Its **render version** comes from the
-  committed file `dist/install/release/version.txt`, and is `<major>-dev` while that file does not
-  exist. A release writes the file before rendering ([release-process.md](../distribution/release-process.md)),
+  committed file `dist/install/release/version.txt`, and is `<major>-dev` (the major from
+  `cli/VERSION`) while that file does not exist. A release writes the file before rendering ([release-process.md](../distribution/release-process.md)),
   so the release, Pages, and `//dist/install:release_match_test` render the same bytes from the same
   commit, whatever flags a local build or CI passes.
   CI stamping is tracked in [#8](https://github.com/jonnyzzz/redvig/issues/8).
