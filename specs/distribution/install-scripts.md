@@ -55,8 +55,8 @@ real scripts from test data.
   The POSIX v1 archives use `tar` and gzip support. Report missing tools before downloading.
 - For each module:
   1. If the target directory exists, skip the module.
-  2. Download into a new `binaries/.tmp.*` directory: `curl -fsSL --retry 3 --connect-timeout 30` or
-     `wget -q --tries=3`.
+  2. Download into a new `binaries/.tmp.*` directory: `curl -fsSL --retry 3 --connect-timeout 30 --max-time 900` or
+     `wget -q --tries=3 --timeout=60`. Every download has a bound, so an installer always ends.
   3. Check the SHA-256, unpack, and check `path`.
   4. Publish with one rename that refuses an existing target. Unpack into
      `"$staging/<target-name>"`, where `$staging` is the `binaries/.tmp.*` directory this run created,
@@ -81,7 +81,7 @@ real scripts from test data.
   on the .NET that base Windows 10 ships.) `REDVIG_OS` / `REDVIG_CPU` override both, for tests. If the
   platform is not in the baked table, the script prints one line `ERROR: redvig does not support
   <os>/<arch>` to stderr and exits 1, installing nothing.
-- Uses `Invoke-WebRequest -UseBasicParsing`, `Get-FileHash`, and `Expand-Archive`.
+- Uses `Invoke-WebRequest -UseBasicParsing -TimeoutSec 900`, `Get-FileHash`, and `Expand-Archive`.
 - Hands off with `$null | & $start install redvig`, passing the module variables and script ID
   for the child, and checks `$LASTEXITCODE` on the next line. Restore the temporary variables and
   add `~\.redvig\bin` to the current session's `$env:PATH` on success.

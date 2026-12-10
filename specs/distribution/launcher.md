@@ -16,16 +16,18 @@ exec '<core binary>' "$@"
 ```
 
 ```bat
-@echo off
-setlocal DisableDelayedExpansion
+@setlocal DisableDelayedExpansion& set "REDVIG_INSTALL_SCRIPT_ID="& set "REDVIG_MODULES=redvig"& set "REDVIG_MODULE_REDVIG=%~dp0..\binaries\<core dir>\redvig.exe"& "%~dp0..\binaries\<core dir>\redvig.exe" %*& goto :eof
 rem redvig launcher - managed by the redvig binary. Do not edit.
 rem redvig launcher version: <version>
 rem redvig installer id: <script-id>
-set "REDVIG_INSTALL_SCRIPT_ID="
-set "REDVIG_MODULES=redvig"
-set "REDVIG_MODULE_REDVIG=%~dp0..\binaries\<core dir>\redvig.exe"
-"%REDVIG_MODULE_REDVIG%" %*
 ```
+
+The Windows launcher is **one command line**, line 1, ending in `goto :eof`; the comments follow it
+and never run. `cmd.exe` reads a batch file by byte offset and reopens it by name, so an update that
+replaces `redvig.cmd` while a session runs must not leave anything for the old `cmd.exe` to read:
+line 1 is parsed whole before the core starts, and `goto :eof` ends the batch without reading
+further, keeping the core's exit code. The core path is written out on that line because `%VAR%`
+expands when the line is parsed, before its `set` runs.
 
 - **POSIX:** absolute paths as single-quoted literals (`'` is written as `'\''`). The file is UTF-8, so
   any home path works.

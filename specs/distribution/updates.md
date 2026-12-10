@@ -52,7 +52,10 @@ When `redvig mcp` starts, it reads the active launcher once:
    on POSIX the installer inherits the locked descriptor, so the lock stays held until the updater
    and every process of the installer have closed it, even if `redvig mcp` dies first; on Windows
    the Job Object below kills the installer when `redvig mcp` dies, and the OS then releases the
-   lock. A lock never goes stale.
+   lock. A lock never goes stale, because every installer ends: downloads are bounded
+   ([install-scripts.md](install-scripts.md)) and the one-hour limit kills the rest. The lock only
+   saves redundant work. Safety does not depend on it: two installers at once are safe by design,
+   because module publishing refuses an existing target and the launcher swap is atomic.
 6. **Run** the verified bytes unchanged with stdin closed. Use `/bin/sh <file>` on POSIX and
    `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive
    -ExecutionPolicy Bypass -File <file>` on Windows. Keep the `.ps1` extension. Send output to the

@@ -38,7 +38,7 @@ workflow's Layer 5 job for the exact publication commit SHA. The gate checks tha
   and the CPU) match, and the release workflow ran its `--version` on a runner of its own OS and CPU
   and saw the recorded version;
 - the rendered scripts match the candidate inputs and have valid script IDs;
-- for a signed release, both detached signatures verify with `redvig verify-script` from the
+- for a signed release (none before the signed updater ships), both detached signatures verify with `redvig verify-script` from the
   candidate's Linux x64 archive, whose embedded keys match `distribution/allowed_signers`;
 - once a verifier-equipped release has shipped, both signatures also verify with
   `redvig verify-script` from the previous release's Linux x64 archive, downloaded from its

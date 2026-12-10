@@ -103,7 +103,9 @@ runs in the binary with compiled-in keys.
   replaced between dispatch and startup gives no session ID and a restart notice at the first check;
 - a failed download still sends a pending restart notice;
 - the update lock: a second session that finds it held makes no install; the launcher ID is re-read
-  under the lock; a holder that dies releases it; the installer does not inherit the handle;
+  under the lock; on POSIX, after `redvig mcp` is killed mid-install, a second updater cannot take
+  the lock until the installer and its children have exited; on Windows, killing `redvig mcp` ends
+  the installer's Job Object and frees the lock;
 - after the installer exits, a launcher with the candidate ID or with a third ID reports the
   restart, and an unchanged launcher logs a failure;
 - a bad signature never spawns;
@@ -112,8 +114,6 @@ runs in the binary with compiled-in keys.
   after `logging/setLevel` above `notice`, it appears on stderr only;
 - startup with no launcher or no valid ID: no check, no notice; the ID removed while a check is in
   flight: no install;
-- the lock outlives a killed `redvig mcp` while its installer runs (POSIX), and the installer dies
-  with it (Windows);
 - while checks fail, the session keeps answering MCP requests without delay;
 - nothing but MCP frames appears on stdout, on every path.
 
@@ -191,8 +191,9 @@ Files reach containers through `docker cp` or a `docker build` context. The Linu
   enables the feature; a Layer 1 test checks that the release binary contains none of those variable
   names. Two trust paths: the updater trusts the signed-script endpoint only through
   `REDVIG_TEST_UPDATE_CA`; the installer it starts downloads archives with the lane's system trust,
-  which carries the fixture CA (the Layer 2 image, a temporary keychain on macOS,
-  `LocalMachine\Root` on Windows). The test:
+  which carries the fixture CA (the Layer 2 image; `CURL_CA_BUNDLE` in the lane's environment on
+  macOS, which needs no keychain or privileges; `LocalMachine\Root` on the Windows CI runner). The
+  test:
   install A; serve a signed B; start `redvig mcp`: B is installed, the launcher points at B, and the
   restart notice appears. Serve B again and it is skipped. Serve a script signed by an unknown
   key and it is rejected. A validly signed script with different bytes is eligible even if its
@@ -243,7 +244,9 @@ be a script.) The update tests run the updater fixture build, not the release ar
   argument containing a space) from Node `child_process.spawn`, from a Rust `std::process::Command` test,
   and from an interactive `cmd.exe`, with the supported argument characters; the core receives the same
   arguments and the exit code passes through. The caller's environment is unchanged afterwards. The
-  launcher is replaced while another `cmd.exe` runs it.
+  launcher is replaced, by one whose core path and version are longer and then by one whose are
+  shorter, while another `cmd.exe` is inside the core: that `cmd.exe` runs nothing else afterwards
+  and exits with the core's exit code.
 - Update end to end through `powershell.exe -File` on the downloaded `.ps1` in `~/.redvig/update/`,
   and the timeout test (child and grandchild killed).
 
@@ -259,8 +262,10 @@ them out of `//...`, and the release workflow is the only runner (its own filter
 - Download every module URL in the new scripts and compare hashes.
 - Each Linux core archive contains a static binary (`ldd` / `file` on the unpacked binary).
   The binary in each archive reports the CI-generated version recorded with the release.
-- Verify both signatures with `redvig verify-script` from the candidate's Linux x64 archive and,
-  once a verifier-equipped release has shipped, from the previous release's Linux x64 archive.
+- From the first signed release on, require both signatures and verify them with
+  `redvig verify-script` from the candidate's Linux x64 archive and, once a verifier-equipped release
+  has shipped, from the previous release's Linux x64 archive. Before it, no signature is published
+  and the archive and script-ID checks still apply.
 - Run each archive's `--version` on a runner of its own OS and CPU.
 - The CI checks before deploy ([release-process.md](release-process.md)).
 
