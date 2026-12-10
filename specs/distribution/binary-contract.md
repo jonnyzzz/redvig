@@ -90,7 +90,7 @@ exits 2. `redvig install` with no argument is a missing-argument usage error.
 - Whenever the binary writes an agent registration (a separate, explicit command), the Windows command
   is `cmd.exe /d /e:on /v:off /s /c ""%USERPROFILE%\.redvig\bin\redvig.cmd" mcp"` ([launcher.md](launcher.md)).
 - Replacing `redvig.cmd` while `cmd.exe` runs it works: `cmd.exe` opens the file with full sharing,
-  and the one-line launcher leaves nothing for the old `cmd.exe` to read ([launcher.md](launcher.md)).
+  and the fixed-size launcher leaves nothing partial for the old `cmd.exe` to read ([launcher.md](launcher.md)).
 - The install script also adds the directory to the current PowerShell session ([install-scripts.md](install-scripts.md)).
 
 ## 3. Auto-update

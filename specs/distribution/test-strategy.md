@@ -243,11 +243,14 @@ be a script.) The update tests run the updater fixture build, not the release ar
   `"Environment"`.
 - **`redvig.cmd`:** run as `cmd.exe /d /e:on /v:off /s /c ""%USERPROFILE%\.redvig\bin\redvig.cmd" <args>"` (with a spaced profile and an
   argument containing a space) from Node `child_process.spawn`, from a Rust `std::process::Command` test,
-  from an interactive `cmd.exe`, and from `cmd.exe /e:off` (extensions off), with the supported argument characters; the core receives the same
+  and, as the launcher itself, from an interactive `cmd.exe` and from `cmd.exe /e:off` (extensions
+  off); with the supported argument characters, and with a profile path containing a literal
+  `%NAME%` pair; the core receives the same
   arguments and the exit code passes through (0, 1, and 42). Every launcher written is 1024 bytes
   with line 2 at byte 256. The caller's environment is unchanged afterwards. The
   launcher is replaced, by one whose core path and version are longer and then by one whose are
-  shorter, while another `cmd.exe` is inside the core, which then exits 42: that `cmd.exe` runs
+  shorter, and between launchers with and without an installer ID, in both directions, while another
+  `cmd.exe` is inside the core, which then exits 42: that `cmd.exe` runs
   nothing else afterwards and exits 42.
 - Update end to end through `powershell.exe -File` on the downloaded `.ps1` in `~/.redvig/update/`,
   and the timeout test (child and grandchild killed).

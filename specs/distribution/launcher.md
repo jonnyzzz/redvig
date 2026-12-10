@@ -52,7 +52,9 @@ whose lines do not fit.
   Everything after `/c` is **one** argument wrapped in an extra pair of quotes, which `/s` makes `cmd`
   strip exactly, so a quoted launcher path and quoted arguments both survive. `%USERPROFILE%` is written
   literally and expanded once by that `cmd.exe`, so a profile path containing `%` is never expanded
-  a second time. Programs pass that
+  a second time. This form is for programs that start a process directly. At an interactive
+  `cmd.exe` prompt, which would expand the string once more, run the launcher itself:
+  `redvig <args>` from `PATH`, or `"%USERPROFILE%\.redvig\bin\redvig.cmd" <args>`. Programs pass that
   string as a single argument (Node: `windowsVerbatimArguments: true`). This is the form written into
   agent configuration. `%*` then passes the arguments unchanged if they use only letters, digits,
   spaces (inside a pair of quotes), `-`, `=`, `/`, `\`, `:`, and `.`. Arguments with `%`, `!`, `&`, `|`, `^`, or embedded `"` are not supported.
@@ -61,5 +63,5 @@ The installer ID is recorded only in the `redvig installer id:` comment, which t
 back from the file. The launcher never exports it. It clears any inherited `REDVIG_INSTALL_SCRIPT_ID`
 before starting the core, so a process started through the launcher, and every child of that
 process, never sees an installer ID. The only source of the variable is an install script handing off
-to its own child. Without a recorded ID, the comment line is left out. The launcher version is for
+to its own child. Without a recorded ID, the POSIX comment line is left out; on Windows only the `redvig installer id:` field is left out of line 1, whose padding keeps it at 256 bytes. The launcher version is for
 display. See `install redvig` in [binary-contract.md](binary-contract.md).
