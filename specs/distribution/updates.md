@@ -49,13 +49,13 @@ When `redvig mcp` starts, it reads the active launcher once:
    `~/.redvig/update/update.lock` (`flock` on POSIX, `LockFileEx` on Windows). If another process
    holds it, stop; the next check tries again. Under the lock, re-read the active launcher's ID and
    stop if it has no valid ID or now equals the verified ID. The lock and the one-hour deadline
-   always have an owner that outlives the installer:
+   always belong to a process that outlives `redvig mcp` or kills the installer with it:
    - **POSIX:** `redvig mcp` does not run the installer itself. It starts a **supervisor**, the same
      core binary in the internal mode `redvig update-run <file>`, as the leader of a new session.
-     The supervisor takes the lock and does steps 6 and 7 under it: it runs the installer,
+     The supervisor does this step itself, then steps 6 and 7 under the lock: it runs the installer,
      enforces the deadline, kills the installer's process group, reads the launcher, and removes
      the downloads. Then it releases the lock and exits with the outcome (`0` installed, `3`
-     superseded, `1` failed); `redvig mcp` waits for it and sends the notice. If `redvig mcp` dies,
+     superseded, `1` failed, `2` skipped because the lock was held or the ID check stopped); `redvig mcp` waits for it and sends the notice. If `redvig mcp` dies,
      the supervisor carries on to the end. Only the supervisor holds the lock; the installer does
      not inherit it.
    - **Windows:** `redvig mcp` holds the lock and the Job Object. If it dies, kill-on-close ends the
