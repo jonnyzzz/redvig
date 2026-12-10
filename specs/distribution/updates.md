@@ -48,12 +48,18 @@ When `redvig mcp` starts, it reads the active launcher once:
 5. **Lock.** Try to take the per-home update lock without waiting: an exclusive OS file lock on
    `~/.redvig/update/update.lock` (`flock` on POSIX, `LockFileEx` on Windows). If another process
    holds it, stop; the next check tries again. Under the lock, re-read the active launcher's ID and
-   stop if it has no valid ID or now equals the verified ID. The lock lives as long as the installer:
-   on POSIX the installer inherits the locked descriptor, so the lock stays held until the updater
-   and every process of the installer have closed it, even if `redvig mcp` dies first; on Windows
-   the Job Object below kills the installer when `redvig mcp` dies, and the OS then releases the
-   lock. A lock never goes stale, because every installer ends: downloads are bounded
-   ([install-scripts.md](install-scripts.md)) and the one-hour limit kills the rest. The lock only
+   stop if it has no valid ID or now equals the verified ID. The lock and the one-hour deadline
+   always have an owner that outlives the installer:
+   - **POSIX:** `redvig mcp` does not run the installer itself. It starts a **supervisor**, the same
+     core binary in the internal mode `redvig update-run <file>`, as the leader of a new session.
+     The supervisor takes the lock, runs step 6, enforces the deadline, kills the installer's
+     process group, releases the lock, and exits; `redvig mcp` waits for it and then reports. If
+     `redvig mcp` dies, the supervisor carries on to the end. Only the supervisor holds the lock;
+     the installer does not inherit it.
+   - **Windows:** `redvig mcp` holds the lock and the Job Object. If it dies, kill-on-close ends the
+     installer and the OS releases the lock.
+
+   So a lock never goes stale: whatever dies, the installer ends within the hour. The lock only
    saves redundant work. Safety does not depend on it: two installers at once are safe by design,
    because module publishing refuses an existing target and the launcher swap is atomic.
 6. **Run** the verified bytes unchanged with stdin closed. Use `/bin/sh <file>` on POSIX and

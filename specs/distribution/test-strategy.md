@@ -104,7 +104,8 @@ runs in the binary with compiled-in keys.
 - a failed download still sends a pending restart notice;
 - the update lock: a second session that finds it held makes no install; the launcher ID is re-read
   under the lock; on POSIX, after `redvig mcp` is killed mid-install, a second updater cannot take
-  the lock until the installer and its children have exited; on Windows, killing `redvig mcp` ends
+  the lock until the supervisor has ended the installer, and with a hanging installer it can take
+  it right after the (test-shortened) deadline; on Windows, killing `redvig mcp` ends
   the installer's Job Object and frees the lock;
 - after the installer exits, a launcher with the candidate ID or with a third ID reports the
   restart, and an unchanged launcher logs a failure;
@@ -242,7 +243,7 @@ be a script.) The update tests run the updater fixture build, not the release ar
   `"Environment"`.
 - **`redvig.cmd`:** run as `cmd.exe /d /s /c ""...\redvig.cmd" <args>"` (with a spaced profile and an
   argument containing a space) from Node `child_process.spawn`, from a Rust `std::process::Command` test,
-  and from an interactive `cmd.exe`, with the supported argument characters; the core receives the same
+  from an interactive `cmd.exe`, and from `cmd.exe /e:off` (extensions off), with the supported argument characters; the core receives the same
   arguments and the exit code passes through. The caller's environment is unchanged afterwards. The
   launcher is replaced, by one whose core path and version are longer and then by one whose are
   shorter, while another `cmd.exe` is inside the core: that `cmd.exe` runs nothing else afterwards
