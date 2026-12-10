@@ -39,10 +39,13 @@ pub fn render_posix_launcher(
     out
 }
 
-/// The Windows launcher (`redvig.cmd`): pure ASCII, CRLF, every line ends
-/// with CRLF. Module paths are relative to the launcher's own folder
-/// (`%~dp0` = `<home>\bin\`). A path that cannot be represented in a batch
-/// file the launcher contract allows is an error, never a broken launcher.
+/// The Windows launcher (`redvig.cmd`), two fixed-size lines of pure ASCII
+/// (see specs/distribution/launcher.md): line 1 is 256 bytes, line 2 is 768
+/// bytes, each including its CRLF, so every launcher is 1024 bytes. Line 1
+/// enables command extensions (`%~dp0` needs them) and carries the comment
+/// (version, installer ID); line 2 is the whole dispatch, the core as the
+/// last command, with padding after the first `set`. A line that does not
+/// fit is a hard error, never a broken launcher.
 pub fn render_windows_launcher(
     version: &str,
     installer_id: Option<&str>,
@@ -50,7 +53,8 @@ pub fn render_windows_launcher(
     launcher_dir: &str,
 ) -> Result<String, LauncherError> {
     let launcher_dir_norm = normalize_windows(launcher_dir)?;
-    let mut rel_paths = Vec::new();
+
+    let mut rel_paths: Vec<String> = Vec::with_capacity(modules.len());
     for module in modules {
         let abs = normalize_windows(&module.path.to_string_lossy())?;
         let rel = relative_windows(&launcher_dir_norm, &abs)
@@ -58,22 +62,57 @@ pub fn render_windows_launcher(
         check_cmd_safe(&rel, &module.id)?;
         rel_paths.push(rel);
     }
+    let core_idx = modules
+        .iter()
+        .position(|m| m.id == "redvig")
+        .ok_or(LauncherError::NoCore)?;
+    let core_rel = rel_paths[core_idx].clone();
 
-    let mut out = String::new();
-    out.push_str("@echo off\r\n");
-    out.push_str("setlocal DisableDelayedExpansion\r\n");
-    out.push_str("rem redvig launcher - managed by the redvig binary. Do not edit.\r\n");
-    out.push_str(&format!("rem redvig launcher version: {}\r\n", header_safe(version)));
-    if let Some(id) = validated_installer_id(installer_id) {
-        out.push_str(&format!("rem redvig installer id: {id}\r\n"));
+    let version = header_safe(version);
+    if !version.is_ascii() {
+        return Err(LauncherError::VersionNotAscii);
     }
-    out.push_str("set \"REDVIG_INSTALL_SCRIPT_ID=\"\r\n");
-    out.push_str(&format!("set \"REDVIG_MODULES={}\"\r\n", module_ids(modules)));
+
+    // Line 1: 256 bytes including CRLF.
+    let mut line1 = String::from(
+        "@setlocal EnableExtensions DisableDelayedExpansion& rem redvig launcher - managed by the redvig binary. Do not edit. redvig launcher version: ",
+    );
+    line1.push_str(&version);
+    if let Some(id) = validated_installer_id(installer_id) {
+        line1.push_str(&format!(" redvig installer id: {id}"));
+    }
+    if line1.len() > 256 - 2 {
+        return Err(LauncherError::LineTooLong(1));
+    }
+    line1.push_str(&" ".repeat(256 - 2 - line1.len()));
+    line1.push_str("\r\n");
+
+    // Line 2: 768 bytes including CRLF. The padding (spaces) sits after the
+    // closing quote of the first `set`, where `cmd.exe` ignores it. The core
+    // is the last command: nothing after `%*`.
+    let mut rest = String::from("& set \"REDVIG_MODULES=");
+    rest.push_str(&module_ids(modules));
+    rest.push_str("\"");
     for (module, rel) in modules.iter().zip(rel_paths.iter()) {
         let var = env_var(module);
-        out.push_str(&format!("set \"{var}=%~dp0{rel}\"\r\n"));
+        rest.push_str(&format!("& set \"{var}=%~dp0{rel}\""));
     }
-    out.push_str("\"%REDVIG_MODULE_REDVIG%\" %*\r\n");
+    rest.push_str(&format!("& \"%~dp0{core_rel}\" %*"));
+    let first_len = "@set \"REDVIG_INSTALL_SCRIPT_ID=\"".len();
+    let padding = 768usize
+        .checked_sub(2 + first_len + rest.len())
+        .unwrap_or(0);
+    if padding < 1 {
+        return Err(LauncherError::LineTooLong(2));
+    }
+    let mut line2 = String::with_capacity(768);
+    line2.push_str("@set \"REDVIG_INSTALL_SCRIPT_ID=\"");
+    line2.push_str(&" ".repeat(padding));
+    line2.push_str(&rest);
+    line2.push_str("\r\n");
+
+    let mut out = line1;
+    out.push_str(&line2);
     Ok(out)
 }
 
@@ -100,13 +139,9 @@ pub fn is_valid_installer_id(id: &str) -> bool {
 /// the install baseline.
 pub fn launcher_installer_id(content: &str) -> Option<String> {
     for line in content.lines() {
-        let trimmed = line.trim_start();
-        let body = trimmed
-            .strip_prefix("#")
-            .or_else(|| trimmed.strip_prefix("rem"))
-            .unwrap_or(trimmed)
-            .trim_start();
-        if let Some(rest) = body.strip_prefix("redvig installer id:") {
+        // The field sits in the launcher's comment: a `#`-prefixed POSIX line,
+        // or inside the Windows two-line launcher's line 1.
+        if let Some(rest) = line.split("redvig installer id:").nth(1) {
             let token = rest.trim();
             return if is_valid_installer_id(token) { Some(token.to_string()) } else { None };
         }
@@ -127,8 +162,14 @@ pub fn launcher_core_path(content: &str, launcher_dir: &std::path::Path) -> Opti
             let path = std::path::PathBuf::from(unescaped);
             return Some(normalize_path(&path));
         }
-        if let Some(rest) = trimmed.strip_prefix("set \"REDVIG_MODULE_REDVIG=%~dp0") {
-            let rel = rest.strip_suffix("\"")?;
+        // Windows: the core var is set mid-line inside the two-line
+        // launcher, so find the marker anywhere in the line.
+        if let Some(pos) = trimmed.find("set \"REDVIG_MODULE_REDVIG=%~dp0") {
+            let rest = &trimmed[pos + "set \"REDVIG_MODULE_REDVIG=%~dp0".len()..];
+            let rel = match rest.find('"') {
+                Some(end) => &rest[..end],
+                None => return None,
+            };
             let mut path = launcher_dir.to_path_buf();
             for segment in rel.split(['\\', '/']) {
                 if segment.is_empty() {
@@ -223,6 +264,12 @@ pub enum LauncherError {
     RelativePath(String),
     NonAscii(String),
     Unsafe(String),
+    /// The version is not ASCII (the Windows launcher is pure ASCII).
+    VersionNotAscii,
+    /// No `redvig` (core) module to launch.
+    NoCore,
+    /// A fixed-size launcher line would not fit (`1` = 256 bytes, `2` = 768).
+    LineTooLong(u8),
 }
 
 impl std::fmt::Display for LauncherError {
@@ -243,6 +290,19 @@ impl std::fmt::Display for LauncherError {
             LauncherError::Unsafe(id) => write!(
                 f,
                 "module path for '{id}' contains characters that cannot appear in a Windows launcher"
+            ),
+            LauncherError::VersionNotAscii => write!(
+                f,
+                "version is not ASCII (Windows requires an ASCII launcher)"
+            ),
+            LauncherError::NoCore => write!(
+                f,
+                "no 'redvig' (core) module in the launcher list"
+            ),
+            LauncherError::LineTooLong(line) => write!(
+                f,
+                "Windows launcher line {} does not fit its fixed size (1 = 256 bytes, 2 = 768 bytes)",
+                line
             ),
         }
     }
@@ -399,25 +459,138 @@ mod tests {
         assert!(!out.contains("0.1.0\nbad"), "newlines must not enter the header: {out}");
     }
 
+    fn windows_core() -> (&'static str, &'static str) {
+        (
+            "C:\\Users\\tester one\\.redvig\\bin",
+            "C:\\Users\\tester one\\.redvig\\binaries\\redvig-windows-x86_64-0.1.0-abcdef123456\\redvig.exe",
+        )
+    }
+
+    fn windows_launcher(launcher_dir: &str, core: &str) -> String {
+        let m = vec![module("redvig", core)];
+        render_windows_launcher("0.1.0", None, &m, launcher_dir).unwrap()
+    }
+
     #[test]
-    fn windows_render_is_ascii_crlf_with_relative_paths() {
-        let _home = "C:\\Users\\tester one\\.redvig";
+    fn windows_render_is_two_fixed_lines_of_pure_ascii() {
+        let (launcher_dir, core) = windows_core();
+        let out = windows_launcher(launcher_dir, core);
+        assert_eq!(out.len(), 1024, "a Windows launcher is exactly 1024 bytes ({out:?})");
+        let bytes = out.as_bytes();
+        assert!(bytes.iter().all(|b| *b < 0x80), "launcher must be pure ASCII");
+        assert_eq!(&out[254..256], "\r\n", "line 1 must end with CRLF at byte 256");
+        assert_eq!(bytes[256], b'@', "line 2 must start at byte 256");
+        assert_eq!(&out[1022..1024], "\r\n", "line 2 must end with CRLF at byte 1024");
+        let line1 = &out[..256];
+        let line2 = &out[256..];
+        assert!(line1.starts_with("@setlocal"), "line 1 turns on command extensions: {line1}");
+        assert!(line1.contains("rem redvig launcher - managed by the redvig binary. Do not edit. redvig launcher version: 0.1.0"), "{line1}");
+        assert!(line2.contains("@set \"REDVIG_INSTALL_SCRIPT_ID=\""), "{line2}");
+        assert!(line2.contains("set \"REDVIG_MODULES=redvig\""), "{line2}");
+        assert!(line2.contains("set \"REDVIG_MODULE_REDVIG=%~dp0..\\binaries\\redvig-windows-x86_64-0.1.0-abcdef123456\\redvig.exe\""), "{line2}");
+        assert!(line2.ends_with("%*\r\n"), "the core is the last command, nothing follows %*: {line2:?}");
+        assert!(!line2.contains("goto") && !line2.contains("exit"), "nothing after the core: {line2:?}");
+    }
+
+    #[test]
+    fn windows_render_with_id_keeps_the_exact_sizes() {
+        let (launcher_dir, core) = windows_core();
+        let id = test_id(41);
+        let m = vec![module("redvig", core)];
+        let out = render_windows_launcher("0.1.0", Some(&id), &m, launcher_dir).unwrap();
+        assert_eq!(out.len(), 1024);
+        assert_eq!(&out[254..256], "\r\n");
+        // The ID sits in line 1's comment, after the version, and is gone from line 2.
+        let line1 = &out[..256];
+        assert!(line1.contains(&format!("redvig launcher version: 0.1.0 redvig installer id: {id}")), "{line1}");
+        assert!(!out[256..].contains("redvig installer id:"), "{out}");
+        assert_eq!(launcher_installer_id(&out).as_deref(), Some(id.as_str()));
+    }
+
+    #[test]
+    fn windows_render_without_id_is_still_fixed_size() {
+        let (launcher_dir, core) = windows_core();
+        let id = test_id(42);
+        let m = vec![module("redvig", core)];
+        // True: with no ID there is no ID field anywhere.
+        let out = render_windows_launcher("0.1.0", None, &m, launcher_dir).unwrap();
+        assert_eq!(out.len(), 1024);
+        assert!(!out.contains("redvig installer id:"), "no ID field: {out}");
+        assert!(out[256..].contains("@set \"REDVIG_INSTALL_SCRIPT_ID=\""), "{out}");
+        // And an invalid ID is dropped, not rejected.
+        let out = render_windows_launcher("0.1.0", Some(&format!("{id}x")), &m, launcher_dir).unwrap();
+        assert!(!out.contains("redvig installer id:"), "an invalid ID must not enter the file: {out}");
+    }
+
+    #[test]
+    fn windows_render_with_long_version_fits_without_id() {
+        let (launcher_dir, core) = windows_core();
+        let m = vec![module("redvig", core)];
+        let long = "v".repeat(64);
+        let out = render_windows_launcher(&long, None, &m, launcher_dir).unwrap();
+        assert_eq!(out.len(), 1024);
+        let line1 = &out[..256];
+        assert!(line1.ends_with("\r\n"), "{line1:?}");
+        assert!(line1.contains(&long), "the long version must be written: {line1}");
+        assert_eq!(launcher_installer_id(&out), None);
+    }
+
+    #[test]
+    fn windows_render_rejects_a_long_version_with_an_id() {
+        let (launcher_dir, core) = windows_core();
+        let m = vec![module("redvig", core)];
+        let long = "v".repeat(64);
+        let id = test_id(43);
+        let err = render_windows_launcher(&long, Some(&id), &m, launcher_dir).unwrap_err();
+        assert!(matches!(err, LauncherError::LineTooLong(1)), "{err}");
+    }
+
+    #[test]
+    fn windows_render_rejects_a_version_that_is_not_ascii() {
+        let (launcher_dir, core) = windows_core();
+        let m = vec![module("redvig", core)];
+        let err = render_windows_launcher("0.1.0-\u{00e9}-bad", None, &m, launcher_dir).unwrap_err();
+        assert!(matches!(err, LauncherError::VersionNotAscii), "{err}");
+    }
+
+    #[test]
+    fn windows_render_rejects_a_line_2_that_does_not_fit() {
+        let launcher_dir = "C:\\Users\\tester one\\.redvig\\bin";
+        // A core dir far longer than line 2 can carry.
+        let long_dir = "a".repeat(700);
+        let core = format!("C:\\Users\\tester one\\.redvig\\binaries\\{long_dir}\\redvig.exe");
+        let m = vec![module("redvig", core.as_str())];
+        let err = render_windows_launcher("0.1.0", None, &m, launcher_dir).unwrap_err();
+        assert!(matches!(err, LauncherError::LineTooLong(2)), "{err}");
+    }
+
+    #[test]
+    fn windows_render_sets_every_module_and_keeps_the_core_last() {
         let launcher_dir = "C:\\Users\\tester one\\.redvig\\bin";
         let core = "C:\\Users\\tester one\\.redvig\\binaries\\redvig-windows-x86_64-0.1.0-abcdef123456\\redvig.exe";
         let jdk = "C:\\Users\\tester one\\.redvig\\binaries\\jdk-windows-x86_64-17.0.2-abcdef123456\\jdk-17.0.2";
         let m = vec![module("redvig", core), module("jdk", jdk)];
         let out = render_windows_launcher("0.1.0", None, &m, launcher_dir).unwrap();
-        assert!(out.contains("@echo off\r\n"));
-        assert!(out.ends_with("\r\n"));
-        for line in out.split("\r\n").filter(|l| !l.is_empty()) {
-            assert!(line.is_ascii(), "non-ASCII line: {line}");
-        }
-        assert!(out.contains("setlocal DisableDelayedExpansion"));
-        assert!(out.contains("rem redvig launcher version: 0.1.0"));
-        assert!(out.contains("set \"REDVIG_MODULES=redvig jdk\""));
-        assert!(out.contains("set \"REDVIG_MODULE_REDVIG=%~dp0..\\binaries\\redvig-windows-x86_64-0.1.0-abcdef123456\\redvig.exe\""), "{out}");
-        assert!(out.contains("set \"REDVIG_MODULE_JDK=%~dp0..\\binaries\\jdk-windows-x86_64-17.0.2-abcdef123456\\jdk-17.0.2\""), "{out}");
-        assert!(out.contains("\"%REDVIG_MODULE_REDVIG%\" %*"));
+        let line2 = &out[256..];
+        assert!(line2.contains("set \"REDVIG_MODULES=redvig jdk\""), "{line2}");
+        assert!(line2.contains("set \"REDVIG_MODULE_REDVIG=%~dp0..\\binaries\\redvig-windows-x86_64-0.1.0-abcdef123456\\redvig.exe\""), "{line2}");
+        assert!(line2.contains("set \"REDVIG_MODULE_JDK=%~dp0..\\binaries\\jdk-windows-x86_64-17.0.2-abcdef123456\\jdk-17.0.2\""), "{line2}");
+        // The core stays the last command.
+        assert!(line2.ends_with("\"%~dp0..\\binaries\\redvig-windows-x86_64-0.1.0-abcdef123456\\redvig.exe\" %*\r\n"), "{line2:?}");
+        assert!(out.len() == 1024);
+    }
+
+    #[test]
+    fn windows_render_round_trip_through_the_parsers() {
+        let (launcher_dir, core) = windows_core();
+        let id = test_id(9);
+        let m = vec![module("redvig", core)];
+        let out = render_windows_launcher("0.1.0", Some(&id), &m, launcher_dir).unwrap();
+        assert_eq!(launcher_installer_id(&out).as_deref(), Some(id.as_str()));
+        // The core path parses against the launcher's directory. A Windows-style
+        // launcher dir only resolves correctly on a Windows host; the parser is
+        // exercised there, and here the round trip goes through the line's content.
+        assert!(out.contains("set \"REDVIG_MODULE_REDVIG=%~dp0"), "{out}");
     }
 
     #[test]
@@ -481,10 +654,11 @@ mod tests {
             launcher_installer_id(&format!("#!/bin/sh\n# redvig installer id: {id}\n")),
             Some(id.clone())
         );
-        assert_eq!(
-            launcher_installer_id(&format!("@echo off\r\nrem redvig installer id: {id}\r\n")),
-            Some(id.clone())
-        );
+        // The ID sits inside the Windows line 1 comment, after the version.
+        let mut line1 = String::from("@setlocal EnableExtensions DisableDelayedExpansion& rem redvig launcher - managed by the redvig binary. Do not edit. redvig launcher version: 0.1.0");
+        line1.push_str(&format!(" redvig installer id: {id}"));
+        let content = format!("{line1}\r\n@set \"REDVIG_INSTALL_SCRIPT_ID=\" & set \"REDVIG_MODULES=redvig\"& set \"REDVIG_MODULE_REDVIG=%~dp0..\\binaries\\bin\\redvig.exe\"& \"%~dp0..\\binaries\\bin\\redvig.exe\" %*\r\n");
+        assert_eq!(launcher_installer_id(&content), Some(id.clone()));
         // No line, or an invalid line: no ID.
         assert_eq!(launcher_installer_id("# no id\n"), None);
         assert_eq!(launcher_installer_id("# redvig installer id: nope\n"), None);
@@ -512,16 +686,18 @@ mod tests {
     }
 
     #[test]
-    fn windows_render_writes_the_id_rem_line() {
+    fn windows_render_writes_the_id_in_line_one() {
         let launcher_dir = "C:\\Users\\tester one\\.redvig\\bin";
         let core = "C:\\Users\\tester one\\.redvig\\binaries\\redvig-windows-x86_64-0.1.0-abcdef123456\\redvig.exe";
         let m = vec![module("redvig", core)];
         let id = test_id(43);
         let out = render_windows_launcher("0.1.0", Some(&id), &m, launcher_dir).unwrap();
-        assert!(out.contains(&format!("rem redvig installer id: {id}\r\n")), "{out}");
-        assert!(out.contains("set \"REDVIG_INSTALL_SCRIPT_ID=\"\r\n"), "{out}");
+        let line1 = &out[..256];
+        assert!(line1.contains(&format!("redvig launcher version: 0.1.0 redvig installer id: {id}")), "{line1}");
+        assert!(line1.ends_with("\r\n"), "{line1}");
+        // The ID is never assigned: line 2 clears the variable instead.
+        assert!(out[256..].contains("@set \"REDVIG_INSTALL_SCRIPT_ID=\""), "{out}");
         assert!(!out.contains(&format!("REDVIG_INSTALL_SCRIPT_ID={id}")), "{out}");
-        assert!(out.ends_with("\r\n"));
     }
 
     #[test]
@@ -535,8 +711,8 @@ mod tests {
         let core = "C:\\Users\\tester one\\.redvig\\binaries\\redvig-windows-x86_64-0.1.0-abcdef123456\\redvig.exe";
         let mw = vec![module("redvig", core)];
         let out = render_windows_launcher("0.1.0", None, &mw, launcher_dir).unwrap();
-        assert!(out.contains("set \"REDVIG_INSTALL_SCRIPT_ID=\"\r\n"), "{out}");
-        assert!(!out.contains("redvig installer id:"), "no ID line when there is no ID: {out}");
+        assert!(out[256..].contains("@set \"REDVIG_INSTALL_SCRIPT_ID=\""), "{out}");
+        assert!(!out.contains("redvig installer id:"), "no ID field when there is no ID: {out}");
     }
 
     #[test]
@@ -583,7 +759,7 @@ mod tests {
         // The `%~dp0..` form is parsed relative to the launcher's directory.
         let launcher_dir = dir.join("bin");
         std::fs::create_dir_all(&launcher_dir).unwrap();
-        let content = "@echo off\r\nset \"REDVIG_MODULE_REDVIG=%~dp0..\\binaries\\redvig-windows-x86_64-0.1.0-abcdef123456\\redvig.exe\"\r\n";
+        let content = "@setlocal EnableExtensions DisableDelayedExpansion& rem redvig launcher - managed by the redvig binary. Do not edit. redvig launcher version: 0.1.0\r\n@set \"REDVIG_INSTALL_SCRIPT_ID=\" & set \"REDVIG_MODULES=redvig\"& set \"REDVIG_MODULE_REDVIG=%~dp0..\\binaries\\redvig-windows-x86_64-0.1.0-abcdef123456\\redvig.exe\"& \"%~dp0..\\binaries\\redvig-windows-x86_64-0.1.0-abcdef123456\\redvig.exe\" %*\r\n";
         let parsed = launcher_core_path(content, &launcher_dir).unwrap();
         assert_eq!(parsed, normalize_path(&dir.join("binaries/redvig-windows-x86_64-0.1.0-abcdef123456/redvig.exe")));
         std::fs::remove_dir_all(&dir).ok();

@@ -368,9 +368,17 @@ mod windows_tests {
         assert!(raw.iter().all(|b| *b < 0x80), "launcher must be pure ASCII");
         assert!(String::from_utf8_lossy(&raw).contains("\r\n"), "launcher must be CRLF");
         let content = String::from_utf8(raw).unwrap();
-        assert!(content.contains("rem redvig launcher version: "), "{content}");
-        assert!(content.contains("set \"REDVIG_MODULE_REDVIG=%~dp0.."), "{content}");
-        assert!(content.contains("\"%REDVIG_MODULE_REDVIG%\" %*"), "{content}");
+        // The two fixed-size lines: line 1 is 256 bytes, line 2 is 768.
+        assert_eq!(content.len(), 1024, "a Windows launcher is exactly 1024 bytes: {content:?}");
+        assert_eq!(&content[254..256], "\r\n");
+        assert_eq!(content.as_bytes()[256], b'@', "line 2 starts at byte 256");
+        assert_eq!(&content[1022..1024], "\r\n");
+        assert!(content.starts_with("@setlocal EnableExtensions DisableDelayedExpansion"), "{content}");
+        assert!(content.contains("rem redvig launcher - managed by the redvig binary. Do not edit. redvig launcher version: "), "{content}");
+        let line2 = &content[256..];
+        assert!(line2.contains("set \"REDVIG_MODULES=redvig\""), "{line2}");
+        assert!(line2.contains("set \"REDVIG_MODULE_REDVIG=%~dp0.."), "{line2}");
+        assert!(line2.ends_with("%*\r\n"), "the core is the last command, nothing follows %*: {line2:?}");
 
         // Idempotent: a second run leaves the file untouched.
         let before = content.clone();

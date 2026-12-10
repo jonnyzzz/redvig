@@ -67,11 +67,15 @@ pub fn launcher_file_name(platform: Platform) -> &'static str {
     }
 }
 
-/// The MCP command line the user should register an agent with.
+/// The MCP command line the user should register an agent with. The Windows
+/// form is the literal registration string from the spec: `%USERPROFILE%` is
+/// never expanded by the binary, and the core path is relative to it.
 pub fn mcp_command_line(platform: Platform, launcher: &Path) -> String {
     match platform {
         Platform::Posix => format!("{} mcp", launcher.display()),
-        Platform::Windows => format!("cmd.exe /d /s /c \"\"{}\" mcp\"", launcher.display()),
+        Platform::Windows => {
+            "cmd.exe /d /e:on /v:off /s /c \"\"%USERPROFILE%\\.redvig\\bin\\redvig.cmd\" mcp\"".to_string()
+        }
     }
 }
 
@@ -528,13 +532,17 @@ mod tests {
     }
 
     #[test]
-    fn windows_layout_info_line() {
+    fn windows_layout_info_line_is_the_literal_registration_command() {
         let home = temp_dir("windows-info");
         let launcher = home.join("bin/redvig.cmd");
         let cmd = mcp_command_line(Platform::Windows, &launcher);
-        assert!(cmd.starts_with("cmd.exe /d /s /c \"\""), "{cmd}");
-        assert!(cmd.contains("redvig.cmd"));
-        assert!(cmd.ends_with("\" mcp\""), "{cmd}");
+        assert_eq!(
+            cmd,
+            "cmd.exe /d /e:on /v:off /s /c \"\"%USERPROFILE%\\.redvig\\bin\\redvig.cmd\" mcp\""
+        );
+        // %USERPROFILE% is never expanded: the launcher's real path must
+        // not appear in the registration line.
+        assert!(!cmd.contains(&home.display().to_string()), "{cmd}");
         std::fs::remove_dir_all(&home).ok();
     }
 }
