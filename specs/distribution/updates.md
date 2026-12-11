@@ -67,12 +67,23 @@ When `redvig mcp` starts, it reads the active launcher once:
    saves redundant work. Safety does not depend on it: two installers at once are safe by design,
    because module publishing refuses an existing target and the launcher swap is atomic.
 6. **Run** the verified bytes unchanged with stdin closed, in `~/.redvig/update/` as the working
-   directory, with a fixed `PATH` instead of the inherited one: `/usr/bin:/bin:/usr/sbin:/sbin` on
-   POSIX, and `%SystemRoot%\System32;%SystemRoot%;%SystemRoot%\System32\WindowsPowerShell\v1.0` on
-   Windows. An agent started from a checkout (for example through `npm exec`) can have
-   checkout-controlled directories first on its `PATH`; the installer never resolves `curl`, `tar`,
-   or any other tool from them. Use `/bin/sh <file>` on POSIX and
-   `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive
+   directory, with a **new environment** built from an allowlist instead of the inherited one. An
+   agent started from a checkout (for example through `npm exec`) can carry checkout-controlled
+   `PATH` entries, `TAR_OPTIONS`, `PSModulePath`, and similar inputs; none of them reach the
+   installer.
+   - Copied when set: `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*`, `TZ`, `TMPDIR`, `http_proxy`,
+     `https_proxy`, `no_proxy` and their upper-case forms; on Windows also `USERPROFILE`,
+     `USERNAME`, `LOCALAPPDATA`, `APPDATA`, `TEMP`, `TMP`, and `PROCESSOR_ARCHITECTURE`.
+   - Set by the updater: `PATH` is `/usr/bin:/bin:/usr/sbin:/sbin` on POSIX. On Windows, the system
+     directory comes from `GetSystemDirectoryW` and the Windows directory from
+     `GetSystemWindowsDirectoryW`, never from inherited variables: `SystemRoot` and `windir` are
+     that directory, `PATH` is the system directory, the Windows directory, and the system
+     PowerShell directory, `PSModulePath` is only the system PowerShell `Modules` directory, and
+     `powershell.exe` is started by its absolute path under the system directory.
+   - `REDVIG_UPDATE=1`, which tells `install redvig` to skip the `PATH` registration step: the first
+     install already did it, and the fixed `PATH` would make it look missing.
+   Everything else is dropped. Use `/bin/sh <file>` on POSIX and
+   `<system directory>\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive
    -ExecutionPolicy Bypass -File <file>` on Windows. Keep the `.ps1` extension. Send output to the
    update log. Start the installer in its own process group (POSIX) or in a Job Object created with
    kill-on-close before it runs (Windows); after one hour, kill the whole group or job.

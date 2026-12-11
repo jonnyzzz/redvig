@@ -22,7 +22,8 @@ The install script runs this with the new binary as its last step. It must be id
 returns 0 on success and non-zero on failure. In order:
 
 1. **Check** that `REDVIG_MODULES` contains `redvig` and every listed module path exists.
-2. **Put `~/.redvig/bin` on `PATH`** (platform rules below). A `PATH` problem is reported as a warning
+2. **Put `~/.redvig/bin` on `PATH`** (platform rules below), except when `REDVIG_UPDATE=1`: the
+   updater sets it, and the first install already did this step. A `PATH` problem is reported as a warning
    and does not fail the command. Agents start the launcher by its absolute path.
 3. **Write the launcher** ([launcher.md](launcher.md)) as the last install step. Record the script ID
    from `REDVIG_INSTALL_SCRIPT_ID` in the launcher's `redvig installer id:` line. Accept only exactly

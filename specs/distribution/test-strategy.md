@@ -110,8 +110,10 @@ runs in the binary with compiled-in keys.
 - after the installer exits, a launcher with the candidate ID or with a third ID reports the
   restart, and an unchanged launcher logs a failure;
 - a bad signature never spawns;
-- the installer runs in `~/.redvig/update/` with the fixed `PATH`: a decoy `curl` or `tar` first on
-  the inherited `PATH` and in the session's working directory never runs;
+- the installer runs in `~/.redvig/update/` with the allowlisted environment: a decoy `curl` or
+  `tar` first on the inherited `PATH` and in the session's working directory never runs, an
+  inherited `TAR_OPTIONS`, `PSModulePath`, or `SystemRoot` does not reach it, and `REDVIG_UPDATE=1`
+  skips the `PATH` registration;
 - a failure retries at the next check; logs over 30 days old are deleted;
 - the restart notice appears once per process on stderr and once as an MCP `notifications/message`;
   after `logging/setLevel` above `notice`, it appears on stderr only;
@@ -256,6 +258,8 @@ be a script.) The update tests run the updater fixture build, not the release ar
   nothing else afterwards and exits 42.
 - Under `powershell.exe` 5.1 with stderr redirected to a file, a core that writes to stderr and
   exits 0 gives a successful install; one that exits 1 fails it.
+- After a native command that exited 0, a core that cannot start (a corrupt `redvig.exe`) fails the
+  install.
 - Update end to end through `powershell.exe -File` on the downloaded `.ps1` in `~/.redvig/update/`,
   and the timeout test (child and grandchild killed).
 
