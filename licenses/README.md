@@ -9,9 +9,21 @@ component in `metadata.component` and carries the full license text. The format 
 | --- | --- | --- | --- |
 | [inter-tight.cdx.json](inter-tight.cdx.json) | Inter Tight 5.3.1 (Fontsource), the site's sans-serif font | OFL-1.1 | `website` |
 | [geist-mono.cdx.json](geist-mono.cdx.json) | Geist Mono 1.9.2, the site's monospace font | OFL-1.1 | `website` |
+| [itoa.cdx.json](itoa.cdx.json) | itoa 1.0.19 (integer to string, used by serde_json) | MIT OR Apache-2.0 | `bundled` |
+| [memchr.cdx.json](memchr.cdx.json) | memchr 2.8.4 (byte search, used by serde_json) | Unlicense OR MIT | `bundled` |
+| [proc-macro2.cdx.json](proc-macro2.cdx.json) | proc-macro2 1.0.107 (the proc-macro support behind serde_derive) | MIT OR Apache-2.0 | `build-tool` |
+| [quote.cdx.json](quote.cdx.json) | quote 1.0.47 (quasi-quoting macros, behind serde_derive) | MIT OR Apache-2.0 | `build-tool` |
+| [ryu.cdx.json](ryu.cdx.json) | ryu 1.0.23 (float to string, used by serde_json) | Apache-2.0 OR BSL-1.0 | `bundled` |
+| [serde.cdx.json](serde.cdx.json) | serde 1.0.229 (the serialization framework), the `redvig mcp` stub | MIT OR Apache-2.0 | `bundled` |
+| [serde_core.cdx.json](serde_core.cdx.json) | serde_core 1.0.229 (the traits behind serde), the `redvig mcp` stub | MIT OR Apache-2.0 | `bundled` |
+| [serde_derive.cdx.json](serde_derive.cdx.json) | serde_derive 1.0.229 (derive helpers behind serde), the `redvig mcp` stub | MIT OR Apache-2.0 | `bundled` |
+| [serde_json.cdx.json](serde_json.cdx.json) | serde_json 1.0.146 (JSON frames for MCP) | MIT OR Apache-2.0 | `bundled` |
+| [syn.cdx.json](syn.cdx.json) | syn 3.0.10 (parser, behind serde_derive) | MIT OR Apache-2.0 | `build-tool` |
+| [unicode-ident.cdx.json](unicode-ident.cdx.json) | unicode-ident 1.0.27 (XID start/continue, behind proc-macro2 and syn) | (MIT OR Apache-2.0) AND Unicode-3.0 | `build-tool` |
 | [rust.cdx.json](rust.cdx.json) | Rust 1.99.1 (pinned via rules_rust 0.75.0), the toolchain that builds the redvig CLI | MIT OR Apache-2.0 | `bundled`, `build-tool` |
 | [rules_rust.cdx.json](rules_rust.cdx.json) | rules_rust 0.75.0 (Bazel rules for Rust) | Apache-2.0 | `build-tool` |
 | [runfiles.cdx.json](runfiles.cdx.json) | runfiles 0.3.0 (runfiles lookup for Rust tests), the CLI integration test's binary resolution | Apache-2.0 | `build-tool` |
+| [mcp-steroid.cdx.json](mcp-steroid.cdx.json) | [JetBrains/mcp-steroid](https://github.com/JetBrains/mcp-steroid) v0.102, our previous version (the Kotlin/MCP core: launcher, PATH and guard logic adapted from `BinLauncher.kt`) | Apache-2.0 | `derived-source` |
 | [toolchains_musl.cdx.json](toolchains_musl.cdx.json) | toolchains_musl 0.2.0 (Bazel rules for static musl toolchains), the Linux static-binary build | Apache-2.0 | `build-tool` |
 | [musl.cdx.json](musl.cdx.json) | musl 1.2.3 (the libc statically linked into the Linux redvig binary) | MIT | `bundled` |
 | [llvm.cdx.json](llvm.cdx.json) | LLVM 23.1.1 (compiler-rt builtins and libunwind, bundled by the pinned Rust toolchain) | Apache-2.0 with LLVM exception | `bundled`, `build-tool` |

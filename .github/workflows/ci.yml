@@ -33,6 +33,8 @@ jobs:
           echo "suffix=${suffix}" >> "$GITHUB_OUTPUT"
           echo "version=${major}.${suffix}" >> "$GITHUB_OUTPUT"
 
+  # The site plus the whole test suite, hermetic (no Docker, no shellcheck,
+  # no pwsh, no network) — what the specs call the default lane.
   test:
     runs-on: ubuntu-latest
     steps:
@@ -49,9 +51,12 @@ jobs:
 
   cli:
     # Matrix build of the redvig CLI for every target triple. Each runner
-    # builds for its own native triple (the toolchain is picked by toolchain
-    # resolution) and uploads the binary. Linux legs additionally build the
-    # static musl binary (*-unknown-linux-musl), which is what ships.
+    # runs the test suite with the per-runner CI config that re-enables only
+    # the tags the runner has (Linux legs re-enable requires-docker and
+    # requires-shellcheck; the Docker lanes are also run by the cli-docker
+    # job), builds for its own native triple, and uploads the binary.
+    # Linux legs build the static musl binary (*-unknown-linux-musl), which is
+    # what ships.
     needs: [version]
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -60,29 +65,36 @@ jobs:
         include:
           - runner: ubuntu-24.04
             triple: x86_64-unknown-linux-musl
-            build: ./bazelw build //cli:redvig --config=ci --platforms=//platforms:linux_x86_64_musl
-            osarch: linux-x64
             bin: bazel-bin/cli/redvig
+            build: ./bazelw build //cli:redvig --config=ci --config=release --platforms=//platforms:linux_x86_64_musl
+            test: ./bazelw test --config=ci --config=ci-linux //...
+            osarch: linux-x64
           - runner: ubuntu-24.04-arm
             triple: aarch64-unknown-linux-musl
-            build: ./bazelw build //cli:redvig --config=ci --platforms=//platforms:linux_aarch64_musl
-            osarch: linux-arm64
             bin: bazel-bin/cli/redvig
+            build: ./bazelw build //cli:redvig --config=ci --config=release --platforms=//platforms:linux_aarch64_musl
+            test: ./bazelw test --config=ci --config=ci-linux //...
+            osarch: linux-arm64
           - runner: macos-15
             triple: aarch64-apple-darwin
-            build: ./bazelw build //cli:redvig --config=ci
-            osarch: macos-arm64
             bin: bazel-bin/cli/redvig
+            build: ./bazelw build //cli:redvig --config=ci --config=release
+            test: ./bazelw test --config=ci --config=ci-macos //...
+            osarch: macos-arm64
           - runner: windows-2025
             triple: x86_64-pc-windows-msvc
-            build: .\bazelw.cmd build //cli:redvig --config=ci
-            osarch: windows-x64
             bin: bazel-bin/cli/redvig.exe
+            build: .\bazelw.cmd build //cli:redvig --config=ci --config=release
+            test: .\bazelw.cmd test --config=ci --config=ci-windows //...
+            osarch: windows-x64
+            registry-test: "1"
           - runner: windows-11-arm
             triple: aarch64-pc-windows-msvc
-            build: .\bazelw.cmd build //cli:redvig --config=ci
-            osarch: windows-arm64
             bin: bazel-bin/cli/redvig.exe
+            build: .\bazelw.cmd build //cli:redvig --config=ci --config=release
+            test: .\bazelw.cmd test --config=ci --config=ci-windows //...
+            osarch: windows-arm64
+            registry-test: "1"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -92,14 +104,18 @@ jobs:
           bazelisk-cache: true
           disk-cache: cli-${{ matrix.triple }}
           repository-cache: true
-      - name: Run the CLI tests
+      - name: Run the tests
         if: runner.os != 'Windows'
         shell: bash
-        run: ./bazelw test //cli/... --config=ci
-      - name: Run the CLI tests (Windows)
+        run: ${{ matrix.test }}
+      - name: Run the tests (Windows)
         if: runner.os == 'Windows'
         shell: cmd
-        run: .\bazelw.cmd test //cli/... --config=ci
+        env:
+          # Windows-only CI-gated test: exercises the real registry snippet
+          # (see the windows_tests module in cli/redvig/tests/cli.rs).
+          REDVIG_CI_REAL_REGISTRY: ${{ matrix['registry-test'] || '' }}
+        run: ${{ matrix.test }}
       - name: Build the binary
         if: runner.os != 'Windows'
         shell: bash
@@ -118,6 +134,18 @@ jobs:
             exit 1
           fi
           echo "--version OK: $actual"
+      # The release profile (fat LTO, one codegen unit, symbols stripped,
+      # opt-level 3) must hold: the uploaded binary is asserted stripped.
+      - name: Assert the binary is stripped (Linux)
+        if: contains(matrix.runner, 'ubuntu')
+        shell: bash
+        run: |
+          out="$(file ${{ matrix.bin }})"
+          echo "$out"
+          ! echo "$out" | grep -qi "debug_info"
+      # NOTE: the artifact is intentionally the raw binary for now — the
+      # archive (binary + THIRD-PARTY-NOTICES.txt) is a packaging step in the
+      # archive-build PR; see specs/build/bazel.md §How CI builds the archives.
       - name: Upload the binary
         uses: actions/upload-artifact@v7
         with:
@@ -126,18 +154,19 @@ jobs:
           retention-days: 30
 
   cli-docker:
-    # Smoke-test the musl binary on stock Linux distributions: the check
-    # builds //cli:redvig for the host's musl platform (static) and runs it in
-    # alpine, debian, and fedora.
+    # Docker lanes on the two Linux runners: the musl static check (binary
+    # runs on alpine, debian, fedora) and the install lane (install redvig
+    # inside ubuntu, debian, fedora and alpine as a non-root user, then a
+    # fresh login shell finds redvig --version). Linux hosts only: the musl
+    # transition targets are skipped on Windows hosts, and the per-runner
+    # ci-linux config is what re-enables the requires-docker tag.
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - runner: ubuntu-24.04
-            platform: //platforms:linux_x86_64_musl
           - runner: ubuntu-24.04-arm
-            platform: //platforms:linux_aarch64_musl
     steps:
       - uses: actions/checkout@v7
         with:
@@ -145,7 +174,7 @@ jobs:
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-cache: true
-          disk-cache: cli-docker-${{ matrix.platform }}
+          disk-cache: cli-docker-${{ matrix.runner }}
           repository-cache: true
-      - name: Run the musl static check
-        run: ./bazelw test //cli:docker_static_check --config=ci --test_tag_filters=requires-docker
+      - name: Run the Docker lanes
+        run: ./bazelw test --config=ci --config=ci-linux //cli:docker_static_check //cli:docker_install
