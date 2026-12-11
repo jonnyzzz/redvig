@@ -243,7 +243,7 @@ if ($Inner) {
   $redvigHome = Join-Path $fakeHome ".redvig"
   $fakeBinDir = Join-Path $redvigHome "bin"
   $fakeCoreDirName = "redvig-windows-x86_64-$Version-testfake"
-  $fakeCoreDest = Join-Path $redvigHome "binaries" $fakeCoreDirName
+  $fakeCoreDest = Join-Path (Join-Path $redvigHome "binaries") $fakeCoreDirName
   New-Item -ItemType Directory -Path $fakeBinDir -Force | Out-Null
   New-Item -ItemType Directory -Path $fakeCoreDest -Force | Out-Null
   Copy-Item -LiteralPath $FakeCore -Destination (Join-Path $fakeCoreDest "redvig.exe") -Force
