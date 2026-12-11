@@ -63,8 +63,11 @@ cli/
 
 ## Targets
 
-Linux builds are static musl, so they run on any distro. macOS and Windows are dynamic and use the
-stock toolchain of the platform.
+Linux builds are static musl, so they run on any distro. macOS links only system libraries, using
+the stock toolchain. Windows builds use the stock MSVC toolchain with the C runtime linked
+statically (`-C target-feature=+crt-static`), so `redvig.exe` needs no Visual C++ redistributable;
+the archive check reads the PE import table and fails on `vcruntime*.dll`, `msvcp*.dll`, or
+`api-ms-win-crt-*.dll`.
 
 | Target | Rust triple | Distribution |
 |---|---|---|

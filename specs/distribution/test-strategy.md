@@ -57,7 +57,7 @@ lanes are selected by `target_compatible_with`; the Windows ones also need `requ
 - `redvig mcp` negotiates `initialize`, handles `notifications/initialized` silently, answers
   `tools/list` (empty) and `ping`, and returns `-32601` for unknown requests with an ID.
   It writes only MCP frames to stdout and exits 0 on clean stdin EOF.
-- `install redvig` never reads stdin and never prompts; its stderr output names the launcher path and the MCP server command line (`<launcher> mcp`), and nothing else. Warnings and notices (the PATH warning, the new-terminal notice) are allowed on stderr and are not "next steps" text.
+- `install redvig` never reads stdin and never prompts; its stderr output names the launcher path and the MCP server command line (`<launcher> mcp`), and nothing else. Warnings and notices (the PATH warning, the new-terminal notice, one malformed-ID warning) are allowed on stderr and are not "next steps" text; with a malformed `REDVIG_INSTALL_SCRIPT_ID` the install still succeeds.
 
 **Generator and module table** ([modules.md](modules.md), [install-scripts.md](install-scripts.md)):
 `render` is pure — every platform present; `redvig` required; bad `id`, non-HTTPS or `latest` URL,
@@ -110,6 +110,8 @@ runs in the binary with compiled-in keys.
 - after the installer exits, a launcher with the candidate ID or with a third ID reports the
   restart, and an unchanged launcher logs a failure;
 - a bad signature never spawns;
+- the installer runs in `~/.redvig/update/` with the fixed `PATH`: a decoy `curl` or `tar` first on
+  the inherited `PATH` and in the session's working directory never runs;
 - a failure retries at the next check; logs over 30 days old are deleted;
 - the restart notice appears once per process on stderr and once as an MCP `notifications/message`;
   after `logging/setLevel` above `notice`, it appears on stderr only;
@@ -252,6 +254,8 @@ be a script.) The update tests run the updater fixture build, not the release ar
   shorter, and between launchers with and without an installer ID, in both directions, while another
   `cmd.exe` is inside the core, which then exits 42: that `cmd.exe` runs
   nothing else afterwards and exits 42.
+- Under `powershell.exe` 5.1 with stderr redirected to a file, a core that writes to stderr and
+  exits 0 gives a successful install; one that exits 1 fails it.
 - Update end to end through `powershell.exe -File` on the downloaded `.ps1` in `~/.redvig/update/`,
   and the timeout test (child and grandchild killed).
 

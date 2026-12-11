@@ -6,7 +6,9 @@
    release working tree; it is the render version from here on ([rust.md](../cli/rust.md)). Run each
    archive's `--version` on a runner of its own OS and CPU and check it prints that version.
 2. **Publish** the archives to the GitHub release at their canonical URLs ([modules.md](modules.md)).
-   Prepare the candidate module table with each archive's URL, size, SHA-256, and path.
+   The candidate module table takes each archive's size and SHA-256 from the CI build outputs,
+   recorded before upload, never from the published assets; download every published asset and
+   check it against that record before signing or running anything from it.
 3. **Validate** the archived artifacts with `installgen validate`. Its Layer 5 target is
    `manual` and `requires-network`. Run the checks against the candidate module table and published
    assets.

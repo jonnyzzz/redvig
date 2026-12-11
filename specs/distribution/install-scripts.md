@@ -83,7 +83,10 @@ real scripts from test data.
   <os>/<arch>` to stderr and exits 1, installing nothing.
 - Uses `Invoke-WebRequest -UseBasicParsing -TimeoutSec 900`, `Get-FileHash`, and `Expand-Archive`.
 - Hands off with `$null | & $start install redvig`, passing the module variables and script ID
-  for the child, and checks `$LASTEXITCODE` on the next line. Restore the temporary variables and
+  for the child, and checks `$LASTEXITCODE` on the next line. `$ErrorActionPreference` is
+  `Continue` for that one call: the core writes its messages to stderr, and Windows PowerShell 5.1
+  turns redirected native stderr into error records that `Stop` would make fatal after the launcher
+  was already written. The exit code alone decides success. Restore the temporary variables and
   add `~\.redvig\bin` to the current session's `$env:PATH` on success.
 
 Exit code 0 means installed (or already installed). Anything else is a failure with one `ERROR:` line

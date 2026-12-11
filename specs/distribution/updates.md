@@ -66,7 +66,12 @@ When `redvig mcp` starts, it reads the active launcher once:
    installer next to the orphan, which is safe (below). The lock only
    saves redundant work. Safety does not depend on it: two installers at once are safe by design,
    because module publishing refuses an existing target and the launcher swap is atomic.
-6. **Run** the verified bytes unchanged with stdin closed. Use `/bin/sh <file>` on POSIX and
+6. **Run** the verified bytes unchanged with stdin closed, in `~/.redvig/update/` as the working
+   directory, with a fixed `PATH` instead of the inherited one: `/usr/bin:/bin:/usr/sbin:/sbin` on
+   POSIX, and `%SystemRoot%\System32;%SystemRoot%;%SystemRoot%\System32\WindowsPowerShell\v1.0` on
+   Windows. An agent started from a checkout (for example through `npm exec`) can have
+   checkout-controlled directories first on its `PATH`; the installer never resolves `curl`, `tar`,
+   or any other tool from them. Use `/bin/sh <file>` on POSIX and
    `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive
    -ExecutionPolicy Bypass -File <file>` on Windows. Keep the `.ps1` extension. Send output to the
    update log. Start the installer in its own process group (POSIX) or in a Job Object created with
