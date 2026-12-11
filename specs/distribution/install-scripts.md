@@ -87,10 +87,12 @@ real scripts from test data.
   `Continue` for that one call: the core writes its messages to stderr, and Windows PowerShell 5.1
   turns redirected native stderr into error records that `Stop` would make fatal after the launcher
   was already written. The script body runs inside `& { ... }`, where a plain `$LASTEXITCODE = ...`
-  would create a local variable that hides the global one PowerShell updates, so: save
-  `$global:LASTEXITCODE`, set `$global:LASTEXITCODE = -1` right before the call, catch any exception
-  from the call as a failure, read `$global:LASTEXITCODE` right after it, and restore the saved
-  value in `finally`. A core that fails to start can never leave an earlier `0` behind; success is
+  would create a local variable that hides the global one PowerShell updates, so: snapshot it
+  with `Get-Variable LASTEXITCODE -Scope Global -ErrorAction SilentlyContinue` (in a fresh session it
+  does not exist, and reading it directly under strict mode would stop the script), set
+  `$global:LASTEXITCODE = -1` right before the call, catch any exception from the call as a failure,
+  read `$global:LASTEXITCODE` right after it, and in `finally` restore the old value, or remove the
+  variable if it did not exist. A core that fails to start can never leave an earlier `0` behind; success is
   that fresh exit code being `0`. Restore the temporary variables and
   add `~\.redvig\bin` to the current session's `$env:PATH` on success.
 

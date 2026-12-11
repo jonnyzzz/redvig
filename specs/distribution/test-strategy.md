@@ -260,7 +260,8 @@ be a script.) The update tests run the updater fixture build, not the release ar
   exits 0 gives a successful install; one that exits 1 fails it.
 - After a native command that exited 0, a core that cannot start (a corrupt `redvig.exe`) fails the
   install, and a core that exits 0 passes it, under both `powershell.exe` 5.1 and `pwsh` 7; the
-  caller's `$LASTEXITCODE` is restored afterwards.
+  caller's `$LASTEXITCODE` is restored afterwards. The same in a fresh `-NoProfile` session that
+  has never run a native command: the install works and leaves no `$LASTEXITCODE` behind.
 - Update end to end through `powershell.exe -File` on the downloaded `.ps1` in `~/.redvig/update/`,
   and the timeout test (child and grandchild killed).
 
