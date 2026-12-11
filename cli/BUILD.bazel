@@ -215,3 +215,34 @@ filegroup(
 
 # The base major, read by //dist/install:render_version.
 exports_files(["VERSION"])
+
+# PE import-directory parser unit tests (every OS): the parser in
+# redvig/tests/pe.rs is tested on a tiny hand-made PE byte fixture, so the
+# parser itself is exercised everywhere. The Windows-only import check below
+# also runs these on Windows.
+rust_test(
+    name = "pe_parser_unit_tests",
+    srcs = ["redvig/tests/pe.rs"],
+    crate_root = "redvig/tests/pe.rs",
+    crate_name = "redvig_pe_parser_unit_tests",
+)
+
+# Windows static C runtime check (specs/cli/rust.md, § Targets): the built
+# redvig.exe must not import the redistributable C runtime (vcruntime*.dll,
+# msvcp*.dll, api-ms-win-crt-*.dll). Runs on Windows only; CI's Windows
+# runners execute it as part of `bazel test //cli/... --config=ci`.
+rust_test(
+    name = "windows_crt_check",
+    srcs = ["redvig/tests/windows_crt_check.rs", "redvig/tests/pe.rs"],
+    crate_root = "redvig/tests/windows_crt_check.rs",
+    crate_name = "redvig_windows_crt_check",
+    data = [":redvig"],
+    deps = ["@rules_rust//rust/runfiles"],
+    env = {
+        # rlocationpath, not rootpath: Windows has no runfiles symlink tree by
+        # default and the artifact name carries the .exe suffix, so the path
+        # is resolved via the rules_rust runfiles library at test time.
+        "REDVIG_BIN": "$(rlocationpath :redvig)",
+    },
+    target_compatible_with = ["@platforms//os:windows"],
+)
