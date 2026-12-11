@@ -84,7 +84,7 @@ tool_install() {
     fedora)
       echo 'dnf install -y curl ca-certificates' ;;
     alpine)
-      echo 'apk add --no-cache curl ca-certificates' ;;
+      echo 'apk add --no-cache ca-certificates' ;;
   esac
 }
 
@@ -103,7 +103,11 @@ trust_setup() {
 
 echo "--- building lane images (cached) ---"
 for distro in ubuntu debian fedora alpine; do
-  tag="redvig-install-lane-$distro"
+  if [ "$distro" = alpine ]; then
+    tag="redvig-install-lane-alpine-wget"
+  else
+    tag="redvig-install-lane-$distro"
+  fi
   if ! "$docker" image inspect "$tag" >/dev/null 2>&1; then
     build_context="$WORK_DIR/docker-build-$distro"
     mkdir -p "$build_context"
@@ -117,17 +121,30 @@ done
 
 # The one-liner inside each container. `curl | sh` is the user-facing form;
 # the pipeline's exit status is the install script's (it is the last element),
-# so a failed install fails the lane.
+# so a failed install fails the lane. The alpine lane is wget-only (BusyBox
+# wget, curl absent) and asserts that curl is absent.
 install_url="https://$SERVER_HOST/install.sh"
 
-inner_script=$(cat <<INNER
+build_inner_script() {
+  case "$1" in
+    alpine)
+      one_liner="wget -q -O /tmp/install.sh \"$install_url\" && sh /tmp/install.sh"
+      no_curl='[ -z "$(command -v curl 2>/dev/null)" ] || { echo "FAIL: curl must be absent in the wget-only lane" >&2; exit 1; }'
+      ;;
+    *)
+      one_liner="curl -fsSL \"$install_url\" | sh"
+      no_curl=''
+      ;;
+  esac
+  cat <<INNER
   set -eu
   mkdir -p "\$HOME"
   trust_dest="\$1"; trust_cmd="\$2"
   cp /tmp/test-ca.crt "\$trust_dest"
   \$trust_cmd
+  $no_curl
   rc=0
-  curl -fsSL "$install_url" | sh > /tmp/install.log 2>&1 || rc=\$?
+  $one_liner > /tmp/install.log 2>&1 || rc=\$?
   cat /tmp/install.log
   [ "\$rc" = 0 ] || { echo "FAIL: install failed (rc=\$rc)" >&2; exit 1; }
   launcher="\$HOME/.redvig/bin/redvig"
@@ -136,28 +153,34 @@ inner_script=$(cat <<INNER
   version_out="\$("\$launcher" --version)"
   [ "\$version_out" = "$version" ] || { echo "VERSION MISMATCH: \$version_out" >&2; exit 1; }
   rc=0
-  curl -fsSL "$install_url" | sh > /tmp/install2.log 2>&1 || rc=\$?
+  $one_liner > /tmp/install2.log 2>&1 || rc=\$?
   cat /tmp/install2.log
   [ "\$rc" = 0 ] || { echo "FAIL: re-run failed (rc=\$rc)" >&2; exit 1; }
   grep -q "already installed" /tmp/install2.log || { echo "RE-RUN MISSING ALREADY-INSTALLED" >&2; exit 1; }
-  # A direct `redvig install redvig` re-run keeps the script ID.
+  # A direct \`redvig install redvig\` re-run keeps the script ID.
   rc=0
   "\$launcher" install redvig > /tmp/install3.log 2>&1 || rc=\$?
   cat /tmp/install3.log
   [ "\$rc" = 0 ] || { echo "FAIL: direct install failed (rc=\$rc)" >&2; exit 1; }
   grep -q "redvig installer id: $script_id" "\$launcher" || { echo "FAIL: launcher lost the script ID after direct install" >&2; exit 1; }
 INNER
-)
+}
 
 for distro in ubuntu debian fedora alpine; do
   echo "=== $distro ==="
+  if [ "$distro" = alpine ]; then
+    lane_tag="redvig-install-lane-alpine-wget"
+  else
+    lane_tag="redvig-install-lane-$distro"
+  fi
+  inner_script="$(build_inner_script "$distro")"
   trust_dest="$(trust_setup "$distro" | cut -d" " -f1)"
   trust_cmd="$(trust_setup "$distro" | cut -d" " -f2)"
   cid="$("$docker" create \
     --network "$sidecar_network" \
     -e HOME=/home/testuser \
     -e PATH=/bin:/usr/bin:/usr/local/bin:/usr/sbin \
-    "redvig-install-lane-$distro" \
+    "$lane_tag" \
     /bin/sh -c "$inner_script" -- "$trust_dest" "$trust_cmd")"
   lane_cids="$lane_cids $cid"
   # chmod first: cp keeps the source's mode; the copy is read by the root
@@ -169,5 +192,82 @@ for distro in ubuntu debian fedora alpine; do
   lane_forget "$cid"
 done
 
+# -- Failure case: two installers at once, held at the publish step --
+# Both installers run with a file-blocking fake mv; when both have reached the
+# publish step the block is released and the publish race runs. Exactly one
+# directory must contain the archive's contents (no .tmp.* inside it) and
+# both installers must exit 0.
+echo "=== ubuntu concurrent publish ==="
+conc_script=$(cat <<INNER
+  set -eu
+  mkdir -p "\$HOME"
+  cp /tmp/test-ca.crt /usr/local/share/ca-certificates/test-ca.crt
+  update-ca-certificates >/dev/null
+  mkdir -p /hold/bin
+  cat > /hold/bin/mv <<'MV'
+#!/bin/sh
+echo "\$*" >> /hold/calls
+while [ ! -f /hold/allow ]; do sleep 0.1; done
+exec /bin/mv "\$@"
+MV
+  chmod 0755 /hold/bin/mv
+  curl -fsSL "$install_url" -o /tmp/install.sh
+  export HOME=/home/testuser
+  export PATH=/hold/bin:/usr/bin:/bin:/usr/local/bin
+  rc1=0; rc2=0
+  sh /tmp/install.sh > /tmp/conc-1.log 2>&1 &
+  pid1=\$!
+  sh /tmp/install.sh > /tmp/conc-2.log 2>&1 &
+  pid2=\$!
+  n=0
+  i=0
+  while [ "\$i" -lt 300 ]; do
+    if [ -f /hold/calls ]; then
+      n=\$(wc -l < /hold/calls | tr -d ' ')
+    else
+      n=0
+    fi
+    [ "\$n" -ge 2 ] && break
+    sleep 0.1
+    i=\$((i + 1))
+  done
+  if [ "\$n" -lt 2 ]; then
+    echo "FAIL: installers never reached the publish step" >&2
+    cat /tmp/conc-1.log /tmp/conc-2.log
+    exit 1
+  fi
+  touch /hold/allow
+  wait \$pid1 || rc1=\$?
+  wait \$pid2 || rc2=\$?
+  [ "\$rc1" = 0 ] || { echo "FAIL: first concurrent installer failed (rc=\$rc1)" >&2; cat /tmp/conc-1.log; exit 1; }
+  [ "\$rc2" = 0 ] || { echo "FAIL: second concurrent installer failed (rc=\$rc2)" >&2; cat /tmp/conc-2.log; exit 1; }
+  binaries="\$HOME/.redvig/binaries"
+  dirs=\$(find "\$binaries" -maxdepth 1 -mindepth 1 -type d -name 'redvig-*' | wc -l | tr -d ' ')
+  [ "\$dirs" = 1 ] || { echo "FAIL: expected one module dir, found \$dirs: \$(ls -a \$binaries)" >&2; exit 1; }
+  tmp=\$(find "\$binaries" -name '.tmp.*' -print -quit)
+  [ -z "\$tmp" ] || { echo "FAIL: staging dirs left behind: \$tmp" >&2; exit 1; }
+  if ! grep -q "another install finished first" /tmp/conc-1.log /tmp/conc-2.log; then
+    echo "FAIL: no installer logged the lost race" >&2
+    echo "--- conc-1:" >&2; cat /tmp/conc-1.log >&2
+    echo "--- conc-2:" >&2; cat /tmp/conc-2.log >&2
+    exit 1
+  fi
+  winner=\$(find "\$binaries" -maxdepth 1 -mindepth 1 -type d -name 'redvig-*' | head -1)
+  [ -x "\$winner/redvig" ] || { echo "FAIL: winner dir \$winner lacks the executable core" >&2; exit 1; }
+INNER
+)
+conc_cid="$("$docker" create \
+  --network "$sidecar_network" \
+  -e HOME=/home/testuser \
+  -e PATH=/bin:/usr/bin:/usr/local/bin:/usr/sbin \
+  "redvig-install-lane-ubuntu" \
+  /bin/sh -c "$conc_script")"
+lane_cids="$lane_cids $conc_cid"
+chmod 0644 "$WORK_DIR/ca.crt"
+"$docker" cp "$WORK_DIR/ca.crt" "$conc_cid:/tmp/test-ca.crt"
+"$docker" start -a "$conc_cid"
+"$docker" rm -f "$conc_cid" >/dev/null
+lane_forget "$conc_cid"
+
 teardown
-echo "OK: docker lanes passed (ubuntu, debian, fedora, alpine)"
+echo "OK: docker lanes passed (ubuntu, debian, fedora, musl-alpine wget) + concurrent publish race"

@@ -85,7 +85,7 @@ try {
       New-Item -ItemType Directory -Force -Path $tmpUnpack | Out-Null
 
       Write-Log "downloading $($m.id) ($($m.url))..."
-      Invoke-WebRequest -Uri $m.url -OutFile $tmpZip -UseBasicParsing
+      Invoke-WebRequest -Uri $m.url -OutFile $tmpZip -UseBasicParsing -TimeoutSec 900
       $actual = (Get-FileHash -Algorithm SHA256 -Path $tmpZip).Hash.ToLowerInvariant()
       if ($actual -ne $m.sha256) { Fail "SHA-256 mismatch for $($m.id): expected $($m.sha256), got $actual" }
       Write-Log "SHA-256 verified: $($m.sha256)"
@@ -95,14 +95,11 @@ try {
       $modulePath = Join-Path $tmpUnpack $m.path
       if (-not (Test-Path $modulePath)) { Fail "'$($m.path)' not found inside the $($m.id) archive" }
 
-      # Promote the staging tree into its content-addressed target, tolerating a concurrent install
-      # winning the race. NB: unlike POSIX `mv`, PowerShell Move-Item nests the source INTO an existing
-      # destination dir instead of failing, so after a move that succeeded we must detect+clean the
-      # nested result (the TOCTOU between Test-Path and Move-Item).
-      $nested = Join-Path $target (Split-Path $tmpUnpack -Leaf)
+      # Publish the staging tree into its content-addressed target, tolerating a concurrent install
+      # winning the race. [System.IO.Directory]::Move throws when the target exists (Move-Item would
+      # nest the source inside it), so the losing copy is deleted and the winner's kept.
       try {
-        Move-Item -Path $tmpUnpack -Destination $target -ErrorAction Stop
-        if (Test-Path $nested) { Write-Log "another install finished first; using existing tree"; Remove-Item -Recurse -Force $nested }
+        [System.IO.Directory]::Move($tmpUnpack, $target)
       } catch {
         if (Test-Path $target) { Write-Log "another install finished first; using existing tree"; Remove-Item -Recurse -Force $tmpUnpack -ErrorAction SilentlyContinue }
         else { Fail "could not move unpacked tree into place: $target" }

@@ -1,4 +1,4 @@
-# redvig-release: script=install.ps1 script-id=b441ad29e57ac0551eaddc70814a927c357eafbdd1c3f991f7110373945cacfc
+# redvig-release: script=install.ps1 script-id=8a4cb08f3ac58567f98bd243e4fb9693a7082ff70d487262cb30df5ee2c6a07f
 $ErrorActionPreference = 'Stop'
 $ProgressPreferencePrev = $ProgressPreference
 $ProgressPreference = 'SilentlyContinue'
@@ -93,7 +93,7 @@ $Table = @{
       New-Item -ItemType Directory -Force -Path $tmpUnpack | Out-Null
 
       Write-Log "downloading $($m.id) ($($m.url))..."
-      Invoke-WebRequest -Uri $m.url -OutFile $tmpZip -UseBasicParsing
+      Invoke-WebRequest -Uri $m.url -OutFile $tmpZip -UseBasicParsing -TimeoutSec 900
       $actual = (Get-FileHash -Algorithm SHA256 -Path $tmpZip).Hash.ToLowerInvariant()
       if ($actual -ne $m.sha256) { Fail "SHA-256 mismatch for $($m.id): expected $($m.sha256), got $actual" }
       Write-Log "SHA-256 verified: $($m.sha256)"
@@ -103,14 +103,11 @@ $Table = @{
       $modulePath = Join-Path $tmpUnpack $m.path
       if (-not (Test-Path $modulePath)) { Fail "'$($m.path)' not found inside the $($m.id) archive" }
 
-      # Promote the staging tree into its content-addressed target, tolerating a concurrent install
-      # winning the race. NB: unlike POSIX `mv`, PowerShell Move-Item nests the source INTO an existing
-      # destination dir instead of failing, so after a move that succeeded we must detect+clean the
-      # nested result (the TOCTOU between Test-Path and Move-Item).
-      $nested = Join-Path $target (Split-Path $tmpUnpack -Leaf)
+      # Publish the staging tree into its content-addressed target, tolerating a concurrent install
+      # winning the race. [System.IO.Directory]::Move throws when the target exists (Move-Item would
+      # nest the source inside it), so the losing copy is deleted and the winner's kept.
       try {
-        Move-Item -Path $tmpUnpack -Destination $target -ErrorAction Stop
-        if (Test-Path $nested) { Write-Log "another install finished first; using existing tree"; Remove-Item -Recurse -Force $nested }
+        [System.IO.Directory]::Move($tmpUnpack, $target)
       } catch {
         if (Test-Path $target) { Write-Log "another install finished first; using existing tree"; Remove-Item -Recurse -Force $tmpUnpack -ErrorAction SilentlyContinue }
         else { Fail "could not move unpacked tree into place: $target" }
@@ -145,7 +142,7 @@ $Table = @{
     $env:REDVIG_MODULES = ($modIds -join ' ')
     # The script ID goes only to that one child; the generator fills the
     # literal in the same pass as the header, so the two always match.
-    [Environment]::SetEnvironmentVariable('REDVIG_INSTALL_SCRIPT_ID', 'b441ad29e57ac0551eaddc70814a927c357eafbdd1c3f991f7110373945cacfc', 'Process')
+    [Environment]::SetEnvironmentVariable('REDVIG_INSTALL_SCRIPT_ID', '8a4cb08f3ac58567f98bd243e4fb9693a7082ff70d487262cb30df5ee2c6a07f', 'Process')
     try {
       $null | & $absPaths[$coreId] install redvig
       $exitCode = $LASTEXITCODE
