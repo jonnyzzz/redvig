@@ -20,7 +20,9 @@
 param(
   [Parameter(Mandatory = $true, ParameterSetName = 'Driver')] [string]$Installgen,
   [Parameter(Mandatory = $true, ParameterSetName = 'Driver')] [string]$RedvigExe,
-  [Parameter(Mandatory = $true, ParameterSetName = 'Driver')] [string]$FakeCore,
+  [Parameter(Mandatory = $true, ParameterSetName = 'Driver')]
+  [Parameter(Mandatory = $true, ParameterSetName = 'Inner')]
+  [string]$FakeCore,
   [Parameter(Mandatory = $true, ParameterSetName = 'Driver')] [string]$VersionFile,
   [Parameter(Mandatory = $true, ParameterSetName = 'Driver')] [string]$TemplateSh,
   [Parameter(Mandatory = $true, ParameterSetName = 'Driver')] [string]$TemplatePs,
@@ -29,8 +31,7 @@ param(
   [Parameter(Mandatory = $true, ParameterSetName = 'Inner')] [string]$InstallUrl,
   [Parameter(Mandatory = $true, ParameterSetName = 'Inner')] [string]$InstallPs1,
   [Parameter(Mandatory = $true, ParameterSetName = 'Inner')] [string]$Version,
-  [Parameter(Mandatory = $true, ParameterSetName = 'Inner')] [string]$ScriptId,
-  [Parameter(Mandatory = $true, ParameterSetName = 'Inner')] [string]$FakeCore
+  [Parameter(Mandatory = $true, ParameterSetName = 'Inner')] [string]$ScriptId
 )
 
 Set-StrictMode -Version Latest
