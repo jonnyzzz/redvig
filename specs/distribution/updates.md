@@ -80,6 +80,9 @@ When `redvig mcp` starts, it reads the active launcher once:
      that directory, `PATH` is the system directory, the Windows directory, and the system
      PowerShell directory, `PSModulePath` is only the system PowerShell `Modules` directory, and
      `powershell.exe` is started by its absolute path under the system directory.
+   - In the updater fixture build only ([test-strategy.md](test-strategy.md)): `CURL_CA_BUNDLE` set to
+     the test CA from `REDVIG_TEST_UPDATE_CA`, so the installer's `curl` trusts the archive fixture
+     on macOS. Shipped builds never set it.
    - `REDVIG_UPDATE=1`, which tells `install redvig` to skip the `PATH` registration step: the first
      install already did it, and the fixed `PATH` would make it look missing.
    Everything else is dropped. Use `/bin/sh <file>` on POSIX and

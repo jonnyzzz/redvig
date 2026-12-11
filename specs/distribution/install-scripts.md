@@ -86,8 +86,11 @@ real scripts from test data.
   for the child, and checks `$LASTEXITCODE` on the next line. `$ErrorActionPreference` is
   `Continue` for that one call: the core writes its messages to stderr, and Windows PowerShell 5.1
   turns redirected native stderr into error records that `Stop` would make fatal after the launcher
-  was already written. Set `$LASTEXITCODE = -1` right before the call and catch any exception from
-  it as a failure, so a core that fails to start can never leave an earlier `0` behind. Success is
+  was already written. The script body runs inside `& { ... }`, where a plain `$LASTEXITCODE = ...`
+  would create a local variable that hides the global one PowerShell updates, so: save
+  `$global:LASTEXITCODE`, set `$global:LASTEXITCODE = -1` right before the call, catch any exception
+  from the call as a failure, read `$global:LASTEXITCODE` right after it, and restore the saved
+  value in `finally`. A core that fails to start can never leave an earlier `0` behind; success is
   that fresh exit code being `0`. Restore the temporary variables and
   add `~\.redvig\bin` to the current session's `$env:PATH` on success.
 

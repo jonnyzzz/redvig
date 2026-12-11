@@ -196,8 +196,8 @@ Files reach containers through `docker cp` or a `docker build` context. The Linu
   enables the feature; a Layer 1 test checks that the release binary contains none of those variable
   names. Two trust paths: the updater trusts the signed-script endpoint only through
   `REDVIG_TEST_UPDATE_CA`; the installer it starts downloads archives with the lane's system trust,
-  which carries the fixture CA (the Layer 2 image; `CURL_CA_BUNDLE` in the lane's environment on
-  macOS, which needs no keychain or privileges; `LocalMachine\Root` on the Windows CI runner). The
+  which carries the fixture CA (the Layer 2 image; on macOS `CURL_CA_BUNDLE`, which the fixture
+  build sets in the installer's environment and which needs no keychain or privileges; `LocalMachine\Root` on the Windows CI runner). The
   test:
   install A; serve a signed B; start `redvig mcp`: B is installed, the launcher points at B, and the
   restart notice appears. Serve B again and it is skipped. Serve a script signed by an unknown
@@ -259,7 +259,8 @@ be a script.) The update tests run the updater fixture build, not the release ar
 - Under `powershell.exe` 5.1 with stderr redirected to a file, a core that writes to stderr and
   exits 0 gives a successful install; one that exits 1 fails it.
 - After a native command that exited 0, a core that cannot start (a corrupt `redvig.exe`) fails the
-  install.
+  install, and a core that exits 0 passes it, under both `powershell.exe` 5.1 and `pwsh` 7; the
+  caller's `$LASTEXITCODE` is restored afterwards.
 - Update end to end through `powershell.exe -File` on the downloaded `.ps1` in `~/.redvig/update/`,
   and the timeout test (child and grandchild killed).
 
