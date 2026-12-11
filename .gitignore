@@ -5,3 +5,7 @@
 /website/public/
 /website/resources/
 .hugo_build.lock
+
+# Rust / cargo outputs (Bazel is the build)
+/target
+/cli/target

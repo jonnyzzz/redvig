@@ -1,11 +1,129 @@
-"""redvig: the root build for the whole repository (website, install scripts, tests, and later the JVM code)."""
+"""redvig: the root build for the whole repository (website, CLI, install scripts, tests)."""
 
 module(name = "redvig")
 
-bazel_dep(name = "platforms", version = "1.0.0")
+bazel_dep(name = "platforms", version = "1.1.0")
 
 # Bazel 9 has no built-in sh_binary/sh_test; they come from rules_shell.
 bazel_dep(name = "rules_shell", version = "0.10.0")
+
+# Rust toolchain: rules_rust drives the pinned toolchain (1.99.1, same as
+# rust-toolchain.toml) for the core binary and its tests. Linux ships musl
+# static binaries; the musl targets are added below, alongside the default
+# macOS/Windows/Linux-gnu toolchains.
+bazel_dep(name = "rules_rust", version = "0.75.0")
+
+RUST_EDITION = "2024"
+RUST_VERSION = "1.99.1"
+
+rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
+rust.toolchain(
+    edition = RUST_EDITION,
+    versions = [RUST_VERSION],
+)
+
+# musl static binaries for Linux, cross-compiled from the macOS arm64 host and
+# built natively on the Linux CI legs (ubuntu-24.04, ubuntu-24.04-arm).
+# These calls replace the default rust_repository_set for the exec triples we
+# need musl support from (the default registration is popped), so each of
+# them must also re-register the native (non-musl) target. The first call
+# needs all of the attrs; subsequent calls of the same name only set name,
+# target_compatible_with, and target_triple (see the rules_rust
+# cross_compile_musl example).
+rust.repository_set(
+    name = "rust_linux_x86_64",
+    edition = RUST_EDITION,
+    exec_triple = "x86_64-unknown-linux-gnu",
+    target_compatible_with = [
+        "@//linker_config:unknown",
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+    target_triple = "x86_64-unknown-linux-gnu",
+    versions = [RUST_VERSION],
+)
+rust.repository_set(
+    name = "rust_linux_x86_64",
+    target_compatible_with = [
+        "@//linker_config:musl",
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+    target_triple = "x86_64-unknown-linux-musl",
+)
+rust.repository_set(
+    name = "rust_linux_x86_64",
+    target_compatible_with = [
+        "@//linker_config:musl",
+        "@platforms//cpu:arm64",
+        "@platforms//os:linux",
+    ],
+    target_triple = "aarch64-unknown-linux-musl",
+)
+rust.repository_set(
+    name = "rust_linux_aarch64",
+    edition = RUST_EDITION,
+    exec_triple = "aarch64-unknown-linux-gnu",
+    target_compatible_with = [
+        "@//linker_config:unknown",
+        "@platforms//cpu:aarch64",
+        "@platforms//os:linux",
+    ],
+    target_triple = "aarch64-unknown-linux-gnu",
+    versions = [RUST_VERSION],
+)
+rust.repository_set(
+    name = "rust_linux_aarch64",
+    target_compatible_with = [
+        "@//linker_config:musl",
+        "@platforms//cpu:arm64",
+        "@platforms//os:linux",
+    ],
+    target_triple = "aarch64-unknown-linux-musl",
+)
+rust.repository_set(
+    name = "rust_macos_aarch64",
+    edition = RUST_EDITION,
+    exec_triple = "aarch64-apple-darwin",
+    target_compatible_with = [
+        "@platforms//cpu:aarch64",
+        "@platforms//os:osx",
+    ],
+    target_triple = "aarch64-apple-darwin",
+    versions = [RUST_VERSION],
+)
+rust.repository_set(
+    name = "rust_macos_aarch64",
+    target_compatible_with = [
+        "@//linker_config:musl",
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+    target_triple = "x86_64-unknown-linux-musl",
+)
+rust.repository_set(
+    name = "rust_macos_aarch64",
+    target_compatible_with = [
+        "@//linker_config:musl",
+        "@platforms//cpu:arm64",
+        "@platforms//os:linux",
+    ],
+    target_triple = "aarch64-unknown-linux-musl",
+)
+use_repo(rust, "rust_toolchains")
+register_toolchains("@rust_toolchains//:all")
+
+# musl CC toolchains for static Linux binaries (x86_64 and aarch64, built from
+# a Linux host or cross-compiled from macOS). The linker constraint must match
+# the musl platforms in //platforms and the target_compatible_with above.
+bazel_dep(name = "toolchains_musl", version = "0.2.0")
+
+toolchains_musl = use_extension("@toolchains_musl//:toolchains_musl.bzl", "toolchains_musl")
+toolchains_musl.config(
+    extra_target_compatible_with = ["@//linker_config:musl"],
+)
+use_repo(toolchains_musl, "musl_toolchains_hub")
+register_toolchains("@musl_toolchains_hub//:all")
 
 # Pinned Hugo release binaries, one per platform, picked by toolchain resolution.
 hugo = use_extension("//tools/hugo:extensions.bzl", "hugo")

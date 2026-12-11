@@ -14,6 +14,25 @@ permissions:
   contents: read
 
 jobs:
+  # Compute the CI version suffix once, so every runner shares the same
+  # effective version (<github.run_number>.<github.run_attempt>-g<sha12>).
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      suffix: ${{ steps.compute.outputs.suffix }}
+      version: ${{ steps.compute.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: compute
+        name: Compute the CI version
+        run: |
+          major="$(cat cli/VERSION)"
+          suffix="${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}-g$(echo "${GITHUB_SHA}" | cut -c1-12)"
+          echo "suffix=${suffix}" >> "$GITHUB_OUTPUT"
+          echo "version=${major}.${suffix}" >> "$GITHUB_OUTPUT"
+
   test:
     runs-on: ubuntu-latest
     steps:
@@ -27,3 +46,106 @@ jobs:
           repository-cache: true
       - name: Build and test everything
         run: ./bazelw test --config=ci //...
+
+  cli:
+    # Matrix build of the redvig CLI for every target triple. Each runner
+    # builds for its own native triple (the toolchain is picked by toolchain
+    # resolution) and uploads the binary. Linux legs additionally build the
+    # static musl binary (*-unknown-linux-musl), which is what ships.
+    needs: [version]
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            triple: x86_64-unknown-linux-musl
+            build: ./bazelw build //cli:redvig --config=ci --platforms=//platforms:linux_x86_64_musl
+            osarch: linux-x64
+            bin: bazel-bin/cli/redvig
+          - runner: ubuntu-24.04-arm
+            triple: aarch64-unknown-linux-musl
+            build: ./bazelw build //cli:redvig --config=ci --platforms=//platforms:linux_aarch64_musl
+            osarch: linux-arm64
+            bin: bazel-bin/cli/redvig
+          - runner: macos-15
+            triple: aarch64-apple-darwin
+            build: ./bazelw build //cli:redvig --config=ci
+            osarch: macos-arm64
+            bin: bazel-bin/cli/redvig
+          - runner: windows-2025
+            triple: x86_64-pc-windows-msvc
+            build: .\bazelw.cmd build //cli:redvig --config=ci
+            osarch: windows-x64
+            bin: bazel-bin/cli/redvig.exe
+          - runner: windows-11-arm
+            triple: aarch64-pc-windows-msvc
+            build: .\bazelw.cmd build //cli:redvig --config=ci
+            osarch: windows-arm64
+            bin: bazel-bin/cli/redvig.exe
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-cache: true
+          disk-cache: cli-${{ matrix.triple }}
+          repository-cache: true
+      - name: Run the CLI tests
+        if: runner.os != 'Windows'
+        shell: bash
+        run: ./bazelw test //cli/... --config=ci
+      - name: Run the CLI tests (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: .\bazelw.cmd test //cli/... --config=ci
+      - name: Build the binary
+        if: runner.os != 'Windows'
+        shell: bash
+        run: ${{ matrix.build }} --//cli:version_suffix=${{ needs.version.outputs.suffix }}
+      - name: Build the binary (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: ${{ matrix.build }} --//cli:version_suffix=${{ needs.version.outputs.suffix }}
+      - name: Assert --version matches the effective version
+        shell: bash
+        run: |
+          expected="${{ needs.version.outputs.version }}"
+          actual="$(${{ matrix.bin }} --version)"
+          if [ "$actual" != "$expected" ]; then
+            echo "expected --version '$expected', got '$actual'" >&2
+            exit 1
+          fi
+          echo "--version OK: $actual"
+      - name: Upload the binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: redvig-${{ needs.version.outputs.version }}-${{ matrix.osarch }}
+          path: ${{ matrix.bin }}
+          retention-days: 30
+
+  cli-docker:
+    # Smoke-test the musl binary on stock Linux distributions: the check
+    # builds //cli:redvig for the host's musl platform (static) and runs it in
+    # alpine, debian, and fedora.
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: //platforms:linux_x86_64_musl
+          - runner: ubuntu-24.04-arm
+            platform: //platforms:linux_aarch64_musl
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-cache: true
+          disk-cache: cli-docker-${{ matrix.platform }}
+          repository-cache: true
+      - name: Run the musl static check
+        run: ./bazelw test //cli:docker_static_check --config=ci --test_tag_filters=requires-docker

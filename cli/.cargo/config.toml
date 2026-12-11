@@ -1,0 +1,10 @@
+# Windows builds use the stock MSVC toolchain with the C runtime linked
+# statically (specs/cli/rust.md, § Targets) so redvig.exe needs no Visual C++
+# redistributable. The same flag is applied by Bazel via
+# --@rules_rust//rust/settings:extra_rustc_flag (see .bazelrc); this is for
+# cargo users. Linux and macOS are not affected.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

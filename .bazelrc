@@ -10,9 +10,25 @@ common --lockfile_mode=update
 test --test_output=errors
 test --test_summary=terse
 
+# Tests that need extra resources (Docker, shellcheck, pwsh, the network) are
+# excluded by default and run only when explicitly selected; see cli/tests/
+# and the CI cli-docker job.
+build --build_tag_filters=-requires-docker,-requires-shellcheck,-requires-pwsh,-requires-network
+test --test_tag_filters=-requires-docker,-requires-shellcheck,-requires-pwsh,-requires-network
+
+# Pass the caller's DOCKER_HOST through to Docker-dependent tests when set.
+test --test_env=DOCKER_HOST
+
 # CI: fail if MODULE.bazel.lock is stale, and print timestamps.
 common:ci --lockfile_mode=error
 common:ci --color=yes
 common:ci --show_timestamps
+
+# Windows: link the C runtime statically with the stock MSVC toolchain so
+# redvig.exe needs no Visual C++ redistributable (specs/cli/rust.md, § Targets).
+# Platform-specific configs need --enable_platform_specific_config; the
+# `:windows` suffix applies only when the target platform is Windows.
+common --enable_platform_specific_config
+build:windows --@rules_rust//rust/settings:extra_rustc_flag=-Ctarget-feature=+crt-static
 
 try-import %workspace%/user.bazelrc
