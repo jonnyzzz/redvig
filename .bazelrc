@@ -24,4 +24,11 @@ common:ci --lockfile_mode=error
 common:ci --color=yes
 common:ci --show_timestamps
 
+# Windows: link the C runtime statically with the stock MSVC toolchain so
+# redvig.exe needs no Visual C++ redistributable (specs/cli/rust.md, § Targets).
+# Platform-specific configs need --enable_platform_specific_config; the
+# `:windows` suffix applies only when the target platform is Windows.
+common --enable_platform_specific_config
+build:windows --@rules_rust//rust/settings:extra_rustc_flag=-Ctarget-feature=+crt-static
+
 try-import %workspace%/user.bazelrc
