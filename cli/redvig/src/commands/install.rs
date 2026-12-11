@@ -69,14 +69,40 @@ pub fn launcher_file_name(platform: Platform) -> &'static str {
 
 /// The MCP command line the user should register an agent with. The Windows
 /// form is the literal registration string from the spec: `%USERPROFILE%` is
-/// never expanded by the binary, and the core path is relative to it.
+/// never expanded by the binary, and `cmd.exe` is named by the absolute path of
+/// the system copy, so a `cmd.exe` in the agent's working directory never runs
+/// (specs/distribution/launcher.md).
 pub fn mcp_command_line(platform: Platform, launcher: &Path) -> String {
     match platform {
         Platform::Posix => format!("{} mcp", launcher.display()),
         Platform::Windows => {
-            "cmd.exe /d /e:on /v:off /s /c \"\"%USERPROFILE%\\.redvig\\bin\\redvig.cmd\" mcp\"".to_string()
+            let cmd = system_cmd_exe();
+            let cmd = if cmd.contains(' ') { format!("\"{cmd}\"") } else { cmd };
+            format!("{cmd} /d /e:on /v:off /s /c \"\"%USERPROFILE%\\.redvig\\bin\\redvig.cmd\" mcp\"")
         }
     }
+}
+
+/// The absolute path of the system `cmd.exe`: `GetSystemDirectoryW` + `\cmd.exe`.
+#[cfg(windows)]
+pub fn system_cmd_exe() -> String {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetSystemDirectoryW(buffer: *mut u16, size: u32) -> u32;
+    }
+    let mut buf = vec![0u16; 512];
+    // SAFETY: the buffer is valid for `buf.len()` UTF-16 units.
+    let n = unsafe { GetSystemDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+    if n == 0 || n >= buf.len() {
+        return r"C:\Windows\System32\cmd.exe".to_string();
+    }
+    format!("{}\\cmd.exe", String::from_utf16_lossy(&buf[..n]).trim_end_matches('\\'))
+}
+
+/// Off Windows (tests that simulate the Windows platform), the default location.
+#[cfg(not(windows))]
+pub fn system_cmd_exe() -> String {
+    r"C:\Windows\System32\cmd.exe".to_string()
 }
 
 pub fn install_redvig(mut input: InstallInput<'_>) -> i32 {
@@ -536,10 +562,16 @@ mod tests {
         let home = temp_dir("windows-info");
         let launcher = home.join("bin/redvig.cmd");
         let cmd = mcp_command_line(Platform::Windows, &launcher);
+        let sys = system_cmd_exe();
+        assert!(
+            sys.to_ascii_lowercase().ends_with("\\system32\\cmd.exe") && sys.as_bytes().get(1) == Some(&b':'),
+            "not an absolute system cmd.exe: {sys}"
+        );
         assert_eq!(
             cmd,
-            "cmd.exe /d /e:on /v:off /s /c \"\"%USERPROFILE%\\.redvig\\bin\\redvig.cmd\" mcp\""
+            format!("{sys} /d /e:on /v:off /s /c \"\"%USERPROFILE%\\.redvig\\bin\\redvig.cmd\" mcp\"")
         );
+        assert!(!cmd.starts_with("cmd.exe"), "{cmd}");
         // %USERPROFILE% is never expanded: the launcher's real path must
         // not appear in the registration line.
         assert!(!cmd.contains(&home.display().to_string()), "{cmd}");
