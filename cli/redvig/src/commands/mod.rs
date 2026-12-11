@@ -121,6 +121,11 @@ fn global_flag(flag: &str, args: &[String], stdout: &mut dyn Write, stderr: &mut
     0
 }
 
+/// Split the PATH environment value into individual entries (POSIX: ':').
+fn split_path(raw: &str) -> Vec<String> {
+    raw.split(':').map(|s| s.to_string()).collect()
+}
+
 /// Build the production [`install::InstallInput`] from the process environment
 /// and run it.
 fn handle_install(stderr: &mut dyn Write) -> i32 {
@@ -139,10 +144,7 @@ fn handle_install(stderr: &mut dyn Write) -> i32 {
 
     let path_raw = std::env::var("PATH").unwrap_or_default();
     let path_entries: Vec<String> = if platform == install::Platform::Posix {
-        path_raw
-            .split(std::path::MAIN_SEPARATOR)
-            .map(|s| s.to_string())
-            .collect()
+        split_path(&path_raw)
     } else {
         Vec::new()
     };
@@ -185,6 +187,22 @@ fn handle_install(stderr: &mut dyn Write) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn split_path_splits_on_colon() {
+        assert_eq!(
+            split_path("/home/me/.redvig/bin:/bin:/usr/bin"),
+            vec!["/home/me/.redvig/bin", "/bin", "/usr/bin"]
+        );
+    }
+
+    #[test]
+    fn split_path_keeps_relative_and_unusual_entries() {
+        assert_eq!(
+            split_path("relative/bin:/bin:"),
+            vec!["relative/bin", "/bin", ""]
+        );
+    }
 
     #[test]
     fn help_prints_usage_and_exits_0() {

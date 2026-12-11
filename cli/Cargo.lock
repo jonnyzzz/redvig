@@ -3,6 +3,18 @@
 version = 4
 
 [[package]]
+name = "fake_core"
+version = "0.1.0"
+
+[[package]]
+name = "installgen"
+version = "0.1.0"
+dependencies = [
+ "runfiles",
+ "serde_json",
+]
+
+[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"

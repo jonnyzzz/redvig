@@ -12,9 +12,16 @@ bazelw     text eol=lf
 *.json     text eol=lf
 .bazelrc   text eol=lf
 .bazelversion text eol=lf
+VERSION    text eol=lf
+*.tmpl    text eol=lf
 
 # Windows launcher-ish files are CRLF, per the launcher spec
 # (binary-contract.md: the Windows launcher is pure ASCII with CRLF).
 *.cmd      text eol=crlf
 *.bat      text eol=crlf
 *.ps1      text eol=crlf
+
+# CI test script executed by powershell.exe on every Windows runner: keep it LF
+# (same rationale as the Bazel-executed files above) - the CRLF branch of the
+# `*.ps1` rule is for launcher-ish files, not this one.
+dist/install/tests/windows_lane.ps1 text eol=lf

@@ -1,0 +1,10 @@
+[package]
+name = "fake_core"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/jonnyzzz/redvig"
+
+[[bin]]
+name = "fake_core"
+path = "src/main.rs"

@@ -1,0 +1,107 @@
+#!/bin/sh
+# Self-test for the release packager: builds 5 dummy binaries in a sandbox,
+# packs them, and asserts the 5 archives carry the binary + THIRD-PARTY-NOTICES.txt,
+# the rendered scripts land next to the archives, and THIRD-PARTY-NOTICES.txt
+# mentions the bundled and derived-source components (and not build-tool ones).
+#
+# Usage: release_packager_test.sh PACKAGER VERSION_FILE LICENSE_FILE
+set -eu
+
+PACKAGER="$1"
+VERSION_FILE="$2"
+# Bazel expands $(locations //licenses:licenses) into one argument per
+# license file; the first one's directory is the licenses dir.
+LICENSE_FILE="$3"
+
+version=$(tr -d '[:space:]' < "$VERSION_FILE")
+[ -n "$version" ] || { echo "error: empty version" >&2; exit 1; }
+
+LICENSE_FILE="$(cd "$(dirname "$LICENSE_FILE")" && pwd -P)/$(basename "$LICENSE_FILE")"
+licenses_dir=$(dirname "$LICENSE_FILE")
+[ -d "$licenses_dir" ] || { echo "error: licenses dir not found: $licenses_dir" >&2; exit 1; }
+
+WORK="$(mktemp -d /tmp/redvig-release-test.XXXXXX)"
+trap 'rm -rf "$WORK"' EXIT
+
+mkbin() {
+  name="$1"
+  out="$2"
+  printf '#!/bin/sh\n# fake binary (%s)\n' "$name" > "$out"
+  chmod 0755 "$out"
+}
+
+mkbin linux-x64    "$WORK/linux-x64"
+mkbin linux-arm64  "$WORK/linux-arm64"
+mkbin macos-arm64  "$WORK/macos-arm64"
+mkbin windows-x64  "$WORK/windows-x64"
+mkbin windows-arm64 "$WORK/windows-arm64"
+
+rendered_sh="$WORK/install.sh"
+rendered_ps="$WORK/install.ps1"
+printf '#!/bin/sh\n# fake rendered install.sh\n' > "$rendered_sh"
+printf '# rendered install.ps1\n' > "$rendered_ps"
+
+out_dir="$WORK/release"
+mkdir -p "$out_dir"
+
+"$PACKAGER" --version "$version" --out-dir "$out_dir" --licenses-dir "$licenses_dir" \
+  --binary linux-x64="$WORK/linux-x64" \
+  --binary linux-arm64="$WORK/linux-arm64" \
+  --binary macos-arm64="$WORK/macos-arm64" \
+  --binary windows-x64="$WORK/windows-x64" \
+  --binary windows-arm64="$WORK/windows-arm64" \
+  --rendered-sh "$rendered_sh" \
+  --rendered-ps "$rendered_ps"
+
+# 5 archives + install.sh + install.ps1 = 7 entries; exactly 5 redvig-* archives.
+found=$(find "$out_dir" -maxdepth 1 -name 'redvig-*' | wc -l | tr -d ' ')
+[ "$found" = "5" ] || { echo "FAIL: expected exactly 5 archives, found $found: $(ls -la "$out_dir")" >&2; exit 1; }
+
+for key in linux-x64 linux-arm64 macos-arm64; do
+  archive="$out_dir/redvig-$version-$key.tar.gz"
+  [ -f "$archive" ] || { echo "FAIL: missing archive $archive" >&2; exit 1; }
+  entries=$(tar -tzf "$archive" | sort)
+  expected=$(printf 'THIRD-PARTY-NOTICES.txt\nredvig' | sort)
+  [ "$entries" = "$expected" ] || { echo "FAIL: $archive must contain 'redvig' and 'THIRD-PARTY-NOTICES.txt', got: $entries" >&2; exit 1; }
+done
+
+for key in windows-x64 windows-arm64; do
+  archive="$out_dir/redvig-$version-$key.zip"
+  [ -f "$archive" ] || { echo "FAIL: missing archive $archive" >&2; exit 1; }
+  entries=$(python3 -c "import zipfile,sys; print('\n'.join(zipfile.ZipFile(sys.argv[1]).namelist()))" "$archive" | sort)
+  expected=$(printf 'THIRD-PARTY-NOTICES.txt\nredvig.exe' | sort)
+  [ "$entries" = "$expected" ] || { echo "FAIL: $archive must contain 'redvig.exe' and 'THIRD-PARTY-NOTICES.txt', got: $entries" >&2; exit 1; }
+done
+
+# rendered scripts copied next to the archives
+[ -f "$out_dir/install.sh" ] || { echo "FAIL: missing $out_dir/install.sh" >&2; exit 1; }
+[ -f "$out_dir/install.ps1" ] || { echo "FAIL: missing $out_dir/install.ps1" >&2; exit 1; }
+diff -u "$rendered_sh" "$out_dir/install.sh" || { echo "FAIL: install.sh differs" >&2; exit 1; }
+diff -u "$rendered_ps" "$out_dir/install.ps1" || { echo "FAIL: install.ps1 differs" >&2; exit 1; }
+
+# THIRD-PARTY-NOTICES.txt: bundled + derived-source components present with full
+# license text, build-tool-only components absent.
+notices="$out_dir/THIRD-PARTY-NOTICES.txt"
+[ -f "$notices" ] || { echo "FAIL: missing $notices" >&2; exit 1; }
+for needle in mcp-steroid musl serde_json Rust itoa memchr ryu serde serde_core serde_derive LLVM; do
+  grep -qi "$needle" "$notices" || { echo "FAIL: THIRD-PARTY-NOTICES.txt missing '$needle'" >&2; exit 1; }
+done
+grep -q "Apache License" "$notices" || { echo "FAIL: THIRD-PARTY-NOTICES.txt has no full license text" >&2; exit 1; }
+for needle in hugo rules_rust bazelisk Bazel rules_shell setup-bazel runfiles syn quote proc-macro2 unicode-ident toolchains_musl; do
+  if grep -qi "^$needle " "$notices"; then
+    echo "FAIL: THIRD-PARTY-NOTICES.txt must not carry build-tool-only components (found '$needle')" >&2; exit 1
+  fi
+done
+
+# the notices inside an archive match the generated file
+archive="$out_dir/redvig-$version-linux-x64.tar.gz"
+tmp="$(mktemp -d)"
+tar -xzf "$archive" -C "$tmp"
+diff -u "$notices" "$tmp/THIRD-PARTY-NOTICES.txt" || { echo "FAIL: archived notices differ from generated file" >&2; rm -rf "$tmp"; exit 1; }
+rm -rf "$tmp"
+
+# no staging dirs left behind
+left=$(find "$out_dir" -maxdepth 1 -name '.tmp.*' -print -quit)
+[ -z "$left" ] || { echo "FAIL: staging dirs left behind: $left" >&2; exit 1; }
+
+echo "OK: release packager produced 5 archives + THIRD-PARTY-NOTICES.txt + the rendered scripts"

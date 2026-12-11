@@ -390,6 +390,28 @@ mod windows_tests {
         std::fs::remove_dir_all(&home).ok();
     }
 
+    /// Restores the real user Path on drop, swallowing failures: the restore
+    /// must run even when a panic is in flight (a failed or panicking
+    /// assertion, an unexpected exit), and must never panic itself. The guard
+    /// is disarmed once the restore has run.
+    struct PathRestoreGuard {
+        kind: Option<String>,
+        value: Option<String>,
+        done: std::cell::Cell<bool>,
+    }
+
+    impl Drop for PathRestoreGuard {
+        fn drop(&mut self) {
+            if self.done.get() {
+                return;
+            }
+            self.done.set(true);
+            let _ = std::panic::catch_unwind(|| {
+                write_user_path(self.kind.as_deref(), self.value.as_deref())
+            });
+        }
+    }
+
     /// CI-only: run the real PowerShell registry snippet against the real user
     /// Path. Skipped elsewhere. Covers the spec's three cases (Path missing,
     /// REG_SZ, REG_EXPAND_SZ containing %USERPROFILE% and an entry longer than
@@ -411,8 +433,14 @@ mod windows_tests {
         let bin_dir = home.join(".redvig").join("bin");
 
         for scenario in ["missing", "reg_sz", "reg_expand_sz_long"] {
-            // The original value and type are saved up front.
+            // The original value and type are saved up front, and a restore
+            // guard keeps them in place no matter where the scenario unwinds.
             let (saved_kind, saved_value) = read_user_path();
+            let restore_guard = PathRestoreGuard {
+                kind: saved_kind.clone(),
+                value: saved_value.clone(),
+                done: std::cell::Cell::new(false),
+            };
 
             // Install with a fresh user profile, the PATH left as the scenario dictates.
             let (initial_kind, initial_value) = match scenario {
@@ -428,10 +456,15 @@ mod windows_tests {
 
             let out = run_install_fresh(&home, &core);
             let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+            assert!(out.status.success(), "install failed in {scenario}: {out:?}\n{stderr}");
 
             // Everything is captured before the restore: no assertion may run
             // after the runner's Path has been restored.
             let (final_kind, final_value) = read_user_path();
+            assert!(
+                final_kind.as_deref().map(|k| k != "MISSING").unwrap_or(false),
+                "install did not register the user PATH in {scenario}: {final_kind:?}\n{stderr}"
+            );
             let expanded = expanded_user_path(&home);
             let found_redvig = find_redvig_in_refreshed_registry(&home, &expanded);
             // A second install must add nothing.
@@ -440,8 +473,8 @@ mod windows_tests {
 
             // Restore whatever was there originally, in its original shape.
             write_user_path(saved_kind.as_deref(), saved_value.as_deref());
+            restore_guard.done.set(true);
 
-            assert!(out.status.success(), "install failed in {scenario}: {out:?}\n{stderr}");
             assert!(second_out.status.success(), "second install failed in {scenario}: {second_out:?}");
 
             let bin_dir_display = bin_dir.to_string_lossy().to_string();
@@ -518,7 +551,7 @@ try {
         let out = powershell_command_output(script);
         assert!(out.status.success(), "powershell read failed");
         let text = String::from_utf8_lossy(&out.stdout).into_owned();
-        let text = text.trim_end_matches('\r').trim_end_matches('\n').to_string();
+        let text = text.trim_end_matches(|c| c == '\r' || c == '\n').to_string();
         let Some((kind, value)) = text.split_once('|') else {
             return (Some("MISSING".to_string()), None);
         };
@@ -553,6 +586,13 @@ try { $key.DeleteValue('Path', $false) } catch { }
         assert!(out.status.success(), "powershell write failed: {out:?}\n{}", String::from_utf8_lossy(&out.stderr));
     }
 
+    /// The host's system root (the child CLI spawns its PowerShell registration
+    /// by full path through the PATH entry below; PowerShell itself needs the
+    /// system root to start, so it goes back in even though env_clear stripped it).
+    fn windows_system_root() -> String {
+        std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string())
+    }
+
     /// Run `redvig install redvig` with a fresh temp home and the real registrar.
     fn run_install_fresh(home: &Path, core: &Path) -> std::process::Output {
         let mut cmd = Command::new(binary_path());
@@ -560,6 +600,8 @@ try { $key.DeleteValue('Path', $false) } catch { }
             .env_clear()
             .env("HOME", home.to_string_lossy().to_string())
             .env("USERPROFILE", home.to_string_lossy().to_string())
+            .env("SystemRoot", windows_system_root())
+            .env("WINDIR", windows_system_root())
             // powershell.exe is found through PATH; the child must see it.
             .env("PATH", "C:\\Windows\\System32\\WindowsPowerShell\\v1.0;C:\\Windows\\System32")
             .env("REDVIG_MODULES", "redvig")
@@ -569,34 +611,55 @@ try { $key.DeleteValue('Path', $false) } catch { }
     }
 
     /// The refreshed registry value, expanded against the temp home.
+    /// The host executable + the system root a real Windows console process
+    /// has. A cleared environment without these makes PowerShell itself
+    /// fail to start (env_clear strips SystemRoot), so both go back in.
+    fn windows_system_env() -> (std::path::PathBuf, String) {
+        let sysroot = windows_system_root();
+        let mut exe = std::path::PathBuf::from(&sysroot);
+        exe.push("System32");
+        exe.push("WindowsPowerShell");
+        exe.push("v1.0");
+        exe.push("powershell.exe");
+        (exe, sysroot)
+    }
+
     fn expanded_user_path(home: &Path) -> String {
         let script = r#"
 $raw = [Environment]::GetEnvironmentVariable('Path','User')
 if ($null -eq $raw) { exit 1 }
 [Environment]::ExpandEnvironmentVariables($raw)
 "#;
-        let mut cmd = std::process::Command::new("powershell");
+        let (exe, sysroot) = windows_system_env();
+        let mut cmd = std::process::Command::new(exe);
         cmd.arg("-NoProfile")
             .arg("-NonInteractive")
             .arg("-Command")
             .arg(script)
             .env_clear()
+            .env("SystemRoot", &sysroot)
+            .env("WINDIR", &sysroot)
             .env("USERPROFILE", home.to_string_lossy().to_string())
             .env("HOME", home.to_string_lossy().to_string());
         let out = cmd.output().expect("powershell read failed");
         assert!(out.status.success(), "powershell read failed");
-        String::from_utf8_lossy(&out.stdout).trim_end_matches('\r').trim_end_matches('\n').to_string()
+        String::from_utf8_lossy(&out.stdout).trim_end_matches(|c| c == '\r' || c == '\n').to_string()
     }
 
     /// A process started with the environment built from the refreshed
     /// registry finds redvig.
     fn find_redvig_in_refreshed_registry(home: &Path, expanded_path: &str) -> bool {
-        let mut cmd = std::process::Command::new("powershell");
+        // PATH is the refreshed registry value by design; the system root is
+        // re-added so PowerShell can start (a real console process has it).
+        let (exe, sysroot) = windows_system_env();
+        let mut cmd = std::process::Command::new(exe);
         cmd.arg("-NoProfile")
             .arg("-NonInteractive")
             .arg("-Command")
             .arg("Get-Command redvig -ErrorAction Stop | Select-Object -ExpandProperty Source")
             .env_clear()
+            .env("SystemRoot", &sysroot)
+            .env("WINDIR", &sysroot)
             .env("USERPROFILE", home.to_string_lossy().to_string())
             .env("PATH", expanded_path)
             .env("PATHEXT", ".COM;.EXE;.BAT;.CMD;.PS1");

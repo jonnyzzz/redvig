@@ -16,6 +16,7 @@ filegroup(
     name = "no_docker_mounts_scan_srcs",
     srcs = [
         "//cli:scan_shell_files",
+        "//dist/install:scan_shell_files",
         "//tools:scan_own_files",
         "//.github/workflows:scan_workflows",
     ],

@@ -1,0 +1,328 @@
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("@rules_rust//rust:defs.bzl", "rust_test")
+load("//tools/install_scripts:defs.bzl", "install_scripts")
+
+# Shell scripts the //tools:no_docker_mounts_test guard scans.
+filegroup(
+    name = "scan_shell_files",
+    srcs = glob(["**/*.sh"]),
+    visibility = ["//visibility:public"],
+)
+
+# The rendered install scripts: the only source of the published install.sh and
+# install.ps1. Built from the templates by //cli:installgen (render mode).
+# The render version (specs/cli/rust.md): the committed release version in
+# release/version.txt, or <major>-dev from cli/VERSION before the first release.
+# Never //cli:effective_version, so the published scripts do not depend on the
+# CI build flags (--//cli:version_suffix, --//cli:release).
+_RELEASE_VERSION = glob(["release/version.txt"], allow_empty = True)
+
+genrule(
+    name = "render_version",
+    srcs = _RELEASE_VERSION if _RELEASE_VERSION else ["//cli:VERSION"],
+    outs = ["render_version.txt"],
+    cmd = "$(location :render_version.sh) $< $@ " + ("release" if _RELEASE_VERSION else "dev"),
+    tools = [":render_version.sh"],
+    visibility = ["//visibility:public"],
+)
+
+install_scripts(
+    name = "install_scripts",
+    version_file = ":render_version.txt",
+    modules_json = "//dist/install:modules.json",
+    template_sh = "//dist/install:install.sh.tmpl",
+    template_ps = "//dist/install:install.ps1.tmpl",
+    visibility = ["//visibility:public"],
+)
+
+# PR check for the release artifacts (specs/distribution/release-process.md
+# § PR check): if dist/install/release/script-ids.txt exists, the rendered
+# scripts' IDs must equal it; if it does not exist, no *.sig may be committed
+# in the release dir. Written as a rust_test (not an sh_test) so it also runs
+# on Windows runners.
+rust_test(
+    name = "release_match_test",
+    srcs = ["release_match_test.rs"],
+    crate_name = "release_match_test",
+    crate_root = "release_match_test.rs",
+    deps = ["@rules_rust//rust/runfiles"],
+    data = [
+        ":install_scripts",
+        "//cli:installgen",
+    ] + glob(
+        ["release/**"],
+        # The release files only exist in publication commits.
+        allow_empty = True,
+    ),
+    env = {
+        "RELEASE_MATCH_INSTALLGEN": "$(rlocationpath //cli:installgen)",
+        "RELEASE_MATCH_SCRIPTS": "$(rlocationpaths :install_scripts)",
+    },
+    visibility = ["//visibility:public"],
+)
+
+# Golden-file test: the rendered scripts must equal the committed goldens
+# byte for byte. A template or module-table change must regenerate them (a
+# reviewed diff, not an accidental one).
+sh_test(
+    name = "golden_test",
+    srcs = ["tests/golden_test.sh"],
+    args = [
+        "$(locations :install_scripts)",
+        "$(location testdata/golden/install.sh)",
+        "$(location testdata/golden/install.ps1)",
+    ],
+    data = [
+        ":install_scripts",
+        "resolve_arg.sh",
+        "testdata/golden/install.sh",
+        "testdata/golden/install.ps1",
+    ],
+)
+
+# sh -n on the rendered install.sh, on every OS (Windows runs it through the
+# host's MSYS2 sh).
+sh_test(
+    name = "sh_n_test",
+    srcs = ["tests/sh_n_test.sh"],
+    args = ["$(locations :install_scripts)"],
+    data = [":install_scripts", "resolve_arg.sh"],
+)
+
+# Host end-to-end: render against archives built from the local binary, serve
+# from a localhost HTTPS server, run install.sh with a temp HOME. Linux/macOS
+# only (needs python3, openssl, curl and the host toolchain).
+sh_test(
+    name = "host_end_to_end",
+    srcs = ["tests/host_end_to_end.sh"],
+    args = [
+        "$(location //cli:installgen)",
+        "$(location //cli:redvig)",
+        "$(location //cli:effective_version.txt)",
+        "$(location :install.sh.tmpl)",
+        "$(location :install.ps1.tmpl)",
+    ],
+    data = [
+        "//cli:installgen",
+        "//cli:redvig",
+        "//cli:effective_version.txt",
+        ":install.sh.tmpl",
+        ":install.ps1.tmpl",
+        "fixture-env.sh",
+    ],
+    local = True,
+    env_inherit = ["PATH"],
+    timeout = "long",
+    target_compatible_with = select({
+        "@platforms//os:osx": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
+# Failure cases: bad checksum (nothing installed, temp cleaned), unsupported
+# platform (one error line, exit 1, nothing installed).
+sh_test(
+    name = "failure_test",
+    srcs = ["tests/failure_test.sh"],
+    args = [
+        "$(location //cli:installgen)",
+        "$(location //cli:redvig)",
+        "$(location //cli:effective_version.txt)",
+        "$(location :install.sh.tmpl)",
+        "$(location :install.ps1.tmpl)",
+    ],
+    data = [
+        "//cli:installgen",
+        "//cli:redvig",
+        "//cli:effective_version.txt",
+        ":install.sh.tmpl",
+        ":install.ps1.tmpl",
+        "fixture-env.sh",
+    ],
+    local = True,
+    env_inherit = ["PATH"],
+    timeout = "long",
+    target_compatible_with = select({
+        "@platforms//os:osx": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
+# Missing curl falls back to wget. Linux only (needs wget on the host).
+sh_test(
+    name = "wget_fallback_test",
+    srcs = ["tests/wget_fallback_test.sh"],
+    args = [
+        "$(location //cli:installgen)",
+        "$(location //cli:redvig)",
+        "$(location //cli:effective_version.txt)",
+        "$(location :install.sh.tmpl)",
+        "$(location :install.ps1.tmpl)",
+    ],
+    data = [
+        "//cli:installgen",
+        "//cli:redvig",
+        "//cli:effective_version.txt",
+        ":install.sh.tmpl",
+        ":install.ps1.tmpl",
+        "fixture-env.sh",
+    ],
+    local = True,
+    env_inherit = ["PATH"],
+    timeout = "long",
+    target_compatible_with = ["@platforms//os:linux"],
+)
+
+# Docker lanes: run the install one-liner inside ubuntu/debian/fedora/alpine
+# containers against the HTTPS side-car (musl static core, per-run test CA
+# mounted + trusted in-container). Needs Docker; excluded by the default tag
+# filter — CI runs it with --config=ci-linux.
+sh_test(
+    name = "docker_lanes",
+    srcs = ["tests/docker_lanes.sh"],
+    args = [
+        "$(location //cli:installgen)",
+        "$(location //cli:redvig_musl)",
+        "$(location //cli:effective_version.txt)",
+        "$(location :install.sh.tmpl)",
+        "$(location :install.ps1.tmpl)",
+    ],
+    data = [
+        "//cli:installgen",
+        "//cli:redvig_musl",
+        "//cli:effective_version.txt",
+        ":install.sh.tmpl",
+        ":install.ps1.tmpl",
+        "fixture-env.sh",
+    ],
+    local = True,
+    timeout = "long",
+    tags = ["requires-docker", "no-remote-exec"],
+    # Layer 2 is Linux-only (specs/build/bazel.md): containers.
+    target_compatible_with = ["@platforms//os:linux"],
+)
+
+# macOS native lane: fresh installs from sh/bash/zsh + the PATH scenarios from
+# the distribution test strategy (layer 3). Skips elsewhere (the host e2e
+# covers the POSIX flow on Linux already).
+sh_test(
+    name = "macos_native",
+    srcs = ["tests/macos_native.sh"],
+    args = [
+        "$(location //cli:installgen)",
+        "$(location //cli:redvig)",
+        "$(location //cli:effective_version.txt)",
+        "$(location :install.sh.tmpl)",
+        "$(location :install.ps1.tmpl)",
+    ],
+    data = [
+        "//cli:installgen",
+        "//cli:redvig",
+        "//cli:effective_version.txt",
+        ":install.sh.tmpl",
+        ":install.ps1.tmpl",
+        "fixture-env.sh",
+    ],
+    local = True,
+    env_inherit = ["PATH"],
+    timeout = "long",
+    target_compatible_with = ["@platforms//os:osx"],
+)
+
+# The release packager: takes the 5 CI-built binaries + the rendered scripts
+# and produces the 5 release archives (named per specs/distribution/modules.md)
+# plus install.sh/install.ps1 next to them. Publishing (GitHub Releases, the
+# website) is outside this PR — see the module-table landslide note.
+sh_binary(
+    name = "release_archives",
+    srcs = ["release_archives.sh"],
+    visibility = ["//visibility:public"],
+)
+
+# Self-test: 5 dummy binaries -> 5 archives (formats + contents, including
+# THIRD-PARTY-NOTICES.txt generated from /licenses) + rendered scripts copied
+# next to them. No network, no docker.
+sh_test(
+    name = "release_packager_test",
+    srcs = ["tests/release_packager_test.sh"],
+    args = [
+        "$(location :release_archives)",
+        "$(location //cli:effective_version.txt)",
+        "$(locations //licenses:licenses)",
+    ],
+    data = [
+        ":release_archives",
+        "//cli:effective_version.txt",
+        "//licenses:licenses",
+    ],
+    local = True,
+    env_inherit = ["PATH"],
+    # Needs tar/unzip/python3 — POSIX hosts only.
+    target_compatible_with = select({
+        "@platforms//os:osx": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    timeout = "long",
+)
+
+# PowerShell parse check on the rendered install.ps1. Needs powershell.exe or
+# pwsh on the host — the Windows legs of CI re-enable requires-pwsh; everywhere
+# else the target is excluded.
+sh_test(
+    name = "ps1_parse_test",
+    srcs = ["tests/ps1_parse_test.sh"],
+    args = ["$(locations :install_scripts)"],
+    data = [":install_scripts", "resolve_arg.sh"],
+    local = True,
+    env_inherit = ["PATH"],
+    # A cold PowerShell startup on the slower ARM Windows runners can exceed
+    # "short" (60 s); the parse itself is fast, the budget just needs headroom.
+    timeout = "moderate",
+    tags = ["requires-pwsh"],
+    target_compatible_with = ["@platforms//os:windows"],
+)
+
+# shellcheck on the rendered install.sh (CI-only). Excluded by the default
+# tag filter; the ubuntu CI legs re-enable it and the runner ships shellcheck
+# (or the CI job installs it).
+sh_test(
+    name = "shellcheck",
+    srcs = ["tests/shellcheck_test.sh"],
+    args = ["$(locations :install_scripts)"],
+    data = [":install_scripts"],
+    local = True,
+    env_inherit = ["PATH"],
+    timeout = "short",
+    tags = ["requires-shellcheck"],
+    # shellcheck is Linux/macOS CI-only; the runner is Linux-only today.
+    target_compatible_with = ["@platforms//os:linux"],
+)
+
+# The published scripts carry the render version, never the core's effective
+# version: in CI (--//cli:version_suffix set) the two differ, and this test
+# fails if the effective version leaks into the rendered scripts.
+sh_test(
+    name = "render_version_test",
+    srcs = ["tests/render_version_test.sh"],
+    args = [
+        "$(locations :install_scripts)",
+        "$(location :render_version.txt)",
+        "$(location //cli:effective_version.txt)",
+    ],
+    data = [
+        ":install_scripts",
+        ":render_version.txt",
+        "//cli:effective_version.txt",
+    ],
+    # Rendering is the same on every OS, and Windows has no runfiles tree for
+    # the generated files' paths, so Linux and macOS carry this check.
+    target_compatible_with = select({
+        "@platforms//os:linux": [],
+        "@platforms//os:osx": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)

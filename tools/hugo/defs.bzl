@@ -18,11 +18,11 @@ hugo_toolchain = rule(
 
 def _hugo_site_impl(ctx):
     hugo = ctx.toolchains[HUGO_TOOLCHAIN].hugo
-    out = ctx.actions.declare_directory(ctx.label.name)
+    raw = ctx.actions.declare_directory(ctx.label.name + "_raw")
 
     args = ctx.actions.args()
     args.add(hugo)
-    args.add(out.path)
+    args.add(raw.path)
     args.add(ctx.label.package)
     args.add_all(ctx.files.srcs)
 
@@ -31,12 +31,26 @@ def _hugo_site_impl(ctx):
         arguments = [args],
         inputs = ctx.files.srcs,
         tools = [hugo],
-        outputs = [out],
+        outputs = [raw],
         mnemonic = "HugoSite",
         progress_message = "Building Hugo site %{label}",
         # The site must not depend on the network; the sandbox enforces it where it can.
         execution_requirements = {"block-network": "1"},
         toolchain = HUGO_TOOLCHAIN,
+    )
+
+    out = ctx.actions.declare_directory(ctx.label.name)
+    copy_args = ctx.actions.args()
+    copy_args.add(raw.path)
+    copy_args.add(out.path)
+    copy_args.add_all(ctx.files.extra_scripts)
+    ctx.actions.run(
+        executable = ctx.executable._copy,
+        arguments = [copy_args],
+        inputs = [raw] + list(ctx.files.extra_scripts),
+        outputs = [out],
+        mnemonic = "SiteCopy",
+        progress_message = "Packing site scripts into %{label}",
     )
     return [DefaultInfo(files = depset([out]), runfiles = ctx.runfiles([out]))]
 
@@ -45,7 +59,9 @@ hugo_site = rule(
     doc = "Builds the Hugo site whose hugo.toml is in this package. srcs paths are relative to the package.",
     attrs = {
         "srcs": attr.label_list(allow_files = True, mandatory = True, doc = "Config, content, layouts, and static files."),
+        "extra_scripts": attr.label_list(allow_files = False, default = [], doc = "Rules whose files are copied into the site root (e.g. the rendered install scripts)."),
         "_build": attr.label(default = "//tools/hugo:hugo_build.sh", executable = True, allow_single_file = True, cfg = "exec"),
+        "_copy": attr.label(default = "//tools/hugo:site_copy.sh", executable = True, allow_single_file = True, cfg = "exec"),
     },
     toolchains = [HUGO_TOOLCHAIN],
 )

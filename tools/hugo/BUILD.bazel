@@ -11,7 +11,7 @@ _WINDOWS_INCOMPATIBLE = select({
 # resolution for the machine that runs the build.
 toolchain_type(name = "toolchain_type")
 
-exports_files(["hugo_build.sh"])
+exports_files(["hugo_build.sh", "site_copy.sh"])
 
 hugo_binary(
     name = "hugo",

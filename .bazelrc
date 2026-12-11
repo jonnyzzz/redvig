@@ -19,6 +19,10 @@ test --test_tag_filters=-requires-docker,-requires-shellcheck,-requires-pwsh,-re
 # Pass the caller's DOCKER_HOST through to Docker-dependent tests when set.
 test --test_env=DOCKER_HOST
 
+# The Windows install lane's real-registry test is gated on this opt-in
+# (set in the CI Windows legs); forward it to the test action.
+test --test_env=REDVIG_CI_REAL_REGISTRY
+
 # CI: fail if MODULE.bazel.lock is stale, and print timestamps.
 common:ci --lockfile_mode=error
 common:ci --color=yes
@@ -37,10 +41,16 @@ try-import %workspace%/user.bazelrc
 # requires-network is never re-enabled here — the release workflow enables it
 # with its own filter. OS-specific lanes are additionally guarded by
 # target_compatible_with, so no test runs on an OS it was not written for.
-# ci-linux re-enables requires-docker + requires-shellcheck only (pwsh lanes
-# need Windows, and docker/shellcheck are Linux-only).
-build:ci-linux --build_tag_filters=-requires-network,-requires-pwsh
-test:ci-linux --test_tag_filters=-requires-network,-requires-pwsh
+# ci-linux re-enables requires-shellcheck only: the Docker lanes are run by the
+# dedicated cli-docker job in ci.yml (with --config=ci-docker), not twice per
+# Linux leg. pwsh lanes need Windows; requires-pwsh is excluded everywhere here.
+build:ci-linux --build_tag_filters=-requires-docker,-requires-network,-requires-pwsh
+test:ci-linux --test_tag_filters=-requires-docker,-requires-network,-requires-pwsh
+
+# ci-docker re-enables requires-docker (and shellcheck-free targets) — used only
+# by the cli-docker CI job, never by the cli job.
+build:ci-docker --build_tag_filters=-requires-network,-requires-pwsh
+test:ci-docker --test_tag_filters=-requires-network,-requires-pwsh
 
 # ci-macos re-enables nothing today — shellcheck is Linux-only, and no other
 # tagged lane needs anything special on macOS.

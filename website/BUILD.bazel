@@ -19,6 +19,9 @@ hugo_site(
         "layouts/**",
         "static/**",
     ]),
+    # The rendered install scripts ship with the site: the site always ships
+    # the scripts it was tested with.
+    extra_scripts = ["//dist/install:install_scripts"],
     visibility = ["//visibility:public"],
     target_compatible_with = _WINDOWS_INCOMPATIBLE,
 )
@@ -29,11 +32,15 @@ sh_test(
     srcs = ["site_test.sh"],
     args = [
         "$(rootpath :site)",
+        "$(location //cli:installgen)",
+        "$(locations //dist/install:install_scripts)",
         "$(rootpaths //licenses)",
     ],
     data = [
         ":site",
         "//licenses",
+        "//dist/install:install_scripts",
+        "//cli:installgen",
     ],
     target_compatible_with = _WINDOWS_INCOMPATIBLE,
 )
