@@ -149,8 +149,8 @@ if ($Inner) {
   $launcherBytes = [System.IO.File]::ReadAllBytes($launcher)
   foreach ($b in $launcherBytes) { if ($b -gt 127) { Fail "launcher is not pure ASCII" } }
   $launcherText = [System.IO.File]::ReadAllText($launcher)
-  if (-not $launcherText.Contains("rem redvig launcher version: $Version")) { Fail "launcher version stamp missing or wrong: $launcherText" }
-  if (-not $launcherText.Contains("rem redvig installer id: $ScriptId")) { Fail "launcher missing the script ID: $launcherText" }
+  if (-not $launcherText.Contains("redvig launcher version: $Version ")) { Fail "launcher version stamp missing or wrong: $launcherText" }
+  if (-not $launcherText.Contains("redvig installer id: $ScriptId")) { Fail "launcher missing the script ID: $launcherText" }
   if (-not $launcherText.Contains("`r`n")) { Fail "launcher must be CRLF" }
   Assert-LauncherShape $launcher "fresh launcher"
 
@@ -200,7 +200,7 @@ if ($Inner) {
     Fail "direct install failed (exit $($proc.ExitCode)): $($directOut)$directErr"
   }
   $launcherText = [System.IO.File]::ReadAllText($launcher)
-  if (-not $launcherText.Contains("rem redvig installer id: $ScriptId")) { Fail "launcher lost the script ID after the direct install: $launcherText" }
+  if (-not $launcherText.Contains("redvig installer id: $ScriptId")) { Fail "launcher lost the script ID after the direct install: $launcherText" }
   Assert-LauncherShape $launcher "direct-install launcher"
 
   # ---- REG_SZ preserved: absolute entry, unchanged type --------------------
@@ -274,8 +274,8 @@ if ($Inner) {
   if ($proc.ExitCode -ne 0) { Fail "fake-core install redvig failed (exit $($proc.ExitCode)): $fakeInstallErr" }
   Assert-LauncherShape $fakeLauncher "fake-core launcher"
   $fakeLauncherText = [System.IO.File]::ReadAllText($fakeLauncher)
-  if (-not $fakeLauncherText.Contains("rem redvig launcher version: $Version")) { Fail "fake-core launcher version stamp missing or wrong: $fakeLauncherText" }
-  if (-not $fakeLauncherText.Contains("rem redvig installer id: $ScriptId")) { Fail "fake-core launcher missing the script ID: $fakeLauncherText" }
+  if (-not $fakeLauncherText.Contains("redvig launcher version: $Version ")) { Fail "fake-core launcher version stamp missing or wrong: $fakeLauncherText" }
+  if (-not $fakeLauncherText.Contains("redvig installer id: $ScriptId")) { Fail "fake-core launcher missing the script ID: $fakeLauncherText" }
 
   # Runs the launcher the documented way: cmd.exe /d /e:on /v:off /s /c ""<launcher>" <args>"
   # (or the extensions-off form). The fake core prints the arguments it
