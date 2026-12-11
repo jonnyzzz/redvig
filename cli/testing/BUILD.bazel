@@ -1,0 +1,14 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary")
+
+# The test-only fake core (specs/distribution/test-strategy.md, Layer 4):
+# a Rust binary named redvig.exe (the driver renames the artifact to
+# redvig.exe before it is packed as the fixture core) that prints its
+# arguments and environment and exits with the code in
+# REDVIG_FAKE_CORE_EXIT. Never built for a release; nothing in the release
+# path references it.
+rust_binary(
+    name = "fake_core",
+    srcs = ["src/main.rs"],
+    crate_name = "fake_core",
+    visibility = ["//visibility:public"],
+)

@@ -89,14 +89,14 @@ jobs:
             triple: x86_64-pc-windows-msvc
             osarch: windows-x64
             bin: bazel-bin/cli/redvig.exe
-            build: .\bazelw.cmd build //cli:redvig //cli:installgen --config=ci --config=release
+            build: .\bazelw.cmd build //cli:redvig //cli:installgen //cli/testing:fake_core --config=ci --config=release
             test: .\bazelw.cmd test --config=ci --config=ci-windows //...
             registry-test: "1"
           - runner: windows-11-arm
             triple: aarch64-pc-windows-msvc
             osarch: windows-arm64
             bin: bazel-bin/cli/redvig.exe
-            build: .\bazelw.cmd build //cli:redvig //cli:installgen --config=ci --config=release
+            build: .\bazelw.cmd build //cli:redvig //cli:installgen //cli/testing:fake_core --config=ci --config=release
             test: .\bazelw.cmd test --config=ci --config=ci-windows //...
             registry-test: "1"
     steps:
@@ -154,7 +154,7 @@ jobs:
           # CLI's real-registry test is.
           REDVIG_CI_REAL_REGISTRY: "1"
         run: |
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File dist\install\tests\windows_lane.ps1 -Installgen bazel-bin\cli\installgen.exe -RedvigExe bazel-bin\cli\redvig.exe -VersionFile bazel-bin\cli\effective_version.txt -TemplateSh dist\install\install.sh.tmpl -TemplatePs dist\install\install.ps1.tmpl
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File dist\install\tests\windows_lane.ps1 -Installgen bazel-bin\cli\installgen.exe -RedvigExe bazel-bin\cli\redvig.exe -FakeCore bazel-bin\cli\testing\fake_core.exe -VersionFile bazel-bin\cli\effective_version.txt -TemplateSh dist\install\install.sh.tmpl -TemplatePs dist\install\install.ps1.tmpl
       # The release profile (fat LTO, one codegen unit, symbols stripped,
       # opt-level 3) must hold: the uploaded binary is asserted stripped.
       - name: Assert the binary is stripped (Linux)

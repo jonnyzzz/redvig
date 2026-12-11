@@ -3,6 +3,10 @@
 version = 4
 
 [[package]]
+name = "fake_core"
+version = "0.1.0"
+
+[[package]]
 name = "installgen"
 version = "0.1.0"
 dependencies = [
