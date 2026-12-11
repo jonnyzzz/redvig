@@ -318,4 +318,11 @@ sh_test(
         ":render_version.txt",
         "//cli:effective_version.txt",
     ],
+    # Rendering is the same on every OS, and Windows has no runfiles tree for
+    # the generated files' paths, so Linux and macOS carry this check.
+    target_compatible_with = select({
+        "@platforms//os:linux": [],
+        "@platforms//os:osx": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
 )
