@@ -12,14 +12,16 @@
 # user's registry + environment around the whole run.
 #
 # Driver mode:  windows_lane.ps1 -Installgen <path> -RedvigExe <path> -VersionFile <path> -TemplateSh <path> -TemplatePs <path>
-# Inner mode:   windows_lane.ps1 -Inner -ShellName <'powershell.exe'|'pwsh'> -InstallUrl <url> -InstallPs1 <path> -Version <v> -FakeCore <path>
+# Inner mode:   windows_lane.ps1 -Inner -ShellName <'powershell.exe'|'pwsh'> -InstallUrl <url> -InstallPs1 <path> -Version <v> -FakeCore <path> -RedvigExe <path>
 #
 # The driver captures the inner process's stdout/stderr and re-prints it, so
 # an inner failure is never silent in the lane log.
 [CmdletBinding(DefaultParameterSetName = 'Driver')]
 param(
   [Parameter(Mandatory = $true, ParameterSetName = 'Driver')] [string]$Installgen,
-  [Parameter(Mandatory = $true, ParameterSetName = 'Driver')] [string]$RedvigExe,
+  [Parameter(Mandatory = $true, ParameterSetName = 'Driver')]
+  [Parameter(Mandatory = $true, ParameterSetName = 'Inner')]
+  [string]$RedvigExe,
   [Parameter(Mandatory = $true, ParameterSetName = 'Driver')]
   [Parameter(Mandatory = $true, ParameterSetName = 'Inner')]
   [string]$FakeCore,
@@ -485,6 +487,7 @@ try {
   # with CouldNotAutoLoadModule ("The module 'bazel-bin' could not be loaded").
   $Installgen = (Resolve-Path -LiteralPath $Installgen -ErrorAction Stop).Path
   $FakeCore = (Resolve-Path -LiteralPath $FakeCore -ErrorAction Stop).Path
+  $RedvigExe = (Resolve-Path -LiteralPath $RedvigExe -ErrorAction Stop).Path
 
   # 1. fixture zip (CI-built redvig.exe at the archive root, like the real release archive)
   $fixtureName = "redvig-$version-$platform.zip"
@@ -625,7 +628,7 @@ listener.serve_forever()
     Step "spawning $cmd (inner)"
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $cmdInfo.Source
-    $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$scriptSelf`" -Inner -ShellName `"$cmd`" -InstallUrl `"$installUrl`" -InstallPs1 `"$installPs1`" -Version `"$version`" -ScriptId `"$scriptId`" -FakeCore `"$FakeCore`""
+    $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$scriptSelf`" -Inner -ShellName `"$cmd`" -InstallUrl `"$installUrl`" -InstallPs1 `"$installPs1`" -Version `"$version`" -ScriptId `"$scriptId`" -FakeCore `"$FakeCore`" -RedvigExe `"$RedvigExe`""
     $psi.UseShellExecute = $false
     $psi.RedirectStandardInput = $true
     # Capture the inner output so a silent inner failure is never invisible:
