@@ -55,8 +55,8 @@ real scripts from test data.
   The POSIX v1 archives use `tar` and gzip support. Report missing tools before downloading.
 - For each module:
   1. If the target directory exists, skip the module.
-  2. Download into a new `binaries/.tmp.*` directory: `curl -fsSL --retry 3 --connect-timeout 30 --max-time 900` or
-     `wget -q --tries=3`.
+  2. Download into a new `binaries/.tmp.*` directory: `curl -fsSL --retry 3 --connect-timeout 30 --max-time 900`, or
+     `wget -q -O <file> <url>` in a shell loop of three attempts (BusyBox `wget` has no `--tries`).
   3. Check the SHA-256, unpack, and check `path`.
   4. Publish with one rename that refuses an existing target. Unpack into
      `"$staging/<target-name>"`, where `$staging` is the `binaries/.tmp.*` directory this run created,

@@ -47,8 +47,12 @@ whose lines do not fit.
 - **Windows callers** cannot start a `.cmd` file directly (`CreateProcess` needs `cmd.exe` for batch
   files). Agent registrations and any other program start it as:
   ```
-  cmd.exe /d /e:on /v:off /s /c ""%USERPROFILE%\.redvig\bin\redvig.cmd" <args>"
+  C:\Windows\System32\cmd.exe /d /e:on /v:off /s /c ""%USERPROFILE%\.redvig\bin\redvig.cmd" <args>"
   ```
+  The first token is the absolute path of the system `cmd.exe`, as `install redvig` resolves it
+  (`GetSystemDirectoryW` + `\cmd.exe`; `C:\Windows\System32\cmd.exe` on a default install), never a
+  bare `cmd.exe`: process creation and Node search the working directory first, so an agent started
+  in an untrusted checkout could otherwise run that checkout's `cmd.exe`.
   Everything after `/c` is **one** argument wrapped in an extra pair of quotes, which `/s` makes `cmd`
   strip exactly, so a quoted launcher path and quoted arguments both survive. `%USERPROFILE%` is written
   literally and expanded once by that `cmd.exe`, so a profile path containing `%` is never expanded

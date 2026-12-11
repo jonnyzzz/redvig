@@ -88,7 +88,7 @@ exits 2. `redvig install` with no argument is a missing-argument usage error.
      WM_SETTINGCHANGE, 0, "Environment", SMTO_ABORTIFHUNG, 5000, ...)` directly. Never set or remove a
      user variable to trigger the broadcast; that would clobber a variable of the same name.
 - Whenever the binary writes an agent registration (a separate, explicit command), the Windows command
-  is `cmd.exe /d /e:on /v:off /s /c ""%USERPROFILE%\.redvig\bin\redvig.cmd" mcp"` ([launcher.md](launcher.md)).
+  is `<system cmd.exe> /d /e:on /v:off /s /c ""%USERPROFILE%\.redvig\bin\redvig.cmd" mcp"`, with the absolute system `cmd.exe` path ([launcher.md](launcher.md)).
 - Replacing `redvig.cmd` while `cmd.exe` runs it works: `cmd.exe` opens the file with full sharing,
   and the fixed-size launcher leaves nothing partial for the old `cmd.exe` to read ([launcher.md](launcher.md)).
 - The install script also adds the directory to the current PowerShell session ([install-scripts.md](install-scripts.md)).

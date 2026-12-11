@@ -51,7 +51,7 @@ Auto-update, the real tool list, and agent registration are later PRs. See
 After a successful install it prints, on stderr and nothing else: the launcher path
 (`~/.redvig/bin/redvig`, or `%USERPROFILE%\.redvig\bin\redvig.cmd` on Windows) and the MCP command
 line — `<launcher> mcp` (Windows:
-`cmd.exe /d /e:on /v:off /s /c ""%USERPROFILE%\.redvig\bin\redvig.cmd" mcp"`). That is the only "next steps" text.
+`C:\Windows\System32\cmd.exe /d /e:on /v:off /s /c ""%USERPROFILE%\.redvig\bin\redvig.cmd" mcp"`, with the absolute path of the system `cmd.exe`). That is the only "next steps" text.
 It never prints a command that is not in v1. A PATH warning and the new-terminal notice are allowed
 on stderr and are not "next steps" text. The install scripts print nothing more.
 

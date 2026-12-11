@@ -174,7 +174,7 @@ Files reach containers through `docker cp` or a `docker build` context. The Linu
   alpine arm64 image runs the arm64 lane) where the static musl core must run (this proves musl is
   accepted, not refused).
 - **Failure cases** (each distro):
-  - `wget` only;
+  - `wget` only (on alpine, BusyBox `wget` with `curl` absent);
   - `tar` missing: fails before any download. Installation succeeds without `unzip`;
   - a tampered archive, a corrupt archive, and an archive missing `path`: no directory created;
   - a script cut off halfway runs nothing;
@@ -241,7 +241,7 @@ be a script.) The update tests run the updater fixture build, not the release ar
   nothing.
 - **Broadcast:** a small test window started before the install receives `WM_SETTINGCHANGE` with
   `"Environment"`.
-- **`redvig.cmd`:** run as `cmd.exe /d /e:on /v:off /s /c ""%USERPROFILE%\.redvig\bin\redvig.cmd" <args>"` (with a spaced profile and an
+- **`redvig.cmd`:** run as `C:\Windows\System32\cmd.exe /d /e:on /v:off /s /c ""%USERPROFILE%\.redvig\bin\redvig.cmd" <args>"` (the path `install redvig` printed; a decoy `cmd.exe` in the working directory never runs) (with a spaced profile and an
   argument containing a space) from Node `child_process.spawn`, from a Rust `std::process::Command` test,
   and, as the launcher itself, from an interactive `cmd.exe` and from `cmd.exe /e:off` (extensions
   off); with the supported argument characters, and with a profile path containing a literal
