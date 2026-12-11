@@ -6,9 +6,10 @@
 //!   access beyond the declared inputs.
 //! - `validate` - release-time: given the archives (local files), checks size, SHA-256,
 //!   path existence, and the module license id. Not needed in default runs.
-//! - `script-id` - given a rendered script: recomputes its script ID (replace every
-//!   occurrence of the embedded ID with 64 zeros, hash, compare) and exits 1 on a
-//!   mismatch. Prints the verified ID on stdout.
+//! - `script-id` - given a rendered script: verifies the script ID (the ID occurs
+//!   exactly twice — once in the header and once in the canonical handoff literal —
+//!   and matches the recomputed digest from the bytes) and exits 1 on a mismatch.
+//!   Prints the verified ID on stdout.
 //! - `release-match` - given the rendered scripts and the release dir: verifies the
 //!   scripts, then compares the recomputed IDs with dist/install/release/script-ids.txt
 //!   (or, when that file is absent, only checks that no `*.sig` is committed without it).
@@ -791,6 +792,32 @@ fn parse_header(content: &str) -> Result<(String, String), String> {
     Ok((script.to_string(), id.to_string()))
 }
 
+/// Extract the ID from the canonical handoff literal (specs/distribution/signing.md):
+/// `REDVIG_INSTALL_SCRIPT_ID='<id>'` in install.sh and
+/// `'REDVIG_INSTALL_SCRIPT_ID', '<id>'` in install.ps1. The ID is exactly 64 lowercase
+/// hex characters, as the generator writes it.
+fn handoff_id(content: &str, script: &str) -> Result<String, String> {
+    let prefix = match script {
+        "install.sh" => "REDVIG_INSTALL_SCRIPT_ID='",
+        "install.ps1" => "'REDVIG_INSTALL_SCRIPT_ID', '",
+        _ => return Err(format!("unknown script '{script}'")),
+    };
+    let start = content
+        .find(prefix)
+        .ok_or_else(|| format!("missing the canonical handoff literal: {prefix}<id>'"))?;
+    let rest = &content[start + prefix.len()..];
+    let hex_len = rest
+        .chars()
+        .take_while(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+        .count();
+    if hex_len != 64 || rest.as_bytes().get(64) != Some(&b'\'') {
+        return Err(format!(
+            "the handoff literal does not carry a 64-character lowercase hex ID: {prefix}<id>'"
+        ));
+    }
+    Ok(rest[..64].to_string())
+}
+
 /// Recompute the script ID from a script's bytes: replace every occurrence of
 /// the embedded ID with 64 zeros and hash the result (specs/distribution/signing.md).
 fn recompute_script_id(content: &str, embedded: &str) -> String {
@@ -800,7 +827,9 @@ fn recompute_script_id(content: &str, embedded: &str) -> String {
 
 /// Verify one rendered script: the header is where the spec says it lives, the
 /// filename matches the header's script name (if the basename is recognizable),
-/// and the embedded ID recomputes from the bytes. Returns the verified ID.
+/// the ID occurs exactly twice — once in the header field and once in the
+/// canonical handoff form, with the same ID — and the embedded ID recomputes
+/// from the bytes. Returns the verified ID.
 fn verify_script(file_hint: &str, content: &str) -> Result<String, String> {
     if content.len() > MAX_SCRIPT_BYTES {
         return Err(format!("script exceeds the {} byte limit", MAX_SCRIPT_BYTES));
@@ -815,6 +844,18 @@ fn verify_script(file_hint: &str, content: &str) -> Result<String, String> {
     }
     if base == "install.ps1" && script != "install.ps1" {
         return Err(format!("header names install.sh but the file is install.ps1"));
+    }
+    // The ID occurs exactly twice: once in the header field and once in the
+    // canonical handoff form, with the same ID (specs/distribution/signing.md).
+    let handoff = handoff_id(content, &script)?;
+    if handoff != embedded {
+        return Err(format!("handoff ID {handoff} differs from header ID {embedded}"));
+    }
+    let occurrences = content.matches(&embedded).count();
+    if occurrences != 2 {
+        return Err(format!(
+            "script ID occurs {occurrences} times; expected exactly 2 (header and handoff)"
+        ));
     }
     let recomputed = recompute_script_id(content, &embedded);
     if recomputed != embedded {
@@ -1106,7 +1147,7 @@ mod tests {
     fn template_pair() -> (&'static str, &'static str) {
         (
             "#!/bin/sh\n# redvig-release: script=install.sh script-id=@@SCRIPT_ID@@\n# redvig version: @@VERSION@@\nset -eu\nVERSION='@@VERSION@@'\nmain() {\n  case \"$key\" in\n@@PLATFORM_CASE_SH@@\n    *) fail 'no' ;;\n  esac\n  REDVIG_INSTALL_SCRIPT_ID='@@SCRIPT_ID@@' \"$core\" install redvig < /dev/null\n}\nmain \"$@\"\n",
-            "# redvig-release: script=install.ps1 script-id=@@SCRIPT_ID@@\n# redvig version: @@VERSION@@\n$v = '@@VERSION@@'\n@@PLATFORM_TABLE_PS@@\n$mods = $Table[$platform]\nREDVIG_INSTALL_SCRIPT_ID_HANDOFF='@@SCRIPT_ID@@'\n",
+            "# redvig-release: script=install.ps1 script-id=@@SCRIPT_ID@@\n# redvig version: @@VERSION@@\n$v = '@@VERSION@@'\n@@PLATFORM_TABLE_PS@@\n$mods = $Table[$platform]\n'REDVIG_INSTALL_SCRIPT_ID', '@@SCRIPT_ID@@'\n",
         )
     }
 
@@ -1141,7 +1182,7 @@ mod tests {
 
         let (script, id) = parse_header(&ps).unwrap();
         assert_eq!(script, "install.ps1");
-        assert!(ps.contains(&format!("REDVIG_INSTALL_SCRIPT_ID_HANDOFF='{id}'")), "{ps}");
+        assert!(ps.contains(&format!("'REDVIG_INSTALL_SCRIPT_ID', '{id}'")), "{ps}");
         assert!(recompute_script_id(&ps, &id) == id);
         // install.ps1 is CRLF: no bare LF anywhere.
         assert!(ps.contains("\r\n"), "{ps}");
@@ -1291,6 +1332,61 @@ mod tests {
         assert_eq!(recompute_script_id(text, &id), id);
         // Both places carry the digest — the same one the header declares.
         assert_eq!(text.matches(&id).count(), 2, "{script} must carry the ID exactly twice: {text}");
+    }
+    }
+
+    #[test]
+    fn script_id_verification_requires_exact_count_and_handoff_form() {
+    let (template_sh, template_ps) = template_pair();
+    let rows: Vec<(&str, Vec<ModuleRowRaw>)> = vec![
+        ("linux-x64", vec![row("redvig", "tar.gz", "redvig", "0.1.0", "https://example.com/a.tar.gz")]),
+        ("linux-arm64", vec![row("redvig", "tar.gz", "redvig", "0.1.0", "https://example.com/b.tar.gz")]),
+        ("macos-arm64", vec![row("redvig", "tar.gz", "redvig", "0.1.0", "https://example.com/c.tar.gz")]),
+        ("windows-x64", vec![row("redvig", "zip", "redvig.exe", "0.1.0", "https://example.com/d.zip")]),
+        ("windows-arm64", vec![row("redvig", "zip", "redvig.exe", "0.1.0", "https://example.com/e.zip")]),
+    ];
+    let (sh, ps) = render_two("0.1.0", &rows, template_sh, template_ps);
+
+    for (script, text) in [("install.sh", &sh), ("install.ps1", &ps)] {
+        // valid: the ID occurs exactly twice, once in the header and once in
+        // the canonical handoff form, and recomputes from the bytes.
+        let id = verify_script(script, text).unwrap();
+        assert!(is_valid_installer_id(&id));
+        assert_eq!(text.matches(&id).count(), 2, "{script}: {text}");
+        assert_eq!(recompute_script_id(text, &id), id);
+
+        // a third occurrence in a comment (specs/distribution/signing.md).
+        let comment = match script {
+            "install.sh" => format!("{text}# a stray mention: {id}\n"),
+            _ => format!("{text}# a stray mention: {id}\r\n"),
+        };
+        let err = verify_script(script, &comment).unwrap_err();
+        assert!(err.contains("occurs 3 times"), "{script}: {err}");
+
+        // missing handoff: every line carrying the handoff literal is removed.
+        let missing = text
+            .lines()
+            .filter(|line| !line.contains("REDVIG_INSTALL_SCRIPT_ID"))
+            .collect::<Vec<_>>()
+            .join(if script == "install.sh" { "\n" } else { "\r\n" });
+        let err = verify_script(script, &missing).unwrap_err();
+        assert!(err.contains("handoff"), "{script}: {err}");
+
+        // handoff ID differs from the header's.
+        let other = "b".repeat(64);
+        let mismatch = match script {
+            "install.sh" => text.replace(
+                &format!("REDVIG_INSTALL_SCRIPT_ID='{id}'"),
+                &format!("REDVIG_INSTALL_SCRIPT_ID='{other}'"),
+            ),
+            _ => text.replace(
+                &format!("'REDVIG_INSTALL_SCRIPT_ID', '{id}'"),
+                &format!("'REDVIG_INSTALL_SCRIPT_ID', '{other}'"),
+            ),
+        };
+        assert!(mismatch.contains(&other), "{script}: the handoff literal must be rewritten");
+        let err = verify_script(script, &mismatch).unwrap_err();
+        assert!(err.contains("differs"), "{script}: {err}");
     }
     }
 
