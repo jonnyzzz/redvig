@@ -1,4 +1,4 @@
-# Shared Bazel settings. Put machine-specific flags in user.bazelrc (ignored by git).
+# Shared Bazel settings. Put machine-specific flags in user.bazelrc (git-ignored).
 
 # Actions see a fixed PATH, so results do not depend on the shell that started Bazel.
 common --incompatible_strict_action_env
@@ -10,9 +10,27 @@ common --lockfile_mode=update
 test --test_output=errors
 test --test_summary=terse
 
+# Default: never run tests that need a tool or network the dev machine may not have.
+# Plain `./bazelw test //...` is hermetic and passes on any machine.
+build --build_tag_filters=-requires-docker,-requires-shellcheck,-requires-pwsh,-requires-network
+test --test_tag_filters=-requires-docker,-requires-shellcheck,-requires-pwsh,-requires-network
+
 # CI: fail if MODULE.bazel.lock is stale, and print timestamps.
 common:ci --lockfile_mode=error
 common:ci --color=yes
 common:ci --show_timestamps
+
+# CI per-runner configs: re-enable only what that runner has. `--config=ci` stays in
+# front for the lockfile check and timestamps.
+build:ci-linux --build_tag_filters=-requires-pwsh,-requires-network
+test:ci-linux --test_tag_filters=-requires-pwsh,-requires-network
+# ci-macos is intentionally a no-op: shellcheck is Linux-only (the scripts are identical everywhere)
+# and no other tagged lane applies to the macOS runner. Keeping the config named means the matrix can
+# pass `--config=ci-macos` uniformly; the explicit filter is the default filter, re-stated so the
+# "nothing re-enabled on macOS" rule is visible in one place.
+build:ci-macos --build_tag_filters=-requires-docker,-requires-shellcheck,-requires-pwsh,-requires-network
+test:ci-macos --test_tag_filters=-requires-docker,-requires-shellcheck,-requires-pwsh,-requires-network
+build:ci-windows --build_tag_filters=-requires-docker,-requires-shellcheck,-requires-network
+test:ci-windows --test_tag_filters=-requires-docker,-requires-shellcheck,-requires-network
 
 try-import %workspace%/user.bazelrc

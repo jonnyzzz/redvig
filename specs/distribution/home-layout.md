@@ -1,6 +1,6 @@
 # Home layout
 
-The home is `~/.redvig` (`%USERPROFILE%\.redvig` on Windows), laid out like devrig's `~/.mcp-steroid`.
+The home is `~/.redvig` (`%USERPROFILE%\.redvig` on Windows), laid out like our previous version's `~/.mcp-steroid`.
 It is not configurable; tests change `HOME` / `USERPROFILE` instead.
 
 ```
@@ -9,13 +9,13 @@ It is not configurable; tests change `HOME` / `USERPROFILE` instead.
 ├── binaries/                                                   written by the install scripts
 │   ├── <module>-<os>-<cpu>-<version>-<sha12>/   one module, unpacked as is
 │   └── .tmp.*                        download and unpack staging
-├── update/                           update markers, downloaded script     written by the binary
+├── update/                           update lock, private downloads        written by the binary
 ├── logs/                             update logs                            written by the binary
 └── no-update                         optional: if present, auto-update is off
 ```
 
 - `<sha12>` is the first 12 hex characters of the archive's SHA-256. `<version>` is the module's own
-  version (the JDK's vendor version, not redvig's).
+  version (redvig's, for the core; a vendor version for a third-party module).
 - A module directory gets its final name only by renaming a fully unpacked and checked staging
   directory, so "the directory exists" means "installed".
 - Archives are unpacked as they are, without stripping or moving anything. Paths inside come from the
