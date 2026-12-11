@@ -12,9 +12,24 @@ filegroup(
 
 # The rendered install scripts: the only source of the published install.sh and
 # install.ps1. Built from the templates by //cli:installgen (render mode).
+# The render version (specs/cli/rust.md): the committed release version in
+# release/version.txt, or <major>-dev from cli/VERSION before the first release.
+# Never //cli:effective_version, so the published scripts do not depend on the
+# CI build flags (--//cli:version_suffix, --//cli:release).
+_RELEASE_VERSION = glob(["release/version.txt"], allow_empty = True)
+
+genrule(
+    name = "render_version",
+    srcs = _RELEASE_VERSION if _RELEASE_VERSION else ["//cli:VERSION"],
+    outs = ["render_version.txt"],
+    cmd = "$(location :render_version.sh) $< $@ " + ("release" if _RELEASE_VERSION else "dev"),
+    tools = [":render_version.sh"],
+    visibility = ["//visibility:public"],
+)
+
 install_scripts(
     name = "install_scripts",
-    version_file = "//cli:effective_version.txt",
+    version_file = ":render_version.txt",
     modules_json = "//dist/install:modules.json",
     template_sh = "//dist/install:install.sh.tmpl",
     template_ps = "//dist/install:install.ps1.tmpl",
@@ -285,4 +300,22 @@ sh_test(
     tags = ["requires-shellcheck"],
     # shellcheck is Linux/macOS CI-only; the runner is Linux-only today.
     target_compatible_with = ["@platforms//os:linux"],
+)
+
+# The published scripts carry the render version, never the core's effective
+# version: in CI (--//cli:version_suffix set) the two differ, and this test
+# fails if the effective version leaks into the rendered scripts.
+sh_test(
+    name = "render_version_test",
+    srcs = ["tests/render_version_test.sh"],
+    args = [
+        "$(locations :install_scripts)",
+        "$(location :render_version.txt)",
+        "$(location //cli:effective_version.txt)",
+    ],
+    data = [
+        ":install_scripts",
+        ":render_version.txt",
+        "//cli:effective_version.txt",
+    ],
 )

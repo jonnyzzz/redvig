@@ -212,3 +212,6 @@ filegroup(
     srcs = glob(["tests/**"]),
     visibility = ["//visibility:public"],
 )
+
+# The base major, read by //dist/install:render_version.
+exports_files(["VERSION"])
