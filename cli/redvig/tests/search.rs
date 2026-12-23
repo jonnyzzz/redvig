@@ -271,9 +271,7 @@ fn a_damaged_index_is_built_again() {
             fs::write(file, "junk").unwrap();
         }
         assert_eq!(repo.ok(&["rg", "-n", "needle"]), expected, "{ext}");
-        // Windows keeps a file that the renewing process still has mapped; the
-        // next renewal deletes it.
-        assert!(files("manifest").len() <= if cfg!(windows) { 2 } else { 1 }, "{ext}");
+        assert_eq!(files("manifest").len(), 1, "{ext}");
     }
     // The sources in it are for the owner only.
     #[cfg(unix)]
@@ -287,9 +285,13 @@ fn a_damaged_index_is_built_again() {
     let count = || fs::read_dir(store.parent().unwrap()).unwrap().count();
     assert_eq!(count(), 2);
     fs::remove_dir_all(&other).unwrap();
-    repo.ok(&["index", "clear"]);
-    repo.ok(&["index"]);
-    assert_eq!(count(), 1);
+    // However a repository is named, it has one index.
+    assert_eq!(repo.ok(&["index", "clear"]), "deleted\n");
+    for path in ["", ".", "./", "src/", "src/.."] {
+        repo.ok(&["index", path]);
+        repo.ok(&["rg", "-l", "needle", "src/"]);
+        assert_eq!(count(), 1, "{path:?}");
+    }
     fs::write(store.join("current"), "nothing").unwrap();
     assert_eq!(repo.ok(&["rg", "-n", "needle"]), expected);
     assert_eq!(repo.ok(&["index", "clear"]), "deleted\n");

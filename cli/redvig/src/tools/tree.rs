@@ -175,8 +175,14 @@ pub fn select(
 
 /// The path without links and `..`, so that it can be compared with others.
 pub fn real_path(path: &Path) -> std::io::Result<PathBuf> {
-    // `canonicalize` gives `\\?\` paths on Windows, which nothing else uses.
-    if cfg!(windows) { std::path::absolute(path) } else { fs::canonicalize(path) }
+    if cfg!(windows) {
+        // `canonicalize` gives `\\?\` paths there, which nothing else uses.
+        // `absolute` keeps a separator at the end; the components do not, and
+        // one repository must have one path.
+        std::path::absolute(path).map(|p| p.components().collect())
+    } else {
+        fs::canonicalize(path)
+    }
 }
 
 fn below(cx: &Context, scope: Arc<Scope>, filter: &Filter, want: &Want, out: &mut Vec<Entry>) {
