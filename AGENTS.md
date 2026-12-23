@@ -8,14 +8,27 @@
 
 ## Build
 
-- **Bazel is the root build system** for the whole repository: the website now, then the install scripts, their tests, and the JVM code. See [specs/build/bazel.md](specs/build/bazel.md).
+- **Bazel is the root build system** for the whole repository: the website now, then the install scripts and their tests, and the Rust core. See [specs/build/bazel.md](specs/build/bazel.md).
 - Always run Bazel through the committed wrapper, `./bazelw` (`bazelw.cmd` on Windows). Never ask anyone to install Bazel. The wrapper pins Bazelisk by SHA-256, and `.bazelversion` pins Bazel.
-- `./bazelw test //...` builds and tests everything. CI runs the same command with `--config=ci`.
+- `./bazelw test //...` builds and tests the hermetic default — Layer 1 unit tests plus the `sh -n`
+  lint, with nothing requiring a host tool or network. CI runs `--config=ci --config=ci-<os>` on each
+  runner, re-enabling the tagged lanes that runner supports (Docker, shellcheck, pwsh).
 - Bazel 9 has no built-in shell rules. Load `sh_binary` and `sh_test` from `@rules_shell`.
 - Commit `MODULE.bazel.lock`. CI fails when it is stale.
 - The CLI workspace lives at `cli/` (Rust, `cli/Cargo.toml`, core crate at `cli/redvig/`). `cargo test` from `cli/` works for developers; Bazel is still the build.
 - `cli/VERSION` holds only the base major version (`0`). The effective version is `<major>-dev` for local builds and `<major>.<suffix>` when CI passes `--//cli:version_suffix=<run_number>.<run_attempt>-g<sha12>` once per candidate and shares the result across all runners (`--//cli:release` marks a release build; release eligibility is an explicit build input, independent of the label).
 - `//cli:docker_static_check` is Docker-gated and excluded from default runs: run it with `--test_tag_filters=requires-docker`. `.bazelrc` passes the caller's `DOCKER_HOST` through. On Linux/CI the default `/var/run/docker.sock` works; with Docker Desktop on macOS either enable "Allow the default Docker socket" or `export DOCKER_HOST=unix://$HOME/.docker/run/docker.sock` before running the check. Docker Desktop file sharing is not needed.
+
+## CLI
+
+- The `redvig` core binary is **Rust**, plus a Rust install-script generator. The command surface is
+  [specs/cli/README.md](specs/cli/README.md); the language, build, targets, and dependency policy are in
+  [specs/cli/rust.md](specs/cli/rust.md). Build it with Bazel (`./bazelw`), never with system cargo;
+  `cargo test` is a developer convenience.
+- `cli/VERSION` contains only the base major version. CI appends a suffix once per candidate
+  and shares the result across all runners. The release commit records it in
+  `dist/install/release/version.txt` so later site builds can use the same value.
+- Java packaging and runtime integration are deferred.
 
 ## Website
 

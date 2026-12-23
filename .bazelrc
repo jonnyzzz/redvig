@@ -1,4 +1,4 @@
-# Shared Bazel settings. Put machine-specific flags in user.bazelrc (ignored by git).
+# Shared Bazel settings. Put machine-specific flags in user.bazelrc (git-ignored).
 
 # Actions see a fixed PATH, so results do not depend on the shell that started Bazel.
 common --incompatible_strict_action_env
