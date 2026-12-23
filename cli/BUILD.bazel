@@ -1,0 +1,252 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//:musl_utils.bzl", "platform_transition_binary")
+load("//cli:version.bzl", "effective_version", "release_flag", "version_suffix_flag")
+
+_CORE_SRCS = glob(["redvig/src/**/*.rs"])
+
+_CORE_DATA = ["VERSION", "//distribution:allowed_signers"]
+
+_CORE_DEPS = [
+    "@crates//:ed25519-dalek",
+    "@crates//:ml-dsa",
+    "@crates//:serde_json",
+    "@crates//:sha2",
+]
+
+# The two build flags from specs/cli/rust.md (issue #8):
+#   --//cli:version_suffix=<suffix>   (default "")
+#   --//cli:release                   (default False)
+# The effective version is computed from cli/VERSION plus these flags by
+# //cli:effective_version.
+version_suffix = version_suffix_flag(
+    name = "version_suffix",
+    build_setting_default = "",
+)
+
+release = release_flag(
+    name = "release",
+    build_setting_default = False,
+)
+
+# Writes the effective version (effective_version.txt, no trailing newline)
+# and the REDVIG_VERSION/REDVIG_RELEASE file for the Rust build
+# (effective_version.env, via rustc_env_files below).
+effective_version(
+    name = "effective_version",
+    major_src = "VERSION",
+    version_suffix = ":version_suffix",
+    release = ":release",
+    version_out = "effective_version.txt",
+    env_out = "effective_version.env",
+    visibility = ["//visibility:public"],
+)
+
+
+# installgen - the install-script generator: `render` (pure, what the Bazel
+# install_scripts rule runs), `validate` (release-time), `script-id` (verify
+# the embedded script ID) and `release-match` (the PR check). Shares nothing
+# with the core but the templates; its own unit tests.
+rust_binary(
+    name = "installgen",
+    srcs = ["installgen/src/main.rs"],
+    crate_name = "installgen",
+    deps = ["@crates//:serde_json"],
+    visibility = ["//visibility:public"],
+)
+
+# The committed fixture archives and manifest the validate-mode tests drive
+# validate_mode against (specs/distribution/test-strategy.md, Layer 1).
+filegroup(
+    name = "installgen_fixture_files",
+    srcs = [
+        "installgen/testdata/modules.json",
+        "installgen/testdata/fixtures/redvig-0.1.0-linux-arm64.tar.gz",
+        "installgen/testdata/fixtures/redvig-0.1.0-linux-x64.tar.gz",
+        "installgen/testdata/fixtures/redvig-0.1.0-macos-arm64.tar.gz",
+        "installgen/testdata/fixtures/redvig-0.1.0-windows-arm64.zip",
+        "installgen/testdata/fixtures/redvig-0.1.0-windows-x64.zip",
+        "installgen/testdata/fixtures/jdk-25.0.3.9.1-linux-x64.tar.gz",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# installgen unit tests — including validate_mode against the committed
+# fixtures. The committed-fixture tests need the host's tar/unzip, so they run
+# on POSIX hosts only (Linux and macOS; Windows has no tar/unzip wiring).
+rust_test(
+    name = "installgen_unit_tests",
+    srcs = ["installgen/src/main.rs"],
+    crate_root = "installgen/src/main.rs",
+    crate_name = "installgen_unit_tests",
+    deps = ["@crates//:serde_json", "@rules_rust//rust/runfiles"],
+    data = [
+        ":installgen_fixture_files",
+        "//licenses:licenses",
+    ],
+    env = {
+        "INSTALLGEN_TEST_FIXTURE_FILES": "$(rlocationpaths :installgen_fixture_files)",
+        "INSTALLGEN_TEST_LICENSE_FILES": "$(rlocationpaths //licenses:licenses)",
+    },
+    target_compatible_with = select({
+        "@platforms//os:osx": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    visibility = ["//visibility:public"],
+)
+
+# The core binary. The effective version arrives at compile time through the
+# generated env file (REDVIG_VERSION / REDVIG_RELEASE). A plain cargo build
+# cannot set these, so version.rs falls back to <major>-dev from cli/VERSION.
+rust_binary(
+    name = "redvig",
+    srcs = _CORE_SRCS,
+    crate_name = "redvig",
+    compile_data = _CORE_DATA,
+    rustc_env_files = [":effective_version.env"],
+    deps = _CORE_DEPS,
+    visibility = ["//visibility:public"],
+)
+
+# The same code as an updater under test: its URL, keys, and timings come from
+# REDVIG_TEST_UPDATE_* (specs/distribution/test-strategy.md). Never shipped;
+# //dist/install:update_end_to_end checks that :redvig has none of those names.
+rust_binary(
+    name = "redvig_update_fixture",
+    testonly = True,
+    srcs = _CORE_SRCS,
+    crate_name = "redvig_update_fixture",
+    crate_features = ["update-fixture"],
+    compile_data = _CORE_DATA,
+    rustc_env_files = [":effective_version.env"],
+    deps = _CORE_DEPS,
+    visibility = ["//visibility:public"],
+)
+
+rust_test(
+    name = "unit_tests",
+    srcs = _CORE_SRCS,
+    crate_root = "redvig/src/main.rs",
+    crate_name = "redvig_unit_tests",
+    compile_data = _CORE_DATA + glob(["redvig/testdata/**"]),
+    deps = _CORE_DEPS,
+)
+
+# The built binary must actually run: --version matches the effective_version
+# file, and the no-args / unknown-command exit codes and streaming rules from
+# specs/distribution/binary-contract.md.
+rust_test(
+    name = "integration_test",
+    srcs = ["redvig/tests/cli.rs"],
+    crate_root = "redvig/tests/cli.rs",
+    crate_name = "redvig_integration_test",
+    compile_data = ["VERSION"],
+    data = [":redvig", ":effective_version.txt"],
+    deps = ["@crates//:serde_json", "@rules_rust//rust/runfiles"],
+    env = {
+        # rlocationpath, not rootpath: Windows has no runfiles symlink tree by
+        # default and the artifact name carries the .exe suffix, so the paths
+        # are resolved via the rules_rust runfiles library at test time.
+        "REDVIG_BIN": "$(rlocationpath :redvig)",
+        "REDVIG_VERSION_FILE": "$(rlocationpath :effective_version.txt)",
+    },
+)
+
+# Build the binary for the static musl platform matching this host's CPU, and
+# verify it: statically linked, runs on stock Linux distributions (alpine,
+# debian, fedora). Builds the musl binary via a platform transition so the
+# test itself runs on the host; needs Docker, excluded by the default tag
+# filter.
+platform_transition_binary(
+    name = "redvig_musl",
+    visibility = ["//visibility:public"],
+    binary = ":redvig",
+    platform = select({
+        "@platforms//cpu:x86_64": "//platforms:linux_x86_64_musl",
+        "//conditions:default": "//platforms:linux_aarch64_musl",
+    }),
+    # Linux and macOS hosts only: the musl transition target is skipped on
+    # Windows hosts (where the musl toolchain can't be resolved) via pattern
+    # expansion, and is still built explicitly elsewhere.
+    target_compatible_with = select({
+        "@platforms//os:osx": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
+sh_test(
+    name = "docker_static_check",
+    srcs = ["tests/docker_static_check.sh"],
+    args = ["$(rootpath :redvig_musl)"],
+    data = [":redvig_musl"],
+    # Linux and macOS hosts only (see redvig_musl); skipped on Windows hosts.
+    target_compatible_with = select({
+        "@platforms//os:osx": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    tags = ["requires-docker", "no-remote-exec"],
+)
+
+# The install lane: build the musl binary and run `redvig install redvig`
+# inside ubuntu/debian/fedora/alpine containers as a non-root user with
+# bash/zsh/sh, then check a fresh login shell finds `redvig --version`.
+# Needs Docker; excluded by the default tag filter — CI re-enables it with the
+# per-runner ci-linux config. macOS and Linux hosts only (the musl binary is
+# skipped on Windows hosts, like the other musl targets).
+sh_test(
+    name = "docker_install",
+    srcs = ["tests/docker_install.sh"],
+    args = ["$(rootpath :redvig_musl)", "$(rootpath :effective_version.txt)", "$(rootpath :tests/inner-shell.sh)"],
+    data = ["tests/inner-shell.sh", ":redvig_musl", ":effective_version.txt"],
+    target_compatible_with = select({
+        "@platforms//os:osx": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    tags = ["requires-docker", "no-remote-exec"],
+)
+
+# Shell scripts under cli/tests that must never bind-mount host paths (scanned
+# by //tools:no_docker_mounts_test).
+filegroup(
+    name = "scan_shell_files",
+    srcs = glob(["tests/**"]),
+    visibility = ["//visibility:public"],
+)
+
+# The base major, read by //dist/install:render_version.
+exports_files(["VERSION"])
+
+# PE import-directory parser unit tests (every OS): the parser in
+# redvig/tests/pe.rs is tested on a tiny hand-made PE byte fixture, so the
+# parser itself is exercised everywhere. The Windows-only import check below
+# also runs these on Windows.
+rust_test(
+    name = "pe_parser_unit_tests",
+    srcs = ["redvig/tests/pe.rs"],
+    crate_root = "redvig/tests/pe.rs",
+    crate_name = "redvig_pe_parser_unit_tests",
+)
+
+# Windows static C runtime check (specs/cli/rust.md, § Targets): the built
+# redvig.exe must not import the redistributable C runtime (vcruntime*.dll,
+# msvcp*.dll, api-ms-win-crt-*.dll). Runs on Windows only; CI's Windows
+# runners execute it as part of `bazel test //cli/... --config=ci`.
+rust_test(
+    name = "windows_crt_check",
+    srcs = ["redvig/tests/windows_crt_check.rs", "redvig/tests/pe.rs"],
+    crate_root = "redvig/tests/windows_crt_check.rs",
+    crate_name = "redvig_windows_crt_check",
+    data = [":redvig"],
+    deps = ["@rules_rust//rust/runfiles"],
+    env = {
+        # rlocationpath, not rootpath: Windows has no runfiles symlink tree by
+        # default and the artifact name carries the .exe suffix, so the path
+        # is resolved via the rules_rust runfiles library at test time.
+        "REDVIG_BIN": "$(rlocationpath :redvig)",
+    },
+    target_compatible_with = ["@platforms//os:windows"],
+)

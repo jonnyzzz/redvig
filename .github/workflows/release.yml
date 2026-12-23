@@ -1,0 +1,109 @@
+# The build half of a release (specs/distribution/release-process.md, steps 1 and 2): five archives on a
+# GitHub release, and their hashes as the release record. Nothing reaches users yet: the operator signs the
+# install scripts with tools/release/publish.py, and Pages publishes them.
+name: Release
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      suffix: ${{ steps.compute.outputs.suffix }}
+      version: ${{ steps.compute.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: compute
+        run: |
+          suffix="${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}-g$(echo "${GITHUB_SHA}" | cut -c1-12)"
+          echo "suffix=${suffix}" >> "$GITHUB_OUTPUT"
+          echo "version=$(cat cli/VERSION).${suffix}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, platform: linux-x64, flags: "--platforms=//platforms:linux_x86_64_musl" }
+          - { runner: ubuntu-24.04-arm, platform: linux-arm64, flags: "--platforms=//platforms:linux_aarch64_musl" }
+          - { runner: macos-15, platform: macos-arm64 }
+          - { runner: windows-2025, platform: windows-x64, ext: .exe }
+          - { runner: windows-11-arm, platform: windows-arm64, ext: .exe }
+    env:
+      FLAGS: --config=ci --config=release --//cli:release --//cli:version_suffix=${{ needs.version.outputs.suffix }} ${{ matrix.flags }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-cache: true
+          # No disk cache: a release does not reuse outputs of other workflows.
+          repository-cache: true
+      - name: Build
+        if: runner.os != 'Windows'
+        run: ./bazelw build //cli:redvig $FLAGS
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: .\bazelw.cmd build //cli:redvig %FLAGS%
+      - name: Run it on its own platform
+        shell: bash
+        run: |
+          mkdir out && cp bazel-bin/cli/redvig${{ matrix.ext }} out/
+          test "$(out/redvig${{ matrix.ext }} --version)" = "${{ needs.version.outputs.version }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bin-${{ matrix.platform }}
+          path: out/
+          if-no-files-found: error
+
+  publish:
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: bin-*
+          path: bin
+      - name: Pack the archives and record their hashes
+        run: |
+          dist/install/release_archives.sh --version "$VERSION" --out-dir "$PWD/archives" --licenses-dir licenses \
+            --binary linux-x64=bin/bin-linux-x64/redvig \
+            --binary linux-arm64=bin/bin-linux-arm64/redvig \
+            --binary macos-arm64=bin/bin-macos-arm64/redvig \
+            --binary windows-x64=bin/bin-windows-x64/redvig.exe \
+            --binary windows-arm64=bin/bin-windows-arm64/redvig.exe
+          python3 tools/release/make_record.py "$VERSION" archives record
+          cat record/modules.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-record
+          path: record/
+          retention-days: 90
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" archives/redvig-* --target "$GITHUB_SHA" --title "redvig $VERSION" \
+            --notes "Install: \`curl -fsSL https://redvig.dev/install.sh | sh\` on macOS and Linux, \`irm https://redvig.dev/install.ps1 | iex\` on Windows."

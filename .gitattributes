@@ -1,0 +1,31 @@
+# Text files that Bazel hashes or executes must stay LF on every checkout,
+# including Windows checkouts with core.autocrlf=true. Keeping them LF is what
+# keeps MODULE.bazel.lock and cli/Cargo.lock stable in CI.
+*.lock     text eol=lf
+MODULE.bazel* text eol=lf
+*.bzl      text eol=lf
+BUILD.bazel text eol=lf
+*.toml     text eol=lf
+*.rs       text eol=lf
+*.sh       text eol=lf
+bazelw     text eol=lf
+*.json     text eol=lf
+.bazelrc   text eol=lf
+.bazelversion text eol=lf
+VERSION    text eol=lf
+*.sig      text eol=lf
+allowed_signers text eol=lf
+dist/install/release/*.txt text eol=lf
+cli/redvig/testdata/openssh/** -text
+*.tmpl    text eol=lf
+
+# Windows launcher-ish files are CRLF, per the launcher spec
+# (binary-contract.md: the Windows launcher is pure ASCII with CRLF).
+*.cmd      text eol=crlf
+*.bat      text eol=crlf
+*.ps1      text eol=crlf
+
+# CI test script executed by powershell.exe on every Windows runner: keep it LF
+# (same rationale as the Bazel-executed files above) - the CRLF branch of the
+# `*.ps1` rule is for launcher-ish files, not this one.
+dist/install/tests/windows_lane.ps1 text eol=lf

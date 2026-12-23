@@ -1,0 +1,354 @@
+//! Command dispatch for `redvig` (specs/cli/README.md). Stdout carries the
+//! payload of a command (`--version`, `--help`); every other message is on
+//! stderr. Exit codes: 0 success, 1 runtime failure, 2 usage error.
+
+mod install;
+mod mcp;
+
+#[cfg(windows)]
+pub use install::system_cmd_exe;
+
+use std::io::Write;
+use std::path::PathBuf;
+
+use crate::home;
+use crate::version;
+
+const USAGE: &str = "\
+redvig — static tools to boost AI coding
+
+Usage:
+  redvig --version          print the redvig version
+  redvig --help             print this usage (also: redvig help)
+  redvig mcp                run the MCP server over stdio
+  redvig install redvig     install the launcher and link it onto PATH
+  redvig verify-script FILE check a release install script and its FILE.sig
+
+Exit codes:
+  0                         success
+  1                         runtime failure
+  2                         usage error
+";
+
+/// Route one invocation to its command. `args` is everything after the binary
+/// name. Writes to `stdout`/`stderr`; returns the exit code.
+pub fn run(
+    args: &[String],
+    stdin: &mut dyn std::io::BufRead,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> i32 {
+    // Global and always honored: --version/-V and --help/-h win, but only
+    // as the sole argument — an extra argument (a command or a word) is a
+    // usage error.
+    if let Some(flag) = args.iter().find(|a| a.as_str() == "--version" || a.as_str() == "-V" || a.as_str() == "--help" || a.as_str() == "-h") {
+        return global_flag(flag, args, stdout, stderr);
+    }
+
+    let Some(command) = args.first() else {
+        let _ = write!(stderr, "{USAGE}");
+        let _ = stderr.flush();
+        return 2;
+    };
+    let rest = &args[1..];
+
+    match command.as_str() {
+        "help" => {
+            if !rest.is_empty() {
+                let _ = writeln!(stderr, "error: unexpected argument '{}' after help", rest.join(" "));
+                let _ = write!(stderr, "{USAGE}");
+                let _ = stderr.flush();
+                return 2;
+            }
+            let _ = write!(stdout, "{USAGE}");
+            let _ = stdout.flush();
+            0
+        }
+        "mcp" => {
+            if let Some(arg) = rest.first() {
+                let _ = writeln!(stderr, "error: unknown argument '{arg}' for 'mcp'");
+                let _ = write!(stderr, "{USAGE}");
+                let _ = stderr.flush();
+                return 2;
+            }
+            let version = version::version();
+            let updates = home::user_home_dir().ok().zip(crate::updater::Config::load());
+            let updates = updates.and_then(|(user, config)| {
+                crate::updater::Session::start(user.join(home::HOME_DIR), config)
+            });
+            mcp::run_mcp(stdin, stdout, stderr, &version, updates)
+        }
+        "install" => {
+            let Some(target) = rest.first() else {
+                let _ = writeln!(stderr, "error: missing required argument '<target>' for 'install'");
+                let _ = write!(stderr, "{USAGE}");
+                let _ = stderr.flush();
+                return 2;
+            };
+            if target == "redvig" {
+                if let Some(extra) = rest.get(1) {
+                    let _ = writeln!(stderr, "error: unknown argument '{extra}' for 'install redvig'");
+                    let _ = write!(stderr, "{USAGE}");
+                    let _ = stderr.flush();
+                    return 2;
+                }
+                handle_install(stderr)
+            } else {
+                let _ = writeln!(stderr, "ERROR: unknown install target: {target}");
+                let _ = write!(stderr, "{USAGE}");
+                let _ = stderr.flush();
+                2
+            }
+        }
+        // Internal: the update supervisor, started by `redvig mcp`.
+        "update-run" => {
+            let (Some(file), 1) = (rest.first(), rest.len()) else {
+                let _ = write!(stderr, "{USAGE}");
+                return 2;
+            };
+            match (home::user_home_dir(), crate::updater::Config::load()) {
+                (Ok(user), Some(config)) => {
+                    crate::updater::supervise(user.join(home::HOME_DIR), &config, std::path::Path::new(file))
+                }
+                _ => 1,
+            }
+        }
+        "verify-script" => {
+            let (Some(file), 1) = (rest.first(), rest.len()) else {
+                let _ = writeln!(stderr, "error: 'verify-script' takes one file");
+                let _ = write!(stderr, "{USAGE}");
+                return 2;
+            };
+            let checked = crate::script::built_in_keys()
+                .and_then(|keys| crate::script::verify_file(std::path::Path::new(file), &keys));
+            match checked {
+                Ok((id, _)) => {
+                    let _ = writeln!(stdout, "{id}");
+                    0
+                }
+                Err(e) => {
+                    let _ = writeln!(stderr, "redvig: verify-script: {e}");
+                    1
+                }
+            }
+        }
+        _ => {
+            let _ = writeln!(stderr, "error: unknown command '{command}'");
+            let _ = write!(stderr, "{USAGE}");
+            let _ = stderr.flush();
+            2
+        }
+    }
+}
+
+/// A global flag: it wins wherever it appears. Any other argument — before
+/// or after the flag — makes it a usage error.
+fn global_flag(flag: &str, args: &[String], stdout: &mut dyn Write, stderr: &mut dyn Write) -> i32 {
+    let is_version = flag == "--version" || flag == "-V";
+    let extras: Vec<&str> = args.iter().filter(|a| a.as_str() != flag).map(String::as_str).collect();
+    if !extras.is_empty() {
+        let _ = writeln!(stderr, "error: unexpected argument '{}' after {flag}", extras.join(" "));
+        let _ = write!(stderr, "{USAGE}");
+        let _ = stderr.flush();
+        return 2;
+    }
+    if is_version {
+        let _ = write!(stdout, "{}", version::version());
+    } else {
+        let _ = write!(stdout, "{USAGE}");
+    }
+    let _ = stdout.flush();
+    0
+}
+
+/// Split the PATH environment value into individual entries (POSIX: ':').
+fn split_path(raw: &str) -> Vec<String> {
+    raw.split(':').map(|s| s.to_string()).collect()
+}
+
+/// Build the production [`install::InstallInput`] from the process environment
+/// and run it.
+fn handle_install(stderr: &mut dyn Write) -> i32 {
+    let platform = if cfg!(unix) { install::Platform::Posix } else { install::Platform::Windows };
+
+    let user_home = match home::user_home_dir() {
+        Ok(h) => h,
+        Err(e) => {
+            let _ = writeln!(stderr, "redvig: install redvig: {e}");
+            return 1;
+        }
+    };
+    let home = user_home.join(home::HOME_DIR);
+
+    let getter = |name: &str| std::env::var(name).ok();
+
+    let path_raw = std::env::var("PATH").unwrap_or_default();
+    let path_entries: Vec<String> = if platform == install::Platform::Posix {
+        split_path(&path_raw)
+    } else {
+        Vec::new()
+    };
+
+    let modules_raw = std::env::var("REDVIG_MODULES").ok();
+    let shell = std::env::var("SHELL").ok();
+    let zdotdir = std::env::var_os("ZDOTDIR").map(PathBuf::from);
+    let is_macos = cfg!(target_os = "macos");
+    let (registrar_real, registrar_noop) = (
+        crate::path_windows::PowerShellRegistrar,
+        crate::path_windows::NoPathRegistration,
+    );
+    // Test-only seam: integration tests set REDVIG_NO_PATH_REGISTRATION to
+    // keep the real user registry out of the way. It is not a supported user
+    // flag, and the install script never sets it.
+    let registrar: &dyn crate::path_windows::PathRegistrar = if std::env::var("REDVIG_NO_PATH_REGISTRATION").is_ok() {
+        let _ = writeln!(stderr, "redvig: PATH registration is off (REDVIG_NO_PATH_REGISTRATION is set; test-only seam)");
+        &registrar_noop
+    } else {
+        &registrar_real
+    };
+    let current_version = version::version();
+    let is_update = std::env::var("REDVIG_UPDATE").is_ok_and(|v| v == "1");
+    let input = install::InstallInput {
+        platform,
+        home: home.clone(),
+        user_home,
+        modules_raw: modules_raw.as_deref(),
+        get_var: &getter,
+        current_version: &current_version,
+        path_entries,
+        shell: shell.as_deref(),
+        zdotdir: zdotdir.as_deref(),
+        is_macos,
+        registrar,
+        skip_path: is_update,
+        stderr,
+    };
+    install::install_redvig(input)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn split_path_splits_on_colon() {
+        assert_eq!(
+            split_path("/home/me/.redvig/bin:/bin:/usr/bin"),
+            vec!["/home/me/.redvig/bin", "/bin", "/usr/bin"]
+        );
+    }
+
+    #[test]
+    fn split_path_keeps_relative_and_unusual_entries() {
+        assert_eq!(
+            split_path("relative/bin:/bin:"),
+            vec!["relative/bin", "/bin", ""]
+        );
+    }
+
+    #[test]
+    fn help_prints_usage_and_exits_0() {
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let mut stdin = std::io::empty();
+        let args: Vec<String> = vec!["--help".to_string()];
+        let code = run(&args, &mut stdin, &mut stdout, &mut stderr);
+        assert_eq!(code, 0);
+        assert!(String::from_utf8_lossy(&stdout).contains("Usage:"));
+        assert!(stderr.is_empty());
+    }
+
+    #[test]
+    fn no_args_prints_usage_on_stderr_and_exits_2() {
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let mut stdin = std::io::empty();
+        let code = run(&[], &mut stdin, &mut stdout, &mut stderr);
+        assert_eq!(code, 2);
+        assert!(stdout.is_empty());
+        assert!(String::from_utf8_lossy(&stderr).contains("Usage:"));
+    }
+
+    #[test]
+    fn unknown_install_target_exits_2_with_error_and_usage() {
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let mut stdin = std::io::empty();
+        let args = vec!["install".to_string(), "claude".to_string()];
+        let code = run(&args, &mut stdin, &mut stdout, &mut stderr);
+        assert_eq!(code, 2);
+        let err = String::from_utf8_lossy(&stderr);
+        assert!(err.contains("ERROR: unknown install target: claude"), "{err}");
+        assert!(err.contains("Usage:"), "{err}");
+        assert!(stdout.is_empty());
+    }
+
+    #[test]
+    fn unknown_command_exits_2() {
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let mut stdin = std::io::empty();
+        let args = vec!["bogus".to_string()];
+        let code = run(&args, &mut stdin, &mut stdout, &mut stderr);
+        assert_eq!(code, 2);
+        assert!(String::from_utf8_lossy(&stderr).contains("unknown command 'bogus'"));
+    }
+
+    #[test]
+    fn mcp_with_args_is_a_usage_error() {
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let mut stdin = std::io::empty();
+        let args = vec!["mcp".to_string(), "extra".to_string()];
+        let code = run(&args, &mut stdin, &mut stdout, &mut stderr);
+        assert_eq!(code, 2);
+    }
+
+    #[test]
+    fn empty_install_is_a_usage_error() {
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let mut stdin = std::io::empty();
+        let args = vec!["install".to_string()];
+        let code = run(&args, &mut stdin, &mut stdout, &mut stderr);
+        assert_eq!(code, 2);
+    }
+
+    #[test]
+    fn install_redvig_extra_args_is_a_usage_error() {
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let mut stdin = std::io::empty();
+        let args = vec!["install".to_string(), "redvig".to_string(), "extra".to_string()];
+        let code = run(&args, &mut stdin, &mut stdout, &mut stderr);
+        assert_eq!(code, 2);
+    }
+
+    #[test]
+    fn version_flag_with_extra_args_is_a_usage_error() {
+        for args in [
+            vec!["mcp".to_string(), "--version".to_string()],
+            vec!["--version".to_string(), "extra".to_string()],
+            vec!["--version".to_string(), "--help".to_string()],
+        ] {
+            let mut stdout = Vec::new();
+            let mut stderr = Vec::new();
+            let mut stdin = std::io::empty();
+            let code = run(&args, &mut stdin, &mut stdout, &mut stderr);
+            assert_eq!(code, 2, "{args:?} should exit 2");
+            assert!(stdout.is_empty(), "{args:?} should not print to stdout");
+        }
+    }
+
+    #[test]
+    fn version_prints_the_effective_version() {
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let mut stdin = std::io::empty();
+        let args: Vec<String> = vec!["--version".to_string()];
+        let code = run(&args, &mut stdin, &mut stdout, &mut stderr);
+        assert_eq!(code, 0);
+        assert_eq!(String::from_utf8_lossy(&stdout), version::version());
+        assert!(stderr.is_empty());
+    }
+}

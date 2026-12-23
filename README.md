@@ -27,3 +27,17 @@ gh api -X PUT repos/jonnyzzz/redvig/pages -f cname=redvig.dev
 The [deploy workflow](.github/workflows/pages.yml) runs when website files change on `main` and can also be run manually. Hugo copies [CNAME](website/static/CNAME) into the artifact. The Pages setting controls the domain for Actions deployments.
 
 Configure the domain's public DNS separately, then enable **Enforce HTTPS** in Pages once GitHub issues the certificate.
+
+## The redvig CLI
+
+The core binary lives in [cli/](cli/) (`redvig`, Rust). A `Cargo.toml` workspace sits next to
+the Bazel build so `cargo test` works for developers; Bazel is still the root build. The release
+profile (`[profile.release]` in [cli/Cargo.toml](cli/Cargo.toml)) is `lto = "fat"`,
+`codegen-units = 1`, `strip = "symbols"`, `opt-level = 3`; CI builds the binary with Bazel's
+`--config=release`, which applies the same settings.
+
+### Test-only seams
+
+Integration tests set `REDVIG_NO_PATH_REGISTRATION` to keep the real user registry out of the
+way. It is a test-only seam, not a supported user flag: the install scripts never set it, and the
+default binary always registers `~/.redvig/bin` on the user PATH.

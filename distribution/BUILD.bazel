@@ -1,0 +1,2 @@
+# The public release keys, compiled into the core (specs/distribution/signing.md).
+exports_files(["allowed_signers"])

@@ -1,11 +1,54 @@
 #!/bin/sh
-# Checks the built site: the pages, the Pages custom domain, the shared assets, and the font licenses.
-# Usage: site_test.sh SITE_DIR LICENSE_FILE...
+# Checks the built site: the pages, the Pages custom domain, the shared assets, the font licenses,
+# and the served install scripts — byte-identical to the render outputs (with the embedded script
+# IDs recomputing).
+# Usage: site_test.sh SITE_DIR INSTALLGEN REDVIG RENDERED_SH RENDERED_PS LICENSE_FILE...
 set -eu
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
 
 site=$1
 shift
-fail() { echo "FAIL: $*" >&2; exit 1; }
+installgen=$1
+shift
+redvig=$1
+shift
+rendered_sh=
+rendered_ps=
+remaining=
+for arg in "$@"; do
+  case "$(basename -- "$arg")" in
+    install.sh) rendered_sh="$arg" ;;
+    install.ps1) rendered_ps="$arg" ;;
+    *) remaining="$remaining${remaining:+ }$arg" ;;
+  esac
+done
+for v in rendered_sh rendered_ps; do
+  eval "x=\$$v"
+  [ -n "$x" ] || fail "missing rendered script arg: $v"
+done
+# The trailing args ($licenses) drive the font-license check.
+# shellcheck disable=SC2086
+set -- $remaining
+
+# The site must ship the rendered install scripts: the site and the render
+# outputs are byte-identical, and the shipped scripts' embedded script IDs
+# recompute (specs/distribution/signing.md; specs/distribution/install-scripts.md
+# — the shipped scripts are what is signed).
+test -s "$site/install.sh" || fail 'missing rendered install.sh'
+test -s "$site/install.ps1" || fail 'missing rendered install.ps1'
+[ -f "$rendered_sh" ] || fail "rendered install.sh missing: $rendered_sh"
+[ -f "$rendered_ps" ] || fail "rendered install.ps1 missing: $rendered_ps"
+diff -q "$site/install.sh" "$rendered_sh" >/dev/null || fail 'served install.sh differs from the render output'
+diff -q "$site/install.ps1" "$rendered_ps" >/dev/null || fail 'served install.ps1 differs from the render output'
+"$installgen" script-id "$site/install.sh" >/dev/null || fail 'served install.sh has a wrong script ID'
+"$installgen" script-id "$site/install.ps1" >/dev/null || fail 'served install.ps1 has a wrong script ID'
+
+# A release publishes both signatures, and the core's own keys verify the served bytes.
+if [ -e "$site/install.sh.sig" ] || [ -e "$site/install.ps1.sig" ]; then
+  "$redvig" verify-script "$site/install.sh" >/dev/null || fail 'install.sh.sig does not verify'
+  "$redvig" verify-script "$site/install.ps1" >/dev/null || fail 'install.ps1.sig does not verify'
+fi
 
 for page in index.html pricing/index.html plugin-testing/index.html; do
   test -s "$site/$page" || fail "missing page $page"

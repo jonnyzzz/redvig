@@ -1,6 +1,27 @@
+load("@rules_rust//rust:defs.bzl", "rust_test")
+
 # One CycloneDX 1.6 file per third-party component: specs/distribution/licenses.md
 filegroup(
     name = "licenses",
     srcs = glob(["*.cdx.json"]),
     visibility = ["//visibility:public"],
+)
+
+# Check every *.cdx.json carries the required content and fields:
+# CycloneDX 1.6 BOM, name, exact version, supplier.name, copyright, purl if it
+# exists, an externalReferences website link, licenses with an id (or name) and
+# the full text, redvig:license-expression, and at least one redvig:usage.
+# Port of the former sh_test (Python + bash) — a small Rust test, portable
+# across every platform the suite runs on.
+rust_test(
+    name = "cdx_test",
+    srcs = ["cdx_check.rs"],
+    crate_name = "cdx_test",
+    crate_root = "cdx_check.rs",
+    deps = [
+        "@crates//:serde_json",
+        "@rules_rust//rust/runfiles",
+    ],
+    data = [":licenses"],
+    env = {"CDX_FILES": "$(rlocationpaths :licenses)"},
 )

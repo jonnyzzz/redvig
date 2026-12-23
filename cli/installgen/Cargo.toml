@@ -1,0 +1,19 @@
+[package]
+name = "installgen"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Generator for the redvig install scripts (render: pure; validate: release-time)"
+
+[[bin]]
+name = "installgen"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "=1.0.146"
+
+[dev-dependencies]
+# Runfiles lookup for the committed-fixture tests in the same way the CLI
+# integration test does (both are runfiles 0.3.0).
+runfiles = "0.3.0"

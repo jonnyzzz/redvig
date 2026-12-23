@@ -31,7 +31,15 @@ earlier private projects, needs no file.
 
 ## First entries
 
-- `mcp-steroid` (Apache-2.0, with its NOTICE): the install templates, launcher, and update logic are
-  adapted from it.
-- The third-party modules of the first release (for a JVM core: Amazon Corretto and Azul Zulu).
-- The Hugo image and OpenSSH (`build-tool`).
+- `mcp-steroid`, our previous version, from [JetBrains/mcp-steroid](https://github.com/JetBrains/mcp-steroid)
+  (Apache-2.0, with its NOTICE), usage `derived-source`: the install templates, launcher, and update
+  logic are adapted from it. The file names JetBrains as the supplier, pins the upstream release tag
+  it was adapted from in `version` and `purl` (`pkg:github/JetBrains/mcp-steroid@<tag>`), links the
+  repository, and carries the upstream NOTICE verbatim in `redvig:notice`.
+- The Rust dependencies of the first release (see [../cli/rust.md](../cli/rust.md) for the list), each
+  with the `usage: bundled` file.
+- The components our build and release use, each with the `usage: build-tool` file: the pinned Hugo
+  release binary (`tools/hugo/extensions.bzl`), `rules_rust`, `crate_universe`, the pinned Rust
+  toolchain, `rules_shell`, Bazelisk and Bazel, the toolchain wrapper (`bazelw`),
+  `bazel-contrib/setup-bazel` (used by CI and Pages), and the pinned OpenSSH 10.6p2 or later release
+  signing tool.

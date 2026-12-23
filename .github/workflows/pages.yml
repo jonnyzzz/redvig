@@ -5,7 +5,12 @@ on:
     branches: [main]
     paths:
       - website/**
+      - dist/**
+      - cli/**
+      - distribution/**
       - tools/**
+      - dist/**
+      - cli/**
       - MODULE.bazel
       - MODULE.bazel.lock
       - .bazelrc
@@ -28,13 +33,19 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          # The release check reads the previous release from the history.
+          fetch-depth: 0
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-cache: true
           disk-cache: ${{ github.workflow }}
           repository-cache: true
       - name: Build and test the site with Bazel
-        run: ./bazelw test --config=ci //website/...
+        run: ./bazelw test --config=ci //website/... //dist/install:release_match_test
+      - name: Check the published release
+        run: |
+          ./bazelw build --config=ci //cli:installgen
+          tools/release/check.sh bazel-bin/cli/installgen bazel-bin/website/site
       - name: Copy the site out of bazel-bin
         run: cp -RL bazel-bin/website/site _site && chmod -R u+w _site
       - uses: actions/upload-pages-artifact@v5

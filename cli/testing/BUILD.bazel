@@ -1,0 +1,29 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary")
+
+# The test-only fake core (specs/distribution/test-strategy.md, Layer 4):
+# a Rust binary named redvig.exe (the driver renames the artifact to
+# redvig.exe before it is packed as the fixture core) that prints its
+# arguments and environment and exits with the code in
+# REDVIG_FAKE_CORE_EXIT. Never built for a release; nothing in the release
+# path references it.
+rust_binary(
+    name = "fake_core",
+    srcs = ["src/main.rs"],
+    crate_name = "fake_core",
+    visibility = ["//visibility:public"],
+)
+
+# The test-only release signer: SSHSIG files from a fixed seed, so the update
+# tests need no OpenSSH 10.6 on the machine.
+rust_binary(
+    name = "test_signer",
+    testonly = True,
+    srcs = ["src/sign.rs"],
+    crate_name = "test_signer",
+    deps = [
+        "@crates//:ed25519-dalek",
+        "@crates//:ml-dsa",
+        "@crates//:sha2",
+    ],
+    visibility = ["//visibility:public"],
+)
