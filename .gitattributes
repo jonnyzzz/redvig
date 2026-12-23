@@ -13,6 +13,10 @@ bazelw     text eol=lf
 .bazelrc   text eol=lf
 .bazelversion text eol=lf
 VERSION    text eol=lf
+*.sig      text eol=lf
+allowed_signers text eol=lf
+dist/install/release/*.txt text eol=lf
+cli/redvig/testdata/openssh/** -text
 *.tmpl    text eol=lf
 
 # Windows launcher-ish files are CRLF, per the launcher spec

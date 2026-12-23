@@ -3,6 +3,17 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//:musl_utils.bzl", "platform_transition_binary")
 load("//cli:version.bzl", "effective_version", "release_flag", "version_suffix_flag")
 
+_CORE_SRCS = glob(["redvig/src/**/*.rs"])
+
+_CORE_DATA = ["VERSION", "//distribution:allowed_signers"]
+
+_CORE_DEPS = [
+    "@crates//:ed25519-dalek",
+    "@crates//:ml-dsa",
+    "@crates//:serde_json",
+    "@crates//:sha2",
+]
+
 # The two build flags from specs/cli/rust.md (issue #8):
 #   --//cli:version_suffix=<suffix>   (default "")
 #   --//cli:release                   (default False)
@@ -90,43 +101,36 @@ rust_test(
 # cannot set these, so version.rs falls back to <major>-dev from cli/VERSION.
 rust_binary(
     name = "redvig",
-    srcs = [
-        "redvig/src/main.rs",
-        "redvig/src/version.rs",
-        "redvig/src/home.rs",
-        "redvig/src/launcher.rs",
-        "redvig/src/modules.rs",
-        "redvig/src/path_posix.rs",
-        "redvig/src/path_windows.rs",
-        "redvig/src/commands/mod.rs",
-        "redvig/src/commands/install.rs",
-        "redvig/src/commands/mcp.rs",
-    ],
+    srcs = _CORE_SRCS,
     crate_name = "redvig",
-    compile_data = ["VERSION"],
+    compile_data = _CORE_DATA,
     rustc_env_files = [":effective_version.env"],
-    deps = ["@crates//:serde_json"],
+    deps = _CORE_DEPS,
+    visibility = ["//visibility:public"],
+)
+
+# The same code as an updater under test: its URL, keys, and timings come from
+# REDVIG_TEST_UPDATE_* (specs/distribution/test-strategy.md). Never shipped;
+# //dist/install:update_end_to_end checks that :redvig has none of those names.
+rust_binary(
+    name = "redvig_update_fixture",
+    testonly = True,
+    srcs = _CORE_SRCS,
+    crate_name = "redvig_update_fixture",
+    crate_features = ["update-fixture"],
+    compile_data = _CORE_DATA,
+    rustc_env_files = [":effective_version.env"],
+    deps = _CORE_DEPS,
     visibility = ["//visibility:public"],
 )
 
 rust_test(
     name = "unit_tests",
-    srcs = [
-        "redvig/src/main.rs",
-        "redvig/src/version.rs",
-        "redvig/src/home.rs",
-        "redvig/src/launcher.rs",
-        "redvig/src/modules.rs",
-        "redvig/src/path_posix.rs",
-        "redvig/src/path_windows.rs",
-        "redvig/src/commands/mod.rs",
-        "redvig/src/commands/install.rs",
-        "redvig/src/commands/mcp.rs",
-    ],
+    srcs = _CORE_SRCS,
     crate_root = "redvig/src/main.rs",
     crate_name = "redvig_unit_tests",
-    compile_data = ["VERSION"],
-    deps = ["@crates//:serde_json"],
+    compile_data = _CORE_DATA + glob(["redvig/testdata/**"]),
+    deps = _CORE_DEPS,
 )
 
 # The built binary must actually run: --version matches the effective_version

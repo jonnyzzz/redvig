@@ -326,3 +326,46 @@ sh_test(
         "//conditions:default": ["@platforms//:incompatible"],
     }),
 )
+
+# Update end to end: the real installer, the fixture build of the updater, and
+# a local HTTPS server (specs/distribution/test-strategy.md, Layers 2 and 3).
+sh_test(
+    name = "update_end_to_end",
+    srcs = ["tests/update_e2e.sh"],
+    args = [
+        "$(location //cli:installgen)",
+        "$(location //cli:redvig_update_fixture)",
+        "$(location //cli/testing:test_signer)",
+        "$(location //cli:effective_version.txt)",
+        "$(location :install.sh.tmpl)",
+        "$(location :install.ps1.tmpl)",
+        "$(location tests/update_e2e.py)",
+        "$(location //cli:redvig)",
+    ],
+    data = [
+        "//cli:installgen",
+        "//cli:redvig",
+        "//cli:redvig_update_fixture",
+        "//cli/testing:test_signer",
+        "//cli:effective_version.txt",
+        ":install.sh.tmpl",
+        ":install.ps1.tmpl",
+        "fixture-env.sh",
+        "tests/update_e2e.py",
+    ],
+    local = True,
+    env_inherit = ["PATH"],
+    timeout = "moderate",
+    target_compatible_with = select({
+        "@platforms//os:osx": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
+# The detached signatures of the published scripts: none before the first release.
+filegroup(
+    name = "signatures",
+    srcs = glob(["release/*.sig"], allow_empty = True),
+    visibility = ["//visibility:public"],
+)

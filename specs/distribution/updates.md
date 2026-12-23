@@ -39,7 +39,11 @@ When `redvig mcp` starts, it reads the active launcher once:
    notice once, then go on. This step comes before any download, so a failed download cannot hide
    the notice.
 2. **Download** `install.sh.sig`, then `install.sh` (the equivalent `.ps1` files on Windows), with a
-   cache-busting query and a 30 s timeout. Store them privately under `update/`.
+   cache-busting query and a 30 s timeout. Store them in a private directory, `update/check-*/`; a
+   check removes its own directory, and those older than 24 h that an ended session left behind.
+   The download runs the system's `curl` (or `wget`) by absolute path, HTTPS only, with the
+   environment of step 6 and without the user's `.curlrc`. The install scripts need the same tool,
+   it knows the machine's proxy and certificates, and the signature makes the bytes trusted.
 3. **Verify** the signature over the script bytes. Then check the filename and recompute the script
    ID as described in [signing.md](signing.md). On failure, delete the files, log the reason, and
    stop. **An unsigned or badly signed script never runs.**
@@ -49,17 +53,14 @@ When `redvig mcp` starts, it reads the active launcher once:
    `~/.redvig/update/update.lock` (`flock` on POSIX, `LockFileEx` on Windows). If another process
    holds it, stop; the next check tries again. Under the lock, re-read the active launcher's ID and
    stop if it has no valid ID or now equals the verified ID. The lock and the one-hour deadline
-   always belong to a process that outlives `redvig mcp` or kills the installer with it:
-   - **POSIX:** `redvig mcp` does not run the installer itself. It starts a **supervisor**, the same
-     core binary in the internal mode `redvig update-run <file>`, as the leader of a new session.
-     The supervisor does this step itself, then steps 6 and 7 under the lock: it runs the installer,
-     enforces the deadline, kills the installer's process group, reads the launcher, and removes
-     the downloads. Then it releases the lock and exits with the outcome (`0` installed, `3`
-     superseded, `1` failed, `2` skipped because the lock was held or the ID check stopped); `redvig mcp` waits for it and sends the notice. If `redvig mcp` dies,
-     the supervisor carries on to the end. Only the supervisor holds the lock; the installer does
-     not inherit it.
-   - **Windows:** `redvig mcp` holds the lock and the Job Object. If it dies, kill-on-close ends the
-     installer and the OS releases the lock.
+   always belong to a process that outlives `redvig mcp`: `redvig mcp` does not run the installer
+   itself. On every OS it starts a **supervisor**, the same core binary in the internal mode
+   `redvig update-run <file>`, detached from the agent (POSIX: a new session). The supervisor does
+   this step itself, then step 6 under the lock: it verifies the script again, runs the installer,
+   enforces the deadline, and ends everything the installer started. Then it releases the lock and
+   exits with the outcome (`0` installed, `3` superseded, `1` failed, `2` skipped because the lock
+   was held or the ID check stopped). `redvig mcp` waits for it and does step 7. If `redvig mcp`
+   dies, the supervisor carries on to the end. The installer does not inherit the lock.
 
    So a lock never goes stale when `redvig mcp` dies: the installer still ends within the hour. If
    the supervisor itself is killed, the OS releases the lock and the next check may start a second
@@ -88,8 +89,10 @@ When `redvig mcp` starts, it reads the active launcher once:
    Everything else is dropped. Use `/bin/sh <file>` on POSIX and
    `<system directory>\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive
    -ExecutionPolicy Bypass -File <file>` on Windows. Keep the `.ps1` extension. Send output to the
-   update log. Start the installer in its own process group (POSIX) or in a Job Object created with
-   kill-on-close before it runs (Windows); after one hour, kill the whole group or job.
+   update log. On POSIX the installer leads its own process group. On Windows the supervisor puts itself
+   in a kill-on-close Job Object before it starts the installer, so every process is in the job from its
+   first instruction. After one hour, kill the whole group or job (on Windows the supervisor ends with
+   it, which releases the lock).
 7. **Report.** The atomic launcher replacement inside `install redvig` is the commit point: before
    it nothing has changed, after it the update has happened whatever the installer does next.
    After the installer exits or is killed, read the active launcher once more:
@@ -124,5 +127,3 @@ The installed version keeps working whatever fails:
 | A module download, hash check, or unpack fails | No partial directory gets its final name. The script stops before the handoff, so the launcher is unchanged. |
 | The new binary cannot start, or `install redvig` fails | The launcher still points at the old version and keeps the old script ID. The next check retries. |
 | A broken release goes out | Publish a fixed release. Its script has a new ID, so every installation picks it up at its next check. |
-
-Implementation is tracked in [#9](https://github.com/jonnyzzz/redvig/issues/9).

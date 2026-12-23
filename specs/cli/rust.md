@@ -100,11 +100,13 @@ before the code that uses it is merged. Expected candidates, each with a reason:
 - `clap` — the command surface of [README.md](README.md) (or nothing: a hand-rolled parser is fine
   and dependency-free — the choice is made in the first implementation PR and recorded here).
 - `serde_json` — the MCP frames and the JSON-RPC answers.
-- Native post-quantum `SSHSIG` verification of
-  [../distribution/signing.md](../distribution/signing.md): key type
-  `ssh-mldsa44-ed25519`, produced by OpenSSH >= 10.6p2. The verifier dependency is selected in the
-  implementation PR; do not fall back to Ed25519-only verification.
-- `ureq` (with rustls) or `minreq` — the updater's HTTPS, pinned and synchronous; no tokio/async.
+- `ml-dsa`, `ed25519-dalek`, and `sha2` (RustCrypto and dalek, pure Rust) — native verification of the
+  hybrid `ssh-mldsa44-ed25519` signatures of [../distribution/signing.md](../distribution/signing.md).
+  OpenSSH's own test vector is in `cli/redvig/testdata/openssh/`. Never fall back to Ed25519 alone.
+
+There is no HTTP or TLS crate: the updater downloads with the system's `curl`, as the install scripts
+do ([../distribution/updates.md](../distribution/updates.md)). A Rust TLS stack would bring C and
+assembly code to every target and its own certificate store, for bytes that the signature protects.
 
 Anything else needs a PR that names it, its license, why the above is not enough, and its
 CycloneDX file. No async runtime, no framework, no build-time crate that reaches the network.

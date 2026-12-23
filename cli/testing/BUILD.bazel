@@ -12,3 +12,18 @@ rust_binary(
     crate_name = "fake_core",
     visibility = ["//visibility:public"],
 )
+
+# The test-only release signer: SSHSIG files from a fixed seed, so the update
+# tests need no OpenSSH 10.6 on the machine.
+rust_binary(
+    name = "test_signer",
+    testonly = True,
+    srcs = ["src/sign.rs"],
+    crate_name = "test_signer",
+    deps = [
+        "@crates//:ed25519-dalek",
+        "@crates//:ml-dsa",
+        "@crates//:sha2",
+    ],
+    visibility = ["//visibility:public"],
+)

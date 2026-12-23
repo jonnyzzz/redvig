@@ -3,14 +3,22 @@
 //! go to stderr.
 
 use std::io::{BufRead, Write};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{json, Value};
+
+use crate::updater::Session;
 
 /// Protocol versions this binary supports. `initialize` echoes the client's
 /// requested version when it appears in this list; anything else is answered
 /// with the latest supported (the first entry).
 const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26"];
 const LATEST_PROTOCOL_VERSION: &str = "2025-11-25";
+
+/// The MCP logging levels, lowest first, and the client's minimum.
+const LEVELS: &[&str] = &["debug", "info", "notice", "warning", "error", "critical", "alert", "emergency"];
+const NOTICE: usize = 2;
+static MIN_LEVEL: AtomicUsize = AtomicUsize::new(0);
 
 /// The protocol version to report: the client's, when supported, otherwise
 /// the latest this binary speaks.
@@ -24,7 +32,20 @@ fn protocol_version(requested: &str) -> &'static str {
 
 /// Run the stdio server. `version` is the redvig version stamped into
 /// `serverInfo`.
-pub fn run_mcp(stdin: &mut dyn BufRead, stdout: &mut dyn Write, stderr: &mut dyn Write, version: &str) -> i32 {
+/// With `updates`, a background thread checks for new releases; its restart
+/// notice goes to the process's own stdout, one whole frame per write.
+pub fn run_mcp(
+    stdin: &mut dyn BufRead,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+    version: &str,
+    updates: Option<Session>,
+) -> i32 {
+    let capabilities = if updates.is_some() { json!({ "tools": {}, "logging": {} }) } else { json!({ "tools": {} }) };
+    let logging = updates.is_some();
+    if let Some(session) = updates {
+        std::thread::spawn(move || session.run(&send_notice, &|line| eprintln!("{line}")));
+    }
     for line in stdin.lines() {
         let line = match line {
             Ok(l) => l,
@@ -65,13 +86,23 @@ pub fn run_mcp(stdin: &mut dyn BufRead, stdout: &mut dyn Write, stderr: &mut dyn
                     .unwrap_or("");
                 let result = json!({
                     "protocolVersion": protocol_version(requested),
-                    "capabilities": { "tools": {} },
+                    "capabilities": capabilities,
                     "serverInfo": { "name": "redvig", "version": version },
                 });
                 write_result(stdout, id, result);
             }
             "tools/list" => {
                 write_result(stdout, id, json!({ "tools": [] }));
+            }
+            "logging/setLevel" if logging => {
+                let level = obj.get("params").and_then(|p| p.get("level")).and_then(|l| l.as_str()).unwrap_or("");
+                match LEVELS.iter().position(|l| *l == level) {
+                    Some(n) => {
+                        MIN_LEVEL.store(n, Ordering::Relaxed);
+                        write_result(stdout, id, json!({}));
+                    }
+                    None => write_error(stdout, id, -32602, "unknown logging level"),
+                }
             }
             "ping" => {
                 write_result(stdout, id, json!({}));
@@ -83,6 +114,20 @@ pub fn run_mcp(stdin: &mut dyn BufRead, stdout: &mut dyn Write, stderr: &mut dyn
     }
     let _ = stdout.flush();
     0
+}
+
+/// Sends the restart notice: always on stderr, and as an MCP log message
+/// unless the client asked for higher levels only.
+fn send_notice(text: &str) {
+    eprintln!("{text}");
+    if MIN_LEVEL.load(Ordering::Relaxed) <= NOTICE {
+        let frame = json!({
+            "jsonrpc": "2.0",
+            "method": "notifications/message",
+            "params": { "level": LEVELS[NOTICE], "logger": "redvig", "data": text },
+        });
+        write_frame(&mut std::io::stdout(), &frame);
+    }
 }
 
 fn write_result(stdout: &mut dyn Write, id: Value, result: Value) {
@@ -100,7 +145,11 @@ fn write_error(stdout: &mut dyn Write, id: Value, code: i64, message: &str) {
 }
 
 fn write_frame(stdout: &mut dyn Write, frame: &Value) {
-    let _ = writeln!(stdout, "{}", serde_json::to_string(frame).unwrap_or_else(|_| "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}}".to_string()));
+    // One write per frame: stdout locks per write, so frames of the update
+    // thread and of the request loop never mix.
+    let mut line = serde_json::to_string(frame).unwrap_or_else(|_| "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}}".to_string());
+    line.push('\n');
+    let _ = stdout.write_all(line.as_bytes());
     let _ = stdout.flush();
 }
 
@@ -113,7 +162,7 @@ mod tests {
         let mut stdin = input.as_bytes();
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
-        let code = run_mcp(&mut stdin, &mut stdout, &mut stderr, "0.1.0");
+        let code = run_mcp(&mut stdin, &mut stdout, &mut stderr, "0.1.0", None);
         assert_eq!(code, 0, "mcp must exit 0 on clean EOF");
         String::from_utf8_lossy(&stdout).to_string()
     }

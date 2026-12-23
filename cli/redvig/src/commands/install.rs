@@ -56,6 +56,9 @@ pub struct InstallInput<'a> {
     pub is_macos: bool,
     /// The Windows registry registrar (no-op on POSIX).
     pub registrar: &'a dyn crate::path_windows::PathRegistrar,
+    /// `REDVIG_UPDATE=1`: the first install already did the PATH step, and
+    /// the updater's fixed `PATH` would make it look missing.
+    pub skip_path: bool,
     /// The stderr channel; every diagnostic prints here.
     pub stderr: &'a mut dyn Write,
 }
@@ -120,7 +123,11 @@ pub fn install_redvig(mut input: InstallInput<'_>) -> i32 {
     };
 
     // Step 2: PATH (macOS/Linux launcher linking, Windows registry registration).
-    let path_outcome = link_path(&mut input, &bin_dir);
+    let path_outcome = if input.skip_path {
+        PathOutcome { messages: Vec::new(), new_terminal: false }
+    } else {
+        link_path(&mut input, &bin_dir)
+    };
     for msg in &path_outcome.messages {
         let _ = writeln!(input.stderr, "redvig: {msg}");
     }
@@ -372,6 +379,7 @@ mod tests {
             zdotdir: None,
             is_macos: false,
             registrar: &registrar,
+            skip_path: false,
             stderr,
         };
         let code = install_redvig(input);

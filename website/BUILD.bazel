@@ -21,7 +21,10 @@ hugo_site(
     ]),
     # The rendered install scripts ship with the site: the site always ships
     # the scripts it was tested with.
-    extra_scripts = ["//dist/install:install_scripts"],
+    extra_scripts = [
+        "//dist/install:install_scripts",
+        "//dist/install:signatures",
+    ],
     visibility = ["//visibility:public"],
     target_compatible_with = _WINDOWS_INCOMPATIBLE,
 )
@@ -33,6 +36,7 @@ sh_test(
     args = [
         "$(rootpath :site)",
         "$(location //cli:installgen)",
+        "$(location //cli:redvig)",
         "$(locations //dist/install:install_scripts)",
         "$(rootpaths //licenses)",
     ],
@@ -41,6 +45,7 @@ sh_test(
         "//licenses",
         "//dist/install:install_scripts",
         "//cli:installgen",
+        "//cli:redvig",
     ],
     target_compatible_with = _WINDOWS_INCOMPATIBLE,
 )

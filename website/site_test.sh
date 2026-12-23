@@ -2,12 +2,16 @@
 # Checks the built site: the pages, the Pages custom domain, the shared assets, the font licenses,
 # and the served install scripts — byte-identical to the render outputs (with the embedded script
 # IDs recomputing).
-# Usage: site_test.sh SITE_DIR INSTALLGEN RENDERED_SH RENDERED_PS LICENSE_FILE...
+# Usage: site_test.sh SITE_DIR INSTALLGEN REDVIG RENDERED_SH RENDERED_PS LICENSE_FILE...
 set -eu
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
 
 site=$1
 shift
 installgen=$1
+shift
+redvig=$1
 shift
 rendered_sh=
 rendered_ps=
@@ -27,8 +31,6 @@ done
 # shellcheck disable=SC2086
 set -- $remaining
 
-fail() { echo "FAIL: $*" >&2; exit 1; }
-
 # The site must ship the rendered install scripts: the site and the render
 # outputs are byte-identical, and the shipped scripts' embedded script IDs
 # recompute (specs/distribution/signing.md; specs/distribution/install-scripts.md
@@ -41,6 +43,12 @@ diff -q "$site/install.sh" "$rendered_sh" >/dev/null || fail 'served install.sh 
 diff -q "$site/install.ps1" "$rendered_ps" >/dev/null || fail 'served install.ps1 differs from the render output'
 "$installgen" script-id "$site/install.sh" >/dev/null || fail 'served install.sh has a wrong script ID'
 "$installgen" script-id "$site/install.ps1" >/dev/null || fail 'served install.ps1 has a wrong script ID'
+
+# A release publishes both signatures, and the core's own keys verify the served bytes.
+if [ -e "$site/install.sh.sig" ] || [ -e "$site/install.ps1.sig" ]; then
+  "$redvig" verify-script "$site/install.sh" >/dev/null || fail 'install.sh.sig does not verify'
+  "$redvig" verify-script "$site/install.ps1" >/dev/null || fail 'install.ps1.sig does not verify'
+fi
 
 for page in index.html pricing/index.html plugin-testing/index.html; do
   test -s "$site/$page" || fail "missing page $page"

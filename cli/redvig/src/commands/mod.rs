@@ -5,6 +5,9 @@
 mod install;
 mod mcp;
 
+#[cfg(windows)]
+pub use install::system_cmd_exe;
+
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -19,6 +22,7 @@ Usage:
   redvig --help             print this usage (also: redvig help)
   redvig mcp                run the MCP server over stdio
   redvig install redvig     install the launcher and link it onto PATH
+  redvig verify-script FILE check a release install script and its FILE.sig
 
 Exit codes:
   0                         success
@@ -68,7 +72,11 @@ pub fn run(
                 return 2;
             }
             let version = version::version();
-            mcp::run_mcp(stdin, stdout, stderr, &version)
+            let updates = home::user_home_dir().ok().zip(crate::updater::Config::load());
+            let updates = updates.and_then(|(user, config)| {
+                crate::updater::Session::start(user.join(home::HOME_DIR), config)
+            });
+            mcp::run_mcp(stdin, stdout, stderr, &version, updates)
         }
         "install" => {
             let Some(target) = rest.first() else {
@@ -90,6 +98,38 @@ pub fn run(
                 let _ = write!(stderr, "{USAGE}");
                 let _ = stderr.flush();
                 2
+            }
+        }
+        // Internal: the update supervisor, started by `redvig mcp`.
+        "update-run" => {
+            let (Some(file), 1) = (rest.first(), rest.len()) else {
+                let _ = write!(stderr, "{USAGE}");
+                return 2;
+            };
+            match (home::user_home_dir(), crate::updater::Config::load()) {
+                (Ok(user), Some(config)) => {
+                    crate::updater::supervise(user.join(home::HOME_DIR), &config, std::path::Path::new(file))
+                }
+                _ => 1,
+            }
+        }
+        "verify-script" => {
+            let (Some(file), 1) = (rest.first(), rest.len()) else {
+                let _ = writeln!(stderr, "error: 'verify-script' takes one file");
+                let _ = write!(stderr, "{USAGE}");
+                return 2;
+            };
+            let checked = crate::script::built_in_keys()
+                .and_then(|keys| crate::script::verify_file(std::path::Path::new(file), &keys));
+            match checked {
+                Ok((id, _)) => {
+                    let _ = writeln!(stdout, "{id}");
+                    0
+                }
+                Err(e) => {
+                    let _ = writeln!(stderr, "redvig: verify-script: {e}");
+                    1
+                }
             }
         }
         _ => {
@@ -167,6 +207,7 @@ fn handle_install(stderr: &mut dyn Write) -> i32 {
         &registrar_real
     };
     let current_version = version::version();
+    let is_update = std::env::var("REDVIG_UPDATE").is_ok_and(|v| v == "1");
     let input = install::InstallInput {
         platform,
         home: home.clone(),
@@ -179,6 +220,7 @@ fn handle_install(stderr: &mut dyn Write) -> i32 {
         zdotdir: zdotdir.as_deref(),
         is_macos,
         registrar,
+        skip_path: is_update,
         stderr,
     };
     install::install_redvig(input)

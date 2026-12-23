@@ -1,5 +1,15 @@
 # Release process
 
+In short, from a green `main`:
+
+```sh
+gh workflow run release.yml --ref main                 # steps 1 and 2: archives on a GitHub release
+python3 tools/release/publish.py <run id>              # steps 3 and 4: check, render, sign, verify
+git switch -c release-<version> && git commit -a       # step 5: the publication commit, as a pull request
+```
+
+After the merge, Pages checks the release and deploys it. Installed copies update within 8 hours.
+
 1. **Build** the five Rust archives from the candidate source. CI takes the base major from
    `cli/VERSION` and appends a suffix once per candidate. All targets, archive names, and the
    GitHub release tag use that full version. Write it to `dist/install/release/version.txt` in the
@@ -11,7 +21,7 @@
    check it against that record before signing or running anything from it.
 3. **Validate** the archived artifacts with `installgen validate`. Its Layer 5 target is
    `manual` and `requires-network`. Run the checks against the candidate module table and published
-   assets.
+   assets. `tools/release/check.sh` does it.
 4. **Render** the scripts from the candidate inputs with `./bazelw build //dist/install:install_scripts`
    and sign those output files as they are, offline, with OpenSSH 10.6p2 or later. `render` already
    writes the final bytes, line endings included ([signing.md](signing.md)), so no step between
@@ -27,13 +37,13 @@
    scripts and their signatures together. Unrelated site builds keep using the recorded release
    version and verify that the rendered scripts still match.
 
-The private keys stay with the release operator. CI verifies signatures. Before the signed
-updater lands, the site can publish both installers without signatures and auto-update stays off.
+The private keys stay with the release operator. CI verifies signatures. Every release is signed,
+the first one included.
 
 ## CI check before deploy
 
-For releases with installers, Pages deployment depends on a successful run of the release
-workflow's Layer 5 job for the exact publication commit SHA. The gate checks that:
+The Pages workflow runs `tools/release/check.sh` on the exact commit and site it is about to deploy,
+and does not deploy when it fails. It checks that:
 
 - each archive matches the release table, is available at its published URL, and contains the
   binary for the declared platform: its executable format and machine type (ELF, Mach-O, or PE,
@@ -50,10 +60,7 @@ workflow's Layer 5 job for the exact publication commit SHA. The gate checks tha
 
 Require both signatures for every release following the first signed release.
 
-The Pages deploy of a publication commit starts only after that Layer 5 job succeeds for its SHA.
-A later site-only deploy reuses the result when the rendered scripts and signatures are
-byte-identical to the validated ones; otherwise it does not deploy. Tracked in
-[#7](https://github.com/jonnyzzz/redvig/issues/7).
+The keys are in `~/.redvig-release/` on the operator's machine. Keep the backup key offline and only there.
 
 ## PR check
 

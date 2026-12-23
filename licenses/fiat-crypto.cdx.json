@@ -1,0 +1,76 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "file",
+      "bom-ref": "fiat-crypto",
+      "supplier": {
+        "name": "Fiat Crypto library authors",
+        "url": [
+          "https://github.com/mit-plv/fiat-crypto"
+        ]
+      },
+      "authors": [
+        {
+          "name": "Fiat Crypto library authors"
+        }
+      ],
+      "name": "fiat-crypto",
+      "version": "0.3.0",
+      "description": "Fiat-crypto generated Rust",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT",
+            "text": {
+              "contentType": "text/plain",
+              "content": "The MIT License (MIT)\n\nCopyright (c) 2015-2020 the fiat-crypto authors (see the AUTHORS file).\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n"
+            }
+          }
+        },
+        {
+          "license": {
+            "id": "Apache-2.0",
+            "text": {
+              "contentType": "text/plain",
+              "content": "The Apache License, Version 2.0 (Apache-2.0)\n\nCopyright 2015-2020 the fiat-crypto authors (see the AUTHORS file)\n\nLicensed under the Apache License, Version 2.0 (the \"License\");\nyou may not use this file except in compliance with the License.\nYou may obtain a copy of the License at\n\n    http://www.apache.org/licenses/LICENSE-2.0\n\nUnless required by applicable law or agreed to in writing, software\ndistributed under the License is distributed on an \"AS IS\" BASIS,\nWITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\nSee the License for the specific language governing permissions and\nlimitations under the License.\n"
+            }
+          }
+        },
+        {
+          "license": {
+            "id": "BSD-1-Clause",
+            "text": {
+              "contentType": "text/plain",
+              "content": "The BSD 1-Clause License (BSD-1-Clause)\n\nCopyright (c) 2015-2020 the fiat-crypto authors (see the AUTHORS file)\nAll rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are\nmet:\n\n    1. Redistributions of source code must retain the above copyright\n       notice, this list of conditions and the following disclaimer.\n\nTHIS SOFTWARE IS PROVIDED BY the fiat-crypto authors \"AS IS\"\nAND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,\nTHE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR\nPURPOSE ARE DISCLAIMED. IN NO EVENT SHALL Berkeley Software Design,\nInc. BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,\nEXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,\nPROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR\nPROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF\nLIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING\nNEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS\nSOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.\n"
+            }
+          }
+        }
+      ],
+      "copyright": "Copyright 2015-2020 the fiat-crypto authors (see the AUTHORS file)\nCopyright (c) 2015-2020 the fiat-crypto authors (see the AUTHORS file)\nCopyright (c) 2015-2020 the fiat-crypto authors (see the AUTHORS file).",
+      "purl": "pkg:cargo/fiat-crypto@0.3.0",
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://github.com/mit-plv/fiat-crypto"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/mit-plv/fiat-crypto"
+        }
+      ],
+      "properties": [
+        {
+          "name": "redvig:license-expression",
+          "value": "MIT OR Apache-2.0 OR BSD-1-Clause"
+        },
+        {
+          "name": "redvig:usage",
+          "value": "bundled"
+        }
+      ]
+    }
+  }
+}

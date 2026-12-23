@@ -11,7 +11,7 @@
 #
 # Usage: release_archives.sh --version <v> --out-dir <dir> --licenses-dir <dir>
 #        --binary <platform>=<binary path>      (exactly 5, one per platform)
-#        --rendered-sh <path> --rendered-ps <path>
+#        [--rendered-sh <path> --rendered-ps <path>]
 set -eu
 
 version=
@@ -37,8 +37,6 @@ done
 [ -n "$version" ] || { echo "error: --version is required" >&2; exit 1; }
 [ -n "$out_dir" ] || { echo "error: --out-dir is required" >&2; exit 1; }
 [ -n "$licenses_dir" ] || { echo "error: --licenses-dir is required" >&2; exit 1; }
-[ -n "$rendered_sh" ] || { echo "error: --rendered-sh is required" >&2; exit 1; }
-[ -n "$rendered_ps" ] || { echo "error: --rendered-ps is required" >&2; exit 1; }
 [ -d "$licenses_dir" ] || { echo "error: licenses dir not found: $licenses_dir" >&2; exit 1; }
 
 bin_for() {
@@ -188,7 +186,7 @@ for key in linux-x64 linux-arm64 macos-arm64 windows-x64 windows-arm64; do
   echo "packed: $out_archive"
 done
 
-cp "$rendered_sh" "$out_dir/install.sh"
-cp "$rendered_ps" "$out_dir/install.ps1"
-echo "packed: $out_dir/install.sh"
-echo "packed: $out_dir/install.ps1"
+# The scripts exist only after the archives are published (their hashes are in
+# the scripts), so the release workflow packs without them.
+if [ -n "$rendered_sh" ]; then cp "$rendered_sh" "$out_dir/install.sh"; fi
+if [ -n "$rendered_ps" ]; then cp "$rendered_ps" "$out_dir/install.ps1"; fi

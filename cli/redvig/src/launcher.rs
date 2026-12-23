@@ -149,6 +149,12 @@ pub fn launcher_installer_id(content: &str) -> Option<String> {
     None
 }
 
+/// The version recorded in a launcher's comment, for the restart notice.
+pub fn launcher_version(content: &str) -> Option<String> {
+    let rest = content.lines().find_map(|l| l.split("redvig launcher version:").nth(1))?;
+    rest.split_whitespace().next().map(str::to_string)
+}
+
 /// The core binary path recorded in a launcher: the POSIX single-quoted
 /// `REDVIG_MODULE_REDVIG` value (unescaped), or the Windows `%~dp0`-relative
 /// `REDVIG_MODULE_REDVIG` resolved from the launcher's own directory. Used by

@@ -23,8 +23,8 @@ pub(crate) fn version() -> String {
 }
 
 /// Release eligibility, independent of the version label. True only in a
-/// build with `--//cli:release` (an explicit build input); nothing reads it yet.
-#[allow(dead_code)]
+/// build with `--//cli:release` (an explicit build input). Only such a build updates itself.
+#[cfg_attr(feature = "update-fixture", allow(dead_code))]
 pub(crate) fn is_release_build() -> bool {
     matches!(option_env!("REDVIG_RELEASE"), Some(v) if v == "1")
 }

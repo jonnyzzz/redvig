@@ -45,6 +45,15 @@
   - Build asset and page links with `relURL` so they work from any page.
 - Deploy: `.github/workflows/pages.yml` publishes to GitHub Pages on push to `main`. The custom domain is `redvig.dev`, behind Cloudflare DNS.
 
+## CLI and releases
+
+- The core is Rust, in `cli/redvig`; [specs/cli/README.md](specs/cli/README.md) is its command surface.
+- A new crate needs its `licenses/<id>.cdx.json` in the same change: `python3 tools/licenses/crate_cdx.py CARGO`
+  drafts the missing ones.
+- Releases follow [specs/distribution/release-process.md](specs/distribution/release-process.md). Changing
+  the install templates or the module table changes the signed scripts, so it lands only with a release.
+- The release keys never enter the repository, CI, or a log.
+
 ## Commercial messaging
 
 - **Two editions:**

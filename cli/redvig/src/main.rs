@@ -1,10 +1,14 @@
 mod commands;
+mod contain;
 mod home;
 mod launcher;
 mod modules;
 #[cfg(unix)]
 mod path_posix;
 mod path_windows;
+mod script;
+mod sshsig;
+mod updater;
 mod version;
 
 fn main() {
@@ -12,8 +16,8 @@ fn main() {
     let code = commands::run(
         &args,
         &mut std::io::stdin().lock(),
-        &mut std::io::stdout().lock(),
-        &mut std::io::stderr().lock(),
+        &mut std::io::stdout(),
+        &mut std::io::stderr(),
     );
     std::process::exit(code);
 }

@@ -107,10 +107,10 @@ In `redvig mcp` only, as specified in [updates.md](updates.md):
   `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive
   -ExecutionPolicy Bypass -File <file>`. Stdin is closed, and output goes to the update log.
 - Contain the installer from its first instruction: on POSIX it starts as the leader of a new
-  process group; on Windows it starts suspended, joins a Job Object with
-  `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, and only then resumes. On timeout, kill the group
-  (`SIGKILL`) or terminate the job, and clean up only after that. The install scripts never start
-  detached processes or leave the group.
+  process group; on Windows the supervisor is already in a Job Object with
+  `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` when it starts the installer. On timeout, kill the group
+  (`SIGKILL`) or terminate the job. The install scripts never start detached processes or leave the
+  group.
 - Hold the per-home update lock as [updates.md](updates.md) step 5 describes, and report a successful update once per running session, on stderr
   and as an MCP `notifications/message` ([updates.md](updates.md)). A build with the updater
   advertises the `logging` capability in `initialize` and sends the notice with level `notice`,
