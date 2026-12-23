@@ -453,7 +453,6 @@ dependencies = [
  "runfiles",
  "serde_json",
  "sha2",
- "termcolor",
 ]
 
 [[package]]

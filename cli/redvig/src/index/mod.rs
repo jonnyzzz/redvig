@@ -153,7 +153,8 @@ impl Snapshot {
                 return Ok(Snapshot { index: index.clone(), changes });
             }
         }
-        fs::create_dir_all(&store)?;
+        create_private(&home.join("index"))?;
+        create_private(&store)?;
         let lock = fs::File::options().create(true).truncate(false).write(true).open(store.join("lock"))?;
         lock.lock()?;
         // Another process may have done the work while this one waited.
@@ -164,11 +165,34 @@ impl Snapshot {
                 return Ok(Snapshot { index: newer.clone(), changes });
             }
         }
+        if newer.is_none() {
+            fs::write(store.join("root"), path_bytes(root))?;
+            sweep_gone(&home.join("index"));
+        }
         let name = build::build(root, &store, newer.as_deref())?;
         let index = Index::load(root, &store, name)?
             .ok_or_else(|| io::Error::other("the index was replaced while it was read"))?;
         let changes = index.racy();
         Ok(Snapshot { index: Arc::new(index), changes })
+    }
+}
+
+/// The index holds the sources of private repositories: for their owner only.
+fn create_private(dir: &Path) -> io::Result<()> {
+    let mut b = fs::DirBuilder::new();
+    b.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+    b.create(dir)
+}
+
+/// Deletes the indexes of repositories that are gone.
+fn sweep_gone(indexes: &Path) {
+    for entry in fs::read_dir(indexes).into_iter().flatten().flatten() {
+        let gone = |root: Vec<u8>| fs::symlink_metadata(bytes_path(&root)).is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
+        if fs::read(entry.path().join("root")).is_ok_and(gone) {
+            let _ = fs::remove_dir_all(entry.path());
+        }
     }
 }
 

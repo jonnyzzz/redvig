@@ -9,7 +9,17 @@ _CORE_DATA = ["VERSION", "//distribution:allowed_signers"]
 
 _CORE_DEPS = [
     "@crates//:ed25519-dalek",
+    "@crates//:globset",
+    "@crates//:grep-matcher",
+    "@crates//:grep-printer",
+    "@crates//:grep-regex",
+    "@crates//:grep-searcher",
+    "@crates//:ignore",
+    "@crates//:lexopt",
+    "@crates//:memmap2",
     "@crates//:ml-dsa",
+    "@crates//:rayon",
+    "@crates//:regex-syntax",
     "@crates//:serde_json",
     "@crates//:sha2",
 ]
@@ -150,6 +160,21 @@ rust_test(
         # are resolved via the rules_rust runfiles library at test time.
         "REDVIG_BIN": "$(rlocationpath :redvig)",
         "REDVIG_VERSION_FILE": "$(rlocationpath :effective_version.txt)",
+    },
+)
+
+# The search commands against the pinned ripgrep, the system's own tools, and
+# themselves without an index (specs/cli/search.md).
+rust_test(
+    name = "search_test",
+    srcs = ["redvig/tests/search.rs"],
+    crate_root = "redvig/tests/search.rs",
+    crate_name = "redvig_search_test",
+    data = [":redvig", "//tools/ripgrep"],
+    deps = ["@crates//:serde_json", "@rules_rust//rust/runfiles"],
+    env = {
+        "REDVIG_BIN": "$(rlocationpath :redvig)",
+        "RG_BIN": "$(rlocationpath //tools/ripgrep)",
     },
 )
 

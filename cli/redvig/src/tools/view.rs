@@ -488,6 +488,13 @@ pub fn sed(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String
         .flatten();
     let files = free.len().max(1);
     let (mut n, mut seen) = (0u64, 0);
+    // A file may end without a newline; the next line still starts a new one.
+    let mut open = false;
+    let mut print = move |line: &[u8], io: &mut Io| {
+        let gap = if open { &b"\n"[..] } else { b"" };
+        open = !line.ends_with(b"\n");
+        io.out.write(gap) && io.out.write(line)
+    };
     Ok(each("sed", cx, &free, io, &mut |_, mut input, io| {
         seen += 1;
         let from = input.reader();
@@ -501,7 +508,7 @@ pub fn sed(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String
                 if c.selects(n, last, body) {
                     match c.action {
                         'p' => {
-                            if !io.out.write(&line) {
+                            if !print(&line, io) {
                                 return Ok(false);
                             }
                         }
@@ -513,7 +520,7 @@ pub fn sed(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String
                     }
                 }
             }
-            if !silent && !deleted && !io.out.write(&line) {
+            if !silent && !deleted && !print(&line, io) {
                 return Ok(false);
             }
             if quit || end.is_some_and(|e| n >= e) {

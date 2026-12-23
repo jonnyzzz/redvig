@@ -7,7 +7,7 @@ are what each command owes.
 ## Global rules
 
 - **Stdout:** diagnostics never go to stdout. In `redvig mcp`, stdout carries only MCP frames. Every
-  message is on stderr, except the payload of a command (`--version`, `--help`).
+  message is on stderr, except the payload of a command (`--version`, `--help`, the search commands).
 - **Stdin:** `install redvig` never reads stdin and never prompts. `mcp` reads stdin only as MCP.
 - **Exit codes:** `0` success; `1` a runtime failure (an install error, an internal error); `2` usage
   error (unknown command, bad arguments, missing required argument). A test may not turn a `2` into a
@@ -23,26 +23,28 @@ are what each command owes.
 | `redvig --version` / `redvig -V` | none | the version on stdout | 0 | A dev build prints its version string as-is; no auto-update |
 | `redvig --help` / `redvig -h` / `redvig help` | none | the usage text on stdout | 0 | The usage lists the commands below |
 | `redvig mcp` | none | MCP frames on stdout, diagnostics on stderr | 0 | stdio MCP server, see below. The only long-lived command |
+| `redvig rg`, `grep`, `find`, `ls`, `cat`, `head`, `tail`, `sed`, `wc`, `index` | as the tool of that name | its result on stdout | as the tool; 2 for an unsupported option | The search and viewing commands, also the MCP tools: [search.md](search.md) |
 | `redvig install redvig` | none | launcher path and the MCP command line on stderr | 0 | the binary-contract, see [../distribution/binary-contract.md](../distribution/binary-contract.md) §2 |
 | `redvig update-run <file>` | internal | nothing on stdout | 0 installed, 3 superseded, 1 failed, 2 skipped | Started by `redvig mcp` as the update supervisor ([../distribution/updates.md](../distribution/updates.md) step 5). Not in the help text |
 | `redvig verify-script <file>` | a script path | the script ID on stdout | 0 valid, 1 invalid, 2 usage | Release tooling. Reads `<file>.sig` and runs the updater's own checks offline: the signature against the built-in keys, the filename, the header, and the script ID ([../distribution/signing.md](../distribution/signing.md)). Never runs the script and never touches the network. |
 
 ## `redvig mcp`
 
-The stub uses newline-delimited JSON-RPC 2.0 over stdio. Stdout carries only MCP frames.
+The server uses newline-delimited JSON-RPC 2.0 over stdio. Stdout carries only MCP frames.
 
 - `initialize` → `protocolVersion`, a `capabilities` object, and a `serverInfo` block naming the
   binary and its version. The supported revisions are `2025-11-25`, `2025-06-18`, and `2025-03-26`:
-  echo the requested one when it is in that list, otherwise answer `2025-11-25`. The stub's
+  echo the requested one when it is in that list, otherwise answer `2025-11-25`. The
   capabilities are `{"tools": {}}`; a build with the updater adds `"logging": {}` and accepts
   `logging/setLevel`, for the restart notice
   ([../distribution/binary-contract.md](../distribution/binary-contract.md) § 3).
-- `tools/list` → `{"tools": []}`.
+- `tools/list` → the search and viewing commands ([search.md](search.md)).
+- `tools/call` → runs one of them, in its own thread: a long search delays no other answer.
 - `ping` → `{}`.
 
 Accept `notifications/initialized` silently. Other notifications also receive no response. An
 unknown method on a request with an ID gets `-32601`. The process exits `0` on clean stdin EOF.
-Auto-update, the real tool list, and agent registration are later PRs. See
+Agent registration is a later PR. See
 [../distribution/updates.md](../distribution/updates.md) and
 [../distribution/binary-contract.md](../distribution/binary-contract.md).
 
@@ -72,7 +74,8 @@ usage error, or an unknown argument.
 
 ## Arguments and options
 
-No command takes options in v1, except the two that are global and always honoured:
+The search commands have the options of the tools they are named after ([search.md](search.md)). No other
+command takes options in v1, except the two that are global and always honoured:
 
 - `--version` / `-V`: print the version and exit.
 - `--help` / `-h`: print usage and exit.
@@ -83,5 +86,5 @@ Anything else is a usage error: exit `2` with usage on stderr. There is no `--no
 ## Tests
 
 Every rule here has a test in [../distribution/test-strategy.md](../distribution/test-strategy.md):
-the version and help output, the exit codes, the MCP stub's three answers and the error for any other
+the version and help output, the exit codes, the MCP answers and the error for any other
 method, the unknown-install-target refusal, and the stdout/stderr split on every path.

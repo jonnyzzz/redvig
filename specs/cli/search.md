@@ -1,0 +1,76 @@
+# Search and viewing commands
+
+An agent in a large repository spends most of its calls on finding and reading code. redvig gives it the
+commands it already knows, answered from an index: `rg`, `grep`, `find`, `ls`, `cat`, `head`, `tail`,
+`sed`, `wc`, and `index`.
+
+## Rules
+
+1. **One implementation.** The CLI (`redvig rg -n foo src`) and the MCP tools (`rg` with
+   `{"args": ["-n", "foo", "src"], "cwd": "/repo"}`) run the same function and give the same text.
+2. **The index never changes an answer.** With it, without it (`REDVIG_NO_INDEX=1`), and right after any
+   change on the disk, the output is the same. Only the time differs.
+3. **An option that is not supported is an error**, exit code 2. It is never ignored: a different answer
+   than the one asked for is worse than none.
+4. **Commands only read.** There is no `sed -i`, no `find -delete`, and no `find -exec`.
+5. **The order is fixed:** results are sorted by path.
+
+`redvig COMMAND --help` lists the options; the MCP descriptions carry the same text.
+
+## Differences from the original tools
+
+| Command | Difference |
+|---|---|
+| `rg` | Without a path it searches the working directory, never the standard input; `-` is the standard input. `-g` and `-t` only narrow the search: in ripgrep, `-g '*.log'` also brings back ignored files. `.git` is searched only with `-uu`. No PCRE2, `-L`, `-z`, or `--sort` other than by path. |
+| `grep -r`, `find` | Skip what `.gitignore` leaves out, and `.git`; `--no-ignore` includes both. A path that is named is always searched. |
+| `grep` | `-r` skips binary files. `-P` is Rust regex syntax. A backreference or a look-around is an error. |
+| `find` | Tests only. `-size` and times are read from the disk. |
+| `ls -l` | Type, permissions, size, UTC time, and name. No owner. |
+| `sed` | The commands `p`, `d`, and `q`, with addresses. |
+
+`rg` and `grep` use ripgrep's libraries for matching, printing, and ignore rules.
+
+## MCP
+
+- Every tool takes `args`, a list of strings without shell quoting, and `cwd`, an absolute directory.
+- The result is stdout followed by stderr. It is cut at 60,000 bytes, on a line, and says so.
+- `isError` is set when the command failed. A search without a match is not an error.
+- There is no standard input: `cat` without a file is an error.
+
+## Index
+
+One index per Git repository or worktree, in `~/.redvig/index/<name>-<hash of the path>/`, for its owner only
+(mode 0700), because it holds the sources. A tree without `.git` is read from the disk.
+
+- **Shards** (`*.shard`): up to about 16 MB of file contents each, in path order, with the trigrams of each
+  chunk. A chunk is a run of whole files of about 64 KB. A shard is written once and never changed.
+- **Manifest** (`*.manifest`): all directories and files with size, times, and inode, and the place of the
+  contents. `current` names the manifest in use.
+
+Both are memory-mapped: a one-shot command reads only the pages that it needs, and processes share them.
+Source files are never mapped, because others change them.
+
+**A query** turns the regex into trigrams that every match must contain, takes the chunks that have them, and
+runs the real regex on those. A regex without such trigrams, an inverted match, or a list of files without a
+match reads everything.
+
+**Fresh answers.** Each command first compares the recorded state of every directory and file with the disk.
+What differs is read from the disk. A file that was written in the same clock tick as it was indexed counts as
+changed, since its time stamps prove nothing. Over 256 changed files or directories, over 16 MB of changes, or a
+changed ignore file renews the index; unchanged shards are kept. A lock file lets one process do that at a time.
+
+Known limit: an edit that keeps the size and restores all time stamps is not seen. On Windows, where the
+creation time stands in for the change time, that is an edit that keeps the size and the modification time.
+
+**Size.** The index is about as large as the text of the repository. `redvig index clear` deletes it. The index
+of a repository that no longer exists is deleted when the next new index is built. A damaged index is built
+again. When an index cannot be written, commands read the disk.
+
+Files over 64 MB are not stored; they are read when searched. A binary file is stored up to its first NUL byte,
+which is where ripgrep stops too.
+
+## Tests
+
+`//cli:search_test` runs the real binary: `rg` against the pinned ripgrep (`//tools/ripgrep`) with and without
+the index; `grep`, `find`, `sed`, and the others against the system's own on macOS and Linux; the answers after
+each kind of change on the disk; a damaged index; parallel processes; and the MCP tools against the CLI.
