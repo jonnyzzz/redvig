@@ -30,6 +30,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         requests.append(self.path)
         body = served.get(self.path.split("?")[0].lstrip("/"))
         self.send_response(200 if body is not None else 404)
+        self.send_header("Content-Length", str(len(body or b"")))
         self.end_headers()
         self.wfile.write(body or b"")
 
@@ -105,9 +106,10 @@ class Home:
         script = os.path.join(self.path, "first.sh")
         with open(script, "wb") as f:
             f.write(first)
-        subprocess.run(["/bin/sh", script], check=True, stdin=subprocess.DEVNULL, capture_output=True,
-                       env={"HOME": self.path, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "SHELL": "/bin/sh",
-                            "CURL_CA_BUNDLE": f"{work}/ca.crt"})
+        done = subprocess.run(["/bin/sh", script], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              env={"HOME": self.path, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "SHELL": "/bin/sh",
+                                   "CURL_CA_BUNDLE": f"{work}/ca.crt"})
+        assert done.returncode == 0, done.stderr
         assert self.active() == script_id(first)
 
     def file(self, name):
