@@ -12,6 +12,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use crate::home;
+use crate::tools;
 use crate::version;
 
 const USAGE: &str = "\
@@ -24,6 +25,15 @@ Usage:
   redvig install redvig     install the launcher and link it onto PATH
   redvig verify-script FILE check a release install script and its FILE.sig
 
+Search and view, also as MCP tools (redvig COMMAND --help lists the options):
+  redvig rg PATTERN         search file contents, as ripgrep, from the index
+  redvig grep PATTERN FILE  search file contents, as grep, from the index
+  redvig find PATH          find files and directories
+  redvig ls|cat|head|tail   list a directory, print files or parts of them
+  redvig sed -n SCRIPT FILE print chosen lines of files
+  redvig wc FILE            count lines, words, and bytes
+  redvig index [status]     build, show, or delete the index of a repository
+
 Exit codes:
   0                         success
   1                         runtime failure
@@ -35,9 +45,13 @@ Exit codes:
 pub fn run(
     args: &[String],
     stdin: &mut dyn std::io::BufRead,
-    stdout: &mut dyn Write,
+    stdout: &mut (dyn Write + Send),
     stderr: &mut dyn Write,
 ) -> i32 {
+    // The search commands have their own options: `grep -h` is not help.
+    if let Some(tool) = args.first().and_then(|a| tools::tool(a)) {
+        return run_tool(tool, &args[1..], stdin, stdout, stderr);
+    }
     // Global and always honored: --version/-V and --help/-h win, but only
     // as the sole argument — an extra argument (a command or a word) is a
     // usage error.
@@ -76,7 +90,7 @@ pub fn run(
             let updates = updates.and_then(|(user, config)| {
                 crate::updater::Session::start(user.join(home::HOME_DIR), config)
             });
-            mcp::run_mcp(stdin, stdout, stderr, &version, updates)
+            mcp::run_mcp(stdin, stdout, stderr, &version, index_home(), updates)
         }
         "install" => {
             let Some(target) = rest.first() else {
@@ -139,6 +153,39 @@ pub fn run(
             2
         }
     }
+}
+
+fn run_tool(
+    tool: &tools::Tool,
+    args: &[String],
+    mut stdin: &mut dyn std::io::BufRead,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> i32 {
+    let cache = tools::Cache::default();
+    let cx = std::env::current_dir().and_then(|cwd| tools::Context::new(&cwd, index_home(), &cache));
+    let cx = match cx {
+        Ok(cx) => cx,
+        Err(e) => {
+            let _ = writeln!(stderr, "{}: the working directory: {e}", tool.name);
+            return 2;
+        }
+    };
+    let mut stdout = std::io::BufWriter::with_capacity(1 << 16, stdout);
+    let out = tools::Out::new(&mut stdout, usize::MAX);
+    let args = args.iter().map(Into::into).collect();
+    let code = tools::run(tool, &cx, args, &mut tools::Io { stdin: Some(&mut stdin), out, err: stderr });
+    let _ = stdout.flush();
+    code
+}
+
+/// Where the index lives. `REDVIG_NO_INDEX=1` turns it off: every command then
+/// reads the disk, with the same results.
+fn index_home() -> Option<PathBuf> {
+    if std::env::var("REDVIG_NO_INDEX").is_ok_and(|v| v == "1") {
+        return None;
+    }
+    home::user_home_dir().ok().map(|h| h.join(home::HOME_DIR))
 }
 
 /// A global flag: it wins wherever it appears. Any other argument — before

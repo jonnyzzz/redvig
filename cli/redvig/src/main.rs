@@ -1,6 +1,7 @@
 mod commands;
 mod contain;
 mod home;
+mod index;
 mod launcher;
 mod modules;
 #[cfg(unix)]
@@ -8,6 +9,7 @@ mod path_posix;
 mod path_windows;
 mod script;
 mod sshsig;
+mod tools;
 mod updater;
 mod version;
 
