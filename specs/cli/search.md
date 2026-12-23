@@ -58,6 +58,8 @@ match reads everything.
 What differs is read from the disk. A file that was written in the same clock tick as it was indexed counts as
 changed, since its time stamps prove nothing. Over 256 changed files or directories, over 16 MB of changes, or a
 changed ignore file renews the index; unchanged shards are kept. A lock file lets one process do that at a time.
+The files of the old index are deleted then; on Windows, where a mapped file cannot be deleted, at the next
+renewal after no process has them open.
 
 Known limit: an edit that keeps the size and restores all time stamps is not seen. On Windows, where the
 creation time stands in for the change time, that is an edit that keeps the size and the modification time.

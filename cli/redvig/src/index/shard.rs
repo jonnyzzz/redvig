@@ -244,6 +244,8 @@ mod tests {
         assert_eq!(hits(&tri("zzz")), [0usize; 0]);
         assert_eq!(hits(&tri("rar").and(tri("7en"))), [7, 157]);
         assert_eq!(hits(&tri("rar").or(tri("299"))), [7, 157, 299]);
+        // Windows does not write to a mapped file.
+        drop(s);
         std::fs::write(&path, b"rvshard1 but short").unwrap();
         assert!(Shard::open(&path).is_err());
         std::fs::remove_file(&path).unwrap();

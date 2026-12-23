@@ -271,7 +271,9 @@ fn a_damaged_index_is_built_again() {
             fs::write(file, "junk").unwrap();
         }
         assert_eq!(repo.ok(&["rg", "-n", "needle"]), expected, "{ext}");
-        assert_eq!(files("manifest").len(), 1);
+        // Windows keeps a file that the renewing process still has mapped; the
+        // next renewal deletes it.
+        assert!(files("manifest").len() <= if cfg!(windows) { 2 } else { 1 }, "{ext}");
     }
     // The sources in it are for the owner only.
     #[cfg(unix)]
