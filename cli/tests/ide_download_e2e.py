@@ -22,6 +22,8 @@ arm = platform.machine() in ("arm64", "aarch64")
 key = ("macM1" if arm else "mac") if mac else ("linuxARM64" if arm else "linux")
 end = ".dmg" if mac else ".tar.gz"
 served, redirects, requests = {}, {}, []
+go_on = threading.Event()  # cleared, it holds back the second half of an archive
+go_on.set()
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -37,7 +39,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Location", redirects[path])
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        half = len(body) // 2 if path.startswith("/cdn") else 0
+        self.wfile.write(body[:half])
+        go_on.wait(60)
+        try:
+            self.wfile.write(body[half:])
+        except OSError:
+            pass  # curl was stopped
 
 
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -138,6 +146,23 @@ def test_refuses_what_it_cannot_trust():
     del served[f"/cdn/fake{end}"]
     fails("404")
     assert "unknown product" in redvig("download", "eclipse", code=2).stderr
+
+
+def test_cancelling_the_call_stops_the_download():
+    serve()
+    go_on.clear()
+    p = subprocess.Popen([core, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
+    call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "ide", "arguments": {"args": ["download", "rubymine"]}}}
+    p.stdin.write(json.dumps(call) + "\n")
+    p.stdin.flush()
+    limit = time.time() + 20
+    while not any(r.startswith("/cdn") for r in requests):
+        assert time.time() < limit, requests
+        time.sleep(0.05)
+    out, _ = p.communicate('{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}\n', timeout=20)
+    go_on.set()
+    assert (p.returncode, out) == (0, "") and os.listdir(ides) == [".lock"], (p.returncode, out, os.listdir(ides))
 
 
 def test_downloads_once():

@@ -24,14 +24,15 @@ Usage: ide [list]
        ide install [IDE_PATH]
        ide download [PRODUCT]
        ide start [IDE] [PROJECT]
-       ide run [--project PATH|NAME] [--pid PID] [--timeout SECONDS] -e CODE | FILE | -
+       ide run [--project PATH|NAME] [--pid PID] [--timeout SECONDS]
+               [--allow-dialogs] -e CODE | FILE | -
   list     the running IDEs with their open projects, and the installed IDEs
   install  put the redvig plugin into the installed IDEs, or into the one at IDE_PATH;
            the IDE loads it at its next start
   download get the current release of an IDE from JetBrains, several gigabytes: only when the
            user wants it. PRODUCT is idea (the default), pycharm, webstorm, goland, rider, clion,
-           phpstorm, rubymine, datagrip, rustrover, or dataspell. It takes minutes; if the call
-           times out, the download goes on, and the same command tells how it went
+           phpstorm, rubymine, datagrip, rustrover, or dataspell. It takes minutes: if your
+           MCP client gives up on long calls, run `redvig ide download` in a shell
   start    start an installed IDE, by product name or path, and open PROJECT in it. The user
            answers the windows of a first start: redvig accepts nothing and changes no settings
   run      compile Kotlin and run it inside the IDE, with all of its API
@@ -45,7 +46,12 @@ Read the project model and PSI inside readAction { }, change them inside
 writeCommandAction or writeAction { }, and use withContext(Dispatchers.EDT) { } for UI.
 Example:
   ide run -e 'println(readAction { com.intellij.openapi.roots.ProjectRootManager.getInstance(project).contentRoots.toList() })'
-Exit codes: 0 done, 1 the code did not compile or threw, 2 nothing was run.
+A modal dialog blocks the IDE. If one is open, nothing runs; if one opens, the code stops. The output
+has its title and text. Only a dialog that the code opened is cancelled: ask the user to answer others.
+  --allow-dialogs  run in any case and leave dialogs alone, for code that opens and handles its own;
+                   never answer an agreement, license, or trust dialog for the user
+Exceptions that the IDE logs meanwhile are printed too; the code may have caused them.
+Exit codes: 0 done, 1 the code did not compile, threw, or was stopped by a dialog, 2 wrong usage or no IDE.
 ";
 
 const TIMEOUT: u64 = 600;
@@ -235,6 +241,7 @@ fn value(parser: &mut lexopt::Parser) -> Result<OsString, String> {
 fn run(cx: &Context, user: &Path, args: Vec<OsString>, io: &mut Io) -> Result<i32, String> {
     use lexopt::Arg::{Long, Short, Value as File};
     let (mut code, mut wanted, mut pid, mut timeout) = (None, None, None, TIMEOUT);
+    let mut allow_dialogs = false;
     let mut parser = lexopt::Parser::from_args(args);
     while let Some(arg) = parser.next().map_err(|e| e.to_string())? {
         match arg {
@@ -242,6 +249,7 @@ fn run(cx: &Context, user: &Path, args: Vec<OsString>, io: &mut Io) -> Result<i3
             Long("project") => wanted = Some(text(value(&mut parser)?)?),
             Long("pid") => pid = Some(number::<u64>(value(&mut parser)?)?),
             Long("timeout") => timeout = number(value(&mut parser)?)?,
+            Long("allow-dialogs") => allow_dialogs = true,
             File(file) if code.is_none() => {
                 code = Some(if file == "-" {
                     let mut all = String::new();
@@ -281,9 +289,11 @@ fn run(cx: &Context, user: &Path, args: Vec<OsString>, io: &mut Io) -> Result<i3
         Err(script::Failure::Other(e)) => return Err(format!("the Kotlin compiler failed: {e}")),
     };
 
-    let project: Vec<(&str, &str)> = project.iter().map(|p| ("project", p.id.as_str())).collect();
-    let request = wire::Request { pid: ide.pid, class: script::CLASS, jars: &[&jar, &runtime], arguments: &project };
+    let project = project.iter().map(|p| ("project", p.id.as_str()));
+    let arguments: Vec<(&str, &str)> = project.chain(allow_dialogs.then_some(("dialogs", "allow"))).collect();
+    let request = wire::Request { pid: ide.pid, class: script::CLASS, jars: &[&jar, &runtime], arguments: &arguments };
     let events = wire::send(&ide.socket, &request).map_err(|e| format!("{}: {e}", ide.title()))?;
+    io.out.cancel.on_cancel(events.closer().map_err(|e| e.to_string())?);
     stream(events, deadline, timeout, io)
 }
 
@@ -302,6 +312,9 @@ fn stream(events: wire::Events, deadline: Instant, timeout: u64, io: &mut Io) ->
                     return Ok(0);
                 }
                 io.out.flush();
+            }
+            "dialog" | "exception" => {
+                let _ = writeln!(io.err, "ide: {}", event.text.trim_end());
             }
             "done" => return Ok(0),
             "error" | "rejected" => {

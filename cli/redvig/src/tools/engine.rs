@@ -122,6 +122,10 @@ impl Search {
         // A window at a time: memory stays small, and a full output stops the work.
         'windows: for window in entries.chunks(GROUP * rayon::current_num_threads() * 4) {
             let parts: Vec<Part> = window.par_chunks(GROUP).map(|group| self.group(group)).collect();
+            // A search without matches writes nothing, so it would not notice.
+            if out.cancel.cancelled() {
+                break;
+            }
             for part in parts {
                 total.matched |= part.matched;
                 for line in part.err {

@@ -124,6 +124,78 @@ answer=$(mcp '"run","-e","println(6 * 7)"')
 case "$answer" in *'"isError":false'*) ;; *) fail "MCP: $answer" ;; esac
 case "$answer" in *'"text":"42\n"'*) echo 'OK: MCP' ;; *) fail "MCP: $answer" ;; esac
 
+# Dialogs, logged exceptions, and cancelling.
+yes_no='withContext(Dispatchers.EDT) { com.intellij.openapi.ui.Messages.showYesNoDialog("Really delete it?", "Question", null) }
+println("answered")'
+expect 'a dialog of the code is cancelled' 1 'modal dialog "Question"
+  Really delete it?
+  [Yes] [No]
+ide: stopped' -e "$yes_no"
+case "$out" in *answered*) fail "the code went on after its dialog: $out" ;; esac
+# close_dialog TITLE: ends a dialog that redvig left open, as the user would.
+close_dialog() {
+  expect "code may handle the dialog $1" 0 'closed 1' --allow-dialogs -e 'withContext(Dispatchers.EDT + ModalityState.any().asContextElement()) {
+    println("closed " + java.awt.Window.getWindows().filter { it.isShowing && (it as? java.awt.Dialog)?.title == "'"$1"'" }.onEach { it.dispose() }.size)
+}'
+}
+# java.beans calls show(), so no class of the code does: as when the user or the platform opens it.
+expect 'a dialog of others stays open' 1 'It is still open. Ask the user' -e '
+withContext(Dispatchers.EDT) {
+    val dialog = javax.swing.JDialog(com.intellij.openapi.wm.WindowManager.getInstance().getFrame(project), "Theirs", true)
+    dialog.add(javax.swing.JTextField("a secret"))
+    dialog.setSize(300, 200)
+    javax.swing.SwingUtilities.invokeLater(java.beans.EventHandler.create(Runnable::class.java, dialog, "show"))
+}
+delay(100000)'
+case "$out" in *secret*) fail "the report has what is typed: $out" ;; esac
+expect 'nothing runs while a dialog is open' 1 'modal dialog "Theirs"
+ide: nothing ran' -e 'println("ran")'
+close_dialog Theirs
+expect 'a trust dialog stays open' 1 'It is still open. Ask the user' -e '
+class TrustProjectDialog : com.intellij.openapi.ui.DialogWrapper(project) {
+    init { title = "Trust"; init() }
+    override fun createCenterPanel() = javax.swing.JLabel("Trust this project?")
+}
+withContext(Dispatchers.EDT) { TrustProjectDialog().show() }'
+close_dialog Trust
+expect 'modal progress does not stop the code, and logged exceptions are reported' 0 'IllegalStateException: logged boom' -e '
+import com.intellij.platform.ide.progress.runWithModalProgressBlocking
+withContext(Dispatchers.EDT) { runWithModalProgressBlocking(project, "Working") { delay(2500) } }
+com.intellij.openapi.diagnostic.Logger.getInstance("redvig.smoke").error("smoke", IllegalStateException("logged boom"))'
+
+# hangs NAME: code that says in files when it starts and when it is cancelled.
+hangs() {
+  echo "try { java.io.File(\"$work/$1.started\").createNewFile(); delay(100000) } finally { java.io.File(\"$work/$1.cancelled\").createNewFile() }"
+}
+# appears FILE SECONDS
+appears() {
+  i=0
+  while [ ! -e "$work/$1" ]; do
+    i=$((i + 1))
+    [ "$i" -le $(($2 * 10)) ] || fail "no $1 after $2 s"
+    sleep 0.1
+  done
+}
+hangs mcp > "$work/mcp.kt"
+mkfifo "$work/mcp.in"
+REDVIG_NO_UPDATE=1 "$redvig" mcp < "$work/mcp.in" > "$work/mcp.out" 2>&1 &
+mcp=$!
+exec 3> "$work/mcp.in"
+echo '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"ide","arguments":{"args":["run","'"$work"'/mcp.kt"],"cwd":"'"$project"'"}}}' >&3
+(cd "$project" && exec "$redvig" ide run -e "$(hangs killed)") > /dev/null 2>&1 &
+cli=$!
+appears mcp.started 60
+appears killed.started 60
+echo '{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7}}' >&3
+kill -9 "$cli"
+appears mcp.cancelled 5
+appears killed.cancelled 5
+echo '{"jsonrpc":"2.0","id":8,"method":"ping"}' >&3
+exec 3>&-
+wait "$mcp"
+[ "$(cat "$work/mcp.out")" = '{"id":8,"jsonrpc":"2.0","result":{}}' ] || fail "a cancelled call: $(cat "$work/mcp.out")"
+echo 'OK: cancelling a call and killing redvig stop the code'
+
 kill "$ide_pid"
 i=0
 while [ -e "$port" ] || [ -e "${port%.json}.sock" ]; do

@@ -102,7 +102,8 @@ impl Source {
     }
 
     /// Follows redirects itself, so that it sees every host before asking it.
-    fn get(&self, url: &str, to: &Path, max: u64, progress: &mut dyn FnMut(u64)) -> Result<(), String> {
+    /// `progress` gets the size so far, and stops the download with `false`.
+    fn get(&self, url: &str, to: &Path, max: u64, progress: &mut dyn FnMut(u64) -> bool) -> Result<(), String> {
         let mut at = url.to_string();
         for _ in 0..=MAX_REDIRECTS {
             self.check(&at)?;
@@ -117,7 +118,7 @@ impl Source {
     }
 
     /// One request with the system's `curl`, as the updater does. Returns the status and the redirect.
-    fn request(&self, url: &str, to: &Path, max: u64, progress: &mut dyn FnMut(u64)) -> Result<String, String> {
+    fn request(&self, url: &str, to: &Path, max: u64, progress: &mut dyn FnMut(u64) -> bool) -> Result<String, String> {
         let mut command = system("curl");
         // -q comes first: it ignores the user's .curlrc.
         command.args(["-q", "-fsS", "--globoff", "--proto", "=https", "--retry", "3", "--connect-timeout", "30"]);
@@ -131,7 +132,11 @@ impl Source {
         let mut child = started.map_err(|e| format!("cannot run curl, which this needs: {e}"))?;
         while child.try_wait().map_err(|e| e.to_string())?.is_none() {
             std::thread::sleep(Duration::from_millis(100));
-            progress(fs::metadata(to).map_or(0, |m| m.len()));
+            if !progress(fs::metadata(to).map_or(0, |m| m.len())) {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("cancelled".into());
+            }
         }
         output(child.wait_with_output())
     }
@@ -376,7 +381,7 @@ fn fetch(user: &Path, product: &Product, source: &Source, io: &mut Io) -> Result
     let staging = Staging::new(&ides)?;
 
     let small = staging.0.join("answer");
-    source.get(&format!("{}?code={}&latest=true&type=release", source.feed, product.feed), &small, 1 << 24, &mut |_| ())?;
+    source.get(&format!("{}?code={}&latest=true&type=release", source.feed, product.feed), &small, 1 << 24, &mut |_| true)?;
     let release = Release::parse(&fs::read(&small).map_err(|e| e.to_string())?, source, platform())?;
     let title = format!("{} {} (build {})", product.name, release.version, release.build);
 
@@ -396,18 +401,20 @@ fn fetch(user: &Path, product: &Product, source: &Source, io: &mut Io) -> Result
     if free < release.space() {
         return Err(format!("this needs {} of free disk space, and {} has {}", gb(release.space()), ides.display(), gb(free)));
     }
-    source.get(&release.checksum, &small, 4096, &mut |_| ())?;
+    source.get(&release.checksum, &small, 4096, &mut |_| true)?;
     let expected = fs::read_to_string(&small).ok().as_deref().and_then(parse_checksum);
     let expected = expected.ok_or_else(|| format!("no SHA-256 in {}", release.checksum))?;
 
     let archive = staging.0.join("archive");
     let mut shown = 0;
+    let cancel = io.out.cancel.clone();
     source.get(&release.link, &archive, release.size, &mut |bytes| {
         let tenth = bytes.saturating_mul(10) / release.size;
         if tenth > shown {
             shown = tenth;
             let _ = writeln!(io.err, "downloaded {}0%, {} of {}", tenth, gb(bytes), gb(release.size));
         }
+        !cancel.cancelled()
     })?;
     let actual = sha256(&archive).map_err(|e| e.to_string())?;
     if actual != expected {
@@ -421,6 +428,9 @@ fn fetch(user: &Path, product: &Product, source: &Source, io: &mut Io) -> Result
         let inside = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path());
         std::iter::once(dir.to_path_buf()).chain(inside).find_map(|p| Installed::at(&p, user))
     };
+    if cancel.cancelled() {
+        return Err("cancelled".into());
+    }
     if find(&new).is_none() {
         return Err("the archive has no JetBrains IDE".into());
     }

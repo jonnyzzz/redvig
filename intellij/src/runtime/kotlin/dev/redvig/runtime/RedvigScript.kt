@@ -9,7 +9,7 @@ import dev.redvig.intellij.api.RedvigEntry
 abstract class RedvigScript : RedvigEntry {
     abstract suspend fun ScriptContext.script()
 
-    final override suspend fun run(context: RedvigContext) = ScriptContext(context).script()
+    final override suspend fun run(context: RedvigContext) = guarded(context) { ScriptContext(context).script() }
 }
 
 /** What the agent's code has in scope. */
