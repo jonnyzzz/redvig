@@ -67,6 +67,7 @@ println(if (tests.isEmpty()) "NO TESTS RAN" else if (failed.isEmpty()) "PASSED" 
 println("${tests.size} tests, ${failed.size} failed, ${tests.count { it.isIgnored }} ignored")
 for (test in failed.take(10)) {
     println("${test.locationUrl ?: test.name}: ${test.errorMessage}")
+    test.diffViewerProvider?.let { println("  expected: ${it.left}\n  actual:   ${it.right}") }
     test.stacktrace?.lines()?.take(10)?.forEach { println("  $it") }
 }
 ```

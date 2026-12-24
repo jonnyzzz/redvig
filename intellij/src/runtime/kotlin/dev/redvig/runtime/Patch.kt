@@ -5,6 +5,7 @@ package dev.redvig.runtime
 import com.intellij.openapi.command.writeCommandAction
 import com.intellij.openapi.diff.impl.patch.ApplyPatchStatus
 import com.intellij.openapi.diff.impl.patch.PatchHunk
+import com.intellij.openapi.diff.impl.patch.PatchLine
 import com.intellij.openapi.diff.impl.patch.PatchReader
 import com.intellij.openapi.diff.impl.patch.apply.GenericPatchApplier
 import com.intellij.openapi.editor.Document
@@ -88,5 +89,19 @@ private suspend fun ScriptContext.edit(file: VirtualFile): Edit? = readAction {
 }
 
 /** The patched text, or null if a hunk does not fit. The platform finds hunks that moved. */
-private fun apply(text: String, hunks: List<PatchHunk>): String? = GenericPatchApplier.apply(text, hunks)
-    ?.takeIf { it.status == ApplyPatchStatus.SUCCESS || it.status == ApplyPatchStatus.ALREADY_APPLIED }?.patchedText
+private fun apply(text: String, hunks: List<PatchHunk>): String? {
+    val lines = text.lines().size
+    return GenericPatchApplier.apply(text, hunks.map { inside(it, lines) })
+        ?.takeIf { it.status == ApplyPatchStatus.SUCCESS || it.status == ApplyPatchStatus.ALREADY_APPLIED }?.patchedText
+}
+
+/** The platform does not search for a hunk that starts behind the end of the file, so that one starts at the end. */
+private fun inside(hunk: PatchHunk, lines: Int): PatchHunk {
+    val before = hunk.lines.count { it.type != PatchLine.Type.ADD }
+    val shift = hunk.startLineBefore - maxOf(0, lines - before)
+    if (shift <= 0) return hunk
+    return PatchHunk(
+        hunk.startLineBefore - shift, hunk.endLineBefore - shift,
+        maxOf(0, hunk.startLineAfter - shift), maxOf(0, hunk.endLineAfter - shift),
+    ).also { moved -> hunk.lines.forEach(moved::addLine) }
+}

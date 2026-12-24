@@ -4,8 +4,13 @@
 
 The properties and helpers of a script: output, read and write actions, files, inspections, and patches.
 
-Already imported: `com.intellij.openapi.application.*`, `com.intellij.openapi.project.*`, and `kotlinx.coroutines.*`. Everything
-else needs an `import` line.
+Already imported:
+
+- `com.intellij.openapi.`: `application.*`, `command.*`, `editor.*`, `fileEditor.*`, `project.*`, and `vfs.*`;
+- `com.intellij.psi.*`, `com.intellij.psi.search.*`, `com.intellij.psi.search.searches.*`, and `com.intellij.psi.util.*`;
+- `kotlinx.coroutines.*`, and `seconds` and `minutes` of `kotlin.time.Duration`.
+
+Everything else needs an `import` line.
 
 | Name | What it does |
 |---|---|

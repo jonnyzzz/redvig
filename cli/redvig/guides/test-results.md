@@ -28,7 +28,11 @@ fun print(test: SMTestProxy, depth: Int) {
     test.children.forEach { print(it, depth + 1) }
 }
 root.children.take(100).forEach { print(it, 0) }
-tests.filter { it.isDefect }.take(10).forEach { println("\n${it.locationUrl}\n${it.errorMessage}\n${it.stacktrace?.take(2000)}") }
+tests.filter { it.isDefect }.take(10).forEach { test ->
+    println("\n${test.locationUrl}\n${test.errorMessage}")
+    test.diffViewerProvider?.let { println("expected: ${it.left}\nactual:   ${it.right}") }
+    println(test.stacktrace?.take(2000))
+}
 ```
 
 - A closed tab in the Run window is gone. Maven also leaves reports in `target/surefire-reports`, and Gradle in

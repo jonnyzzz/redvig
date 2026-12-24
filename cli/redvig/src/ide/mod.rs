@@ -296,6 +296,11 @@ fn stream(events: wire::Events, deadline: Instant, timeout: u64, io: &mut Io) ->
                 let _ = writeln!(io.err, "{}", event.text.trim_end());
                 return Ok(1);
             }
+            // In MCP the answer comes at the end, where progress says nothing.
+            "progress" if io.stdin.is_none() => {}
+            "progress" | "warning" => {
+                let _ = writeln!(io.err, "{}", event.text.trim_end());
+            }
             // Heartbeats, and events of a newer plugin.
             _ => {}
         }

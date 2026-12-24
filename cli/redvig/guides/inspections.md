@@ -49,7 +49,7 @@ val file = findProjectFile(path) ?: error("no file $path")
 withContext(Dispatchers.EDT) { FileEditorManager.getInstance(project).openFile(file, false) }
 check(waitForEditorHighlighting(file)) { "the analysis did not finish; compile instead" }
 val errors = getHighlightsWhenReady(file, HighlightSeverity.ERROR.myVal)
-println("${errors.size} errors")
+println("${errors.size} found")
 errors.forEach { println("${it.severity} at offset ${it.startOffset}: ${it.description}") }
 ```
 

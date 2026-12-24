@@ -133,8 +133,8 @@ example build 1 OK
 example inspections 1 'PoliteGreeter.java:6 [FieldMayBeFinal]'
 example navigate 2 Main.java
 example structural-search 1 '1 matches'
-example tests 1 '2 tests, 1 failed'
-example test-results 1 'FAIL'
+example tests 1 'expected: Hi'
+example test-results 1 'actual:   Hello'
 example run 2 'created Main'
 example run 3 'Hello, World!'
 example breakpoints 1 'PoliteGreeter.java:17'

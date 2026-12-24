@@ -73,7 +73,7 @@ fn main() {
             println!("//// {name}.kt");
             // The compiler then names the line in the article, and each example has classes of its own.
             let code = "\n".repeat(b.line - 1) + &b.code;
-            print!("package example.{name}_; {}", script::wrap(&code));
+            print!("package example.{name}_; {}", script::wrap(&code).text);
         }
     }
 }

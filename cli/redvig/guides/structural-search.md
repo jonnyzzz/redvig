@@ -35,11 +35,12 @@ readAction {
 }.forEach { println(it) }
 ```
 
-Three rules that this code follows:
+Rules that this code follows:
 
 1. **Validate first.** Without `Matcher.validate`, a wrong pattern gives no error and no matches.
 2. **No read action around `findMatches`.** It takes its own, and can block for ever inside yours.
 3. **Zero matches proves nothing yet.** Try the pattern on a file that has the code, with `LocalSearchScope`.
+4. **`NoMatchFoundException`** means that the scope has no file of this language.
 
 ## Patterns
 
