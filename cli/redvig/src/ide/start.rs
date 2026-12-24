@@ -20,7 +20,8 @@ pub fn start(cx: &Context, user: &Path, args: &[OsString], io: &mut Io) -> Resul
     if let Some(pid) = running(&ide, user) {
         io.out.line(format!("{title} already runs, pid {pid}").as_bytes());
         let Some(project) = project else { return Ok(0) };
-        let _ = writeln!(io.err, "ide: open the project in that IDE, with File | Open: {}", project.display());
+        let how = format!("redvig ide open --pid {pid} \"{}\"", project.display());
+        let _ = writeln!(io.err, "ide: open the project in that IDE: {how}\nThat needs the redvig plugin there, see `redvig ide`.");
         return Ok(1);
     }
     if let Err(e) = launch(&ide, project.as_deref()) {

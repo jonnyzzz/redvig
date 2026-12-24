@@ -40,6 +40,8 @@ JetBrains IDEs, also as an MCP tool:
   redvig ide download       download an IDE from JetBrains (several gigabytes)
   redvig ide start          start an installed IDE, optionally with a project
   redvig ide run -e CODE    compile Kotlin and run it inside the IDE
+  redvig ide open DIR       open a project in a running IDE
+  redvig ide windows        list the IDE windows; also: ide screenshot, ide input
 
 Exit codes:
   0                         success
@@ -181,7 +183,7 @@ fn run_tool(
     let mut stdout = std::io::BufWriter::with_capacity(1 << 16, stdout);
     let out = tools::Out::new(&mut stdout, usize::MAX);
     let args = args.iter().map(Into::into).collect();
-    let mut io = tools::Io { stdin: Some(&mut stdin), out, err: stderr };
+    let mut io = tools::Io { stdin: Some(&mut stdin), out, err: stderr, images: None };
     let code = tools::run(tool, &cx, args, &mut io);
     io.out.flush();
     if let Some(e) = io.out.failed.take() {

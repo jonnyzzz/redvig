@@ -276,8 +276,8 @@ maven.install(
     ],
 )
 
-# For the runtime: inspections, waiting, dialogs, and patches. Alone, because compiling against them needs
-# none of the many modules behind them.
+# For the runtime: inspections, waiting, dialogs, patches, windows, input, and opening projects. Alone,
+# because compiling against them needs none of the many modules behind them, which are hundreds of MB.
 [
     maven.artifact(
         name = "jvm",
@@ -290,6 +290,8 @@ maven.install(
         "analysis-impl",
         "backend-observation",
         "ide",
+        "ide-core-impl",
+        "ide-impl",
         "project-model-impl",
         "vcs-core",
         "vcs-impl",
