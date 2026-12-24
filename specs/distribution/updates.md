@@ -78,7 +78,8 @@ When `redvig mcp` starts, it reads the active launcher once:
    - Set by the updater: `PATH` is `/usr/bin:/bin:/usr/sbin:/sbin` on POSIX. On Windows, the system
      directory comes from `GetSystemDirectoryW` and the Windows directory from
      `GetSystemWindowsDirectoryW`, never from inherited variables: `SystemRoot` and `windir` are
-     that directory, `PATH` is the system directory, the Windows directory, and the system
+     that directory, `SystemDrive` is its drive, `PATHEXT` is `.COM;.EXE;.BAT;.CMD` (without it PowerShell
+     does not wait for the core), `PATH` is the system directory, the Windows directory, and the system
      PowerShell directory, `PSModulePath` is only the system PowerShell `Modules` directory, and
      `powershell.exe` is started by its absolute path under the system directory.
    - In the updater fixture build only ([test-strategy.md](test-strategy.md)): `CURL_CA_BUNDLE` set to
