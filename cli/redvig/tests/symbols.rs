@@ -434,6 +434,32 @@ imports shop.store in 1 file
     assert_eq!(repo.run(&["package", "sho"]).status.code(), Some(1));
 }
 
+/// The wildcard import once took the use of the import before it.
+#[test]
+fn an_import_before_a_wildcard_is_a_use() {
+    let repo = Repo::new("wildcard");
+    let mut missed = Vec::new();
+    for (path, text) in [
+        ("py/a.py", "from . import store\nfrom ..base import *\n"),
+        ("py/b.py", "import store\nfrom base import *\n"),
+        ("java/A.java", "import shop.store;\nimport base.*;\n"),
+        ("java/B.java", "import static shop.Util.store;\nimport static base.Util.*;\n"),
+        ("rust/a.rs", "use shop::store;\nuse super::*;\n"),
+        ("rust/b.rs", "use shop::{store, base::*};\n"),
+        ("js/a.js", "import store from './shop';\nexport * from './base';\n"),
+        ("js/b.js", "import { store } from './shop';\nimport * as base from './base';\n"),
+        ("ts/a.ts", "import { type store } from './shop';\nexport * from './base';\n"),
+        ("ts/b.tsx", "import store from './shop';\nimport * as base from './base';\n"),
+    ] {
+        repo.write(path, text);
+        let answer = repo.same(&["refs", "store", path]);
+        if !answer.lines().any(|l| l.starts_with(&format!("{path}:1"))) {
+            missed.push((path, answer));
+        }
+    }
+    assert!(missed.is_empty(), "{missed:?}");
+}
+
 #[test]
 fn answers_follow_the_disk() {
     let repo = Repo::new("changes");
