@@ -1,0 +1,58 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "file",
+      "bom-ref": "upload-artifact",
+      "supplier": {
+        "name": "GitHub",
+        "url": [
+          "https://github.com/actions/upload-artifact"
+        ]
+      },
+      "authors": [
+        {
+          "name": "GitHub"
+        }
+      ],
+      "name": "upload-artifact",
+      "version": "7.0.2",
+      "description": "actions/upload-artifact, the GitHub Action that hands files from one job to the next.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT",
+            "text": {
+              "contentType": "text/plain",
+              "content": "\nThe MIT License (MIT)\n\nCopyright (c) 2018 GitHub, Inc. and contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in\nall copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN\nTHE SOFTWARE.\n"
+            }
+          }
+        }
+      ],
+      "copyright": "Copyright (c) 2018 GitHub, Inc. and contributors",
+      "purl": "pkg:github/actions/upload-artifact@v7.0.2",
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://github.com/actions/upload-artifact"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/actions/upload-artifact"
+        }
+      ],
+      "properties": [
+        {
+          "name": "redvig:license-expression",
+          "value": "MIT"
+        },
+        {
+          "name": "redvig:usage",
+          "value": "build-tool"
+        }
+      ]
+    }
+  }
+}

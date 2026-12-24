@@ -141,7 +141,7 @@ added once, and the rest of the file is kept byte for byte. An existing symlink 
 `~/.redvig`, or a regular file named `redvig` in a `PATH` directory, is left alone.
 
 **Licenses** ([licenses.md](licenses.md)): every file passes the CycloneDX 1.6 schema and has the
-required fields and full texts; a module `license` id with no file fails; `THIRD-PARTY-NOTICES.txt` is
+required fields and full texts, and the files match what the build uses; a module `license` id with no file fails; `THIRD-PARTY-NOTICES.txt` is
 generated from the right files and is present in the core archive.
 
 ## Layer 1b: script lint (`sh -n` everywhere, the rest in CI)
