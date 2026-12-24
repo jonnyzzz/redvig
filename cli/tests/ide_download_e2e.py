@@ -39,10 +39,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Location", redirects[path])
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        half = len(body) // 2 if path.startswith("/cdn") else 0
-        self.wfile.write(body[:half])
-        go_on.wait(60)
+        half = len(body) // 2
         try:
+            self.wfile.write(body[:half])
+            if path.startswith("/cdn"):
+                go_on.wait(60)
             self.wfile.write(body[half:])
         except OSError:
             pass  # curl was stopped
