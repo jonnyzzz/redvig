@@ -4,6 +4,7 @@
 
 mod engine;
 mod find;
+mod names;
 mod posix;
 mod search;
 mod symbols;

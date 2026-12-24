@@ -6,10 +6,10 @@ what is in this package. Five commands answer that from the syntax, for Java and
 | Command | Answer |
 |---|---|
 | `outline FILE` | The package and the declarations of a file, nested, with their lines |
-| `symbols [-i] [-k KIND] [-p PACKAGE] [-t LANGUAGE] REGEX [PATH...]` | Declarations whose name matches |
+| `symbols [-i] [-k KIND] [-p PACKAGE] [-t LANGUAGE] PATTERN [PATH...]` | Declarations whose name matches |
 | `def NAME \| FILE:LINE:COL \| FILE:LINE` | Where a name is declared, the best candidate first |
-| `refs [-k KIND] NAME \| FILE:LINE:COL \| FILE:LINE [PATH...]` | Uses of a name, with the declaration around each |
-| `package [NAME]` | All packages, or the files of one and what they import |
+| `refs [-k KIND] [-p PACKAGE] [-t LANGUAGE] NAME \| FILE:LINE:COL \| FILE:LINE [PATH...]` | Uses of a name, or of all names that match a pattern, with the declaration around each |
+| `package [-t LANGUAGE] [NAME]` | All packages, those that match a pattern, or the files of one and what they import |
 
 The [rules of the search commands](search.md#rules) hold here too: the CLI and the MCP tools give the same
 text, the index never changes an answer, an unknown option is an error, and the order is fixed. The exit code is
@@ -39,6 +39,23 @@ From a place in a file, `def` sorts by this reason:
   In C, `a->f` is a field, and `f` alone is none.
 - An `#include` matches the end of a path, since the include directories of the build are not known.
 - At most 20 candidates are shown for a place; the first line has the full number.
+
+## Patterns
+
+`symbols` takes a pattern; `refs` and `package` take one with an option for its form. The form is never guessed.
+
+| Option | Form | Matches |
+|---|---|---|
+| `-e`, the default of `symbols` | a regex, as for `rg` | a part of the name; with `--qualified` (`symbols` only), of the qualified name |
+| `--glob` | `*` and `?` in one part of a name, `**` over dots | the whole name; with a dot in the glob, the whole qualified name. `a.**.B` is also `a.B` |
+| `--camel` (`symbols`, `refs`) | the beginnings of words | from the start of the name: `UsProv` is `UserProvider` and `UserStorageProvider`, `wUP` is `wake_up_process`. A capital begins a word; other letters match in either case |
+
+There is no short `-g`: in `rg` that is a filter for files. Brackets and braces in a glob are an error. A use has
+no package that the syntax shows, so `refs` takes no pattern for qualified names. In C, the qualified name of a
+field has its struct, and no directory; use `-p` for that.
+
+All forms become one regex, which runs over the table of names. For a glob with a dot, the names that fit its
+last part are taken first. A regex for qualified names looks at each declaration.
 
 ## Not found
 
@@ -138,6 +155,8 @@ Release build, Apple M-series with 18 cores, other work running; medians of 11 r
 | `def NAME` | 13 ms | 53 ms |
 | `def` from a place | 20 ms | 69 ms |
 | `symbols`, a regex | 16 ms | 55 ms |
+| `symbols --glob '*…'`, `--camel` | 18 ms, 13 ms | 96 ms, 83 ms |
+| `symbols --qualified`, or a glob with a dot | 15–27 ms | 0.3 s |
 | `refs NAME` | 14 ms | 53 ms; 106 ms for 212,622 uses |
 | `package`, `package NAME` | 13 ms, 13 ms | 62 ms, 58 ms |
 | `outline` | 10 ms | 30 ms |
@@ -181,5 +200,5 @@ were added, to within the noise of the measurement.
 ## Tests
 
 `//cli:symbols_test` runs the real binary with and without the index: each command; each kind of change on the
-disk; syntax errors; damaged files; parallel processes; and MCP against the CLI. `//cli:unit_tests` has the
+disk; patterns; syntax errors; damaged files; parallel processes; and MCP against the CLI. `//cli:unit_tests` has the
 samples of the languages, and hard input for the parser.

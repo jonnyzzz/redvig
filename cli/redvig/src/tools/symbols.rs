@@ -3,7 +3,7 @@
 //! tree-sitter knows syntax and no types. So `def` gives candidates and says
 //! why each one is a candidate, and never that one is the right one.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::{ErrorKind, Write};
 use std::ops::Range;
@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 use lexopt::Arg::{Long, Short, Value};
 use rayon::prelude::*;
 
+use grep_matcher::Matcher;
+use super::names::{self, Form, Pattern};
 use super::{Context, Io, reason, text, tree, unsupported};
 use crate::index::manifest::order;
 use crate::index::{bytes_path, git_root, path_bytes};
@@ -27,15 +29,19 @@ The package and the declarations of a Java or C file, nested, each with its line
 Read from the syntax, so a file with errors or unusual macros can lack some.
 ";
 pub const SYMBOLS_HELP: &str = "\
-Usage: symbols [OPTIONS] REGEX [PATH...]
+Usage: symbols [OPTIONS] PATTERN [PATH...]
 Declarations whose name matches, in the whole Git repository or below PATH (Java and C):
   PATH:LINE: KIND QUALIFIED.NAME: SIGNATURE
+  -e           PATTERN is a regex, as for rg, and matches a part of the name (this is the default)
+  --glob       PATTERN is a glob for the whole name: '*Provider', 'org.keycloak.**.User*'
+               * and ? stay in one part, ** goes over dots; with a dot it is for the qualified name
+  --camel      PATTERN has the beginnings of words: UsProv finds UserProvider, wUP wake_up_process
+  --qualified  match a regex against the qualified name
   -i           ignore case
   -k KIND,...  class interface enum record annotation struct union type
                method constructor function macro field constant variable
   -p PACKAGE   in this package or below it; for C, a directory
   -t LANGUAGE  java or c
-The regex matches a part of the name: '^User.*Provider$' for the whole name.
 ";
 pub const DEF_HELP: &str = "\
 Usage: def NAME | FILE:LINE:COL | FILE:LINE
@@ -45,17 +51,23 @@ From a place in a file, the candidates are in this order, and each says which it
 Names are matched, not types: more than one candidate means that the syntax alone cannot tell. COL counts bytes from 1.
 ";
 pub const REFS_HELP: &str = "\
-Usage: refs [-k KIND,...] NAME | FILE:LINE:COL | FILE:LINE [PATH...]
+Usage: refs [OPTIONS] NAME | FILE:LINE:COL | FILE:LINE [PATH...]
+       refs [OPTIONS] -e REGEX | --glob GLOB | --camel WORDS [PATH...]
 Uses of a name, in the whole Git repository or below PATH (Java and C):
   PATH:LINE: KIND in DECLARATION: SOURCE LINE
   -k KIND,...  call type inherit import other
+  -p PACKAGE   uses in this package or below it; for C, a directory
+  -t LANGUAGE  java or c
+  -e, --glob, --camel  all names that match, as for symbols; -i ignores case
 Names are matched, not types: another declaration of the same name has its uses here too. Uses inside C macros
 are not found, and local variables are left out.
 ";
 pub const PACKAGE_HELP: &str = "\
-Usage: package [NAME]
+Usage: package [-t LANGUAGE] [NAME]
+       package [-t LANGUAGE] [-i] -e REGEX | --glob GLOB
 Without NAME, all packages with their number of source files (Java and C; for C, the directories).
-With it, the files of the package, and what they import.
+With it, the files of the package, and what they import. With a pattern, the packages that match.
+In a glob, * stays in one part of the name, and ** does not: 'org.keycloak.**'.
 ";
 
 /// The bytes of a source line or a signature that are shown.
@@ -135,6 +147,17 @@ struct Files {
 }
 
 impl Files {
+    fn set_package(&mut self, name: OsString) -> Answer<()> {
+        self.package = Some(text(name)?.trim_end_matches('/').into());
+        Ok(())
+    }
+
+    fn set_language(&mut self, name: OsString) -> Answer<()> {
+        let name = text(name)?;
+        self.language = Some(LANGUAGES.iter().position(|l| l.name == name).ok_or_else(|| format!("unknown language {name}"))?);
+        Ok(())
+    }
+
     fn keep(&self, part: &Part, file: usize) -> bool {
         if self.paths.is_empty() && self.package.is_none() && self.language.is_none() {
             return true;
@@ -575,89 +598,153 @@ fn kinds<K: Copy>(value: OsString, all: &[K], name: fn(K) -> &'static str) -> An
     value.split(',').map(one).collect()
 }
 
+/// The names that a pattern finds, each as its table and its number there.
+fn names<'a>(symbols: &'a Symbols, pattern: &'a Pattern) -> impl ParallelIterator<Item = (usize, usize)> + 'a {
+    let runs = symbols.parts.par_iter().enumerate().flat_map_iter(|(p, part)| part.table.runs().into_iter().map(move |r| (p, r)));
+    runs.flat_map_iter(|(p, r)| symbols.parts[p].table.matching(r, &pattern.name).into_iter().map(move |n| (p, n)))
+}
+
+/// What `refs` looks for.
+enum Names {
+    One(String),
+    All(Pattern),
+}
+
 pub fn refs(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String> {
     let mut parser = lexopt::Parser::from_args(args);
-    let (mut arg, mut paths, mut wanted) = (None, Vec::new(), Vec::new());
+    let (mut arg, mut paths, mut wanted, mut files) = (None, Vec::new(), Vec::new(), Files::default());
+    let (mut form, mut ignore_case) = (None, false);
     while let Some(a) = parser.next().map_err(|e| e.to_string())? {
         match a {
+            Short('e') | Long("regex") => form = Some(Form::Regex),
+            Long("glob") => form = Some(Form::Glob),
+            Long("camel") => form = Some(Form::Camel),
+            Short('i') | Long("ignore-case") => ignore_case = true,
             Short('k') | Long("kind") => wanted = kinds(value(&mut parser)?, RefKind::ALL, RefKind::text)?,
+            Short('p') | Long("package") => files.set_package(value(&mut parser)?)?,
+            Short('t') | Long("type") => files.set_language(value(&mut parser)?)?,
             Value(v) if arg.is_none() => arg = Some(text(v)?),
             Value(v) => paths.push(v),
             other => return Err(unsupported(other)),
         }
     }
-    let (repo, target) = target(cx, &arg.ok_or("a NAME or FILE:LINE:COL is missing")?)?;
-    if let Target::Place(p) = &target
-        && let Some(line) = local(&repo, p)
-    {
-        io.out.line(line.as_bytes());
-        return Ok(0);
-    }
-    let name = arg_name(&target);
-    if name.contains(['.', '#']) {
-        return Err(format!("{name}: a use has no package or type that the syntax shows; give the last name alone"));
-    }
-    let files = Files { paths: paths.iter().map(|p| repo.relative(cx, p)).collect::<Answer<_>>()?, ..Files::default() };
-    let (symbols, (hits, declared)) = repo.ask(cx, io, |symbols| {
-        let one = |(p, part): (usize, &Part)| {
-            let Some(n) = part.table.find(name.as_bytes()) else { return Vec::new() };
+    let arg = arg.ok_or("a NAME or FILE:LINE:COL is missing")?;
+    let last_alone = |name: &str| format!("{name}: a use has no package or type that the syntax shows; give the last name alone");
+    let (repo, wanted_names) = if let Some(form) = form {
+        let pattern = Pattern::new(arg, form, false, ignore_case)?;
+        if pattern.qualified.is_some() {
+            return Err(last_alone(&pattern.text));
+        }
+        (Repository::around(cx, &cx.cwd), Names::All(pattern))
+    } else {
+        if ignore_case {
+            return Err("-i needs --regex or --glob".into());
+        }
+        let (repo, target) = target(cx, &arg)?;
+        if let Target::Place(p) = &target
+            && let Some(line) = local(&repo, p)
+        {
+            io.out.line(line.as_bytes());
+            return Ok(0);
+        }
+        let name = arg_name(&target);
+        if name.contains(['.', '#']) {
+            return Err(last_alone(&name));
+        }
+        (repo, Names::One(name))
+    };
+    files.paths = paths.iter().map(|p| repo.relative(cx, p)).collect::<Answer<_>>()?;
+    let (symbols, (hits, used, declared)) = repo.ask(cx, io, |symbols| {
+        // The references by the names `found` in one table.
+        let one = |(p, found): (usize, Vec<usize>)| {
+            let part = &symbols.parts[p];
             let mut keep: HashMap<usize, bool> = HashMap::new();
             let mut names: HashMap<usize, String> = HashMap::new();
             let mut hits = Vec::new();
-            for r in part.table.refs_to(n).filter(|r| wanted.is_empty() || wanted.contains(&r.kind)) {
-                let (file, decl) = match r.around {
-                    Around::Decl(d) => (part.table.file_of(d), Some(d)),
-                    Around::File(f) => (f, None),
+            for n in found {
+                let name = match &wanted_names {
+                    Names::One(_) => String::new(),
+                    Names::All(_) => format!(" {}", show_bytes(part.table.name(n))),
                 };
-                if !*keep.entry(file).or_insert_with(|| symbols.counts(p, file) && files.keep(part, file)) {
-                    continue;
+                for r in part.table.refs_to(n).filter(|r| wanted.is_empty() || wanted.contains(&r.kind)) {
+                    let (file, decl) = match r.around {
+                        Around::Decl(d) => (part.table.file_of(d), Some(d)),
+                        Around::File(f) => (f, None),
+                    };
+                    if !*keep.entry(file).or_insert_with(|| symbols.counts(p, file) && files.keep(part, file)) {
+                        continue;
+                    }
+                    let within = decl.map(|d| {
+                        let name = || part.chain(&part.table.decl(d)).into_iter().map(show_bytes).collect::<Vec<_>>().join(".");
+                        names.entry(d).or_insert_with(name).as_str()
+                    });
+                    let kind = r.kind.text();
+                    let label = within.map_or_else(|| format!("{kind}{name}"), |w| format!("{kind}{name} in {w}"));
+                    hits.push(Hit { part: p, file, offset: r.start, label, text: None, tag: "" });
                 }
-                let within = decl.map(|d| {
-                    let name = || part.chain(&part.table.decl(d)).into_iter().map(show_bytes).collect::<Vec<_>>().join(".");
-                    names.entry(d).or_insert_with(name).as_str()
-                });
-                let label = within.map_or_else(|| r.kind.text().into(), |w| format!("{} in {w}", r.kind.text()));
-                hits.push(Hit { part: p, file, offset: r.start, label, text: None, tag: "" });
             }
             hits
         };
-        let mut hits: Vec<Hit> = symbols.parts.par_iter().enumerate().flat_map_iter(one).collect();
+        let mut tables: Vec<Vec<usize>> = vec![Vec::new(); symbols.parts.len()];
+        let declared = match &wanted_names {
+            Names::One(name) => {
+                tables.iter_mut().zip(&symbols.parts).for_each(|(t, part)| t.extend(part.table.find(name.as_bytes())));
+                declarations(symbols, name).len()
+            }
+            Names::All(pattern) => {
+                names(symbols, pattern).collect::<Vec<_>>().into_iter().for_each(|(p, n)| tables[p].push(n));
+                0
+            }
+        };
+        let mut hits: Vec<Hit> = tables.into_par_iter().enumerate().flat_map_iter(one).collect();
         sort(symbols, &mut hits);
-        (hits, declarations(symbols, &name).len())
+        let used = match &wanted_names {
+            Names::One(_) => 1,
+            // The second word of a label is the name.
+            Names::All(_) => hits.iter().filter_map(|h| h.label.split(' ').nth(1)).collect::<HashSet<_>>().len(),
+        };
+        (hits, used, declared)
     })?;
+    let what = match &wanted_names {
+        Names::One(name) => name,
+        Names::All(pattern) => &pattern.text,
+    };
     if hits.is_empty() {
-        return Ok(nothing(&symbols, &format!("refs: no use of {name} in {}", repo.root.display()), io));
+        return Ok(nothing(&symbols, &format!("refs: no use of {what} in {}", repo.root.display()), io));
     }
     let uses = if hits.len() == 1 { "1 use".into() } else { format!("{} uses", hits.len()) };
-    let declared = match declared {
-        0 => "no declaration here has it".into(),
-        1 => "1 declaration has it".into(),
-        n => format!("{n} declarations have it, and the syntax does not tell which one is used"),
+    let head = match (&wanted_names, declared) {
+        (Names::All(_), _) if used == 1 => format!("{uses} of 1 name that matches {what}; the syntax does not tell which declaration of a name is used"),
+        (Names::All(_), _) => format!("{uses} of {used} names that match {what}; the syntax does not tell which declaration of a name is used"),
+        (_, 0) => format!("{uses} of the name {what}; no declaration here has it"),
+        (_, 1) => format!("{uses} of the name {what}; 1 declaration has it"),
+        (_, n) => format!("{uses} of the name {what}; {n} declarations have it, and the syntax does not tell which one is used"),
     };
-    io.out.line(format!("{uses} of the name {name}; {declared}").as_bytes());
+    io.out.line(head.as_bytes());
     print(&repo, &symbols, &hits, io);
     Ok(0)
 }
 
 pub fn symbols(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String> {
     let mut parser = lexopt::Parser::from_args(args);
-    let (mut pattern, mut paths, mut wanted, mut ignore_case, mut files) = (None, Vec::new(), Vec::new(), false, Files::default());
+    let (mut pattern, mut paths, mut wanted, mut files) = (None, Vec::new(), Vec::new(), Files::default());
+    let (mut form, mut ignore_case, mut qualified) = (Form::Regex, false, false);
     while let Some(a) = parser.next().map_err(|e| e.to_string())? {
         match a {
+            Short('e') | Long("regex") => form = Form::Regex,
+            Long("glob") => form = Form::Glob,
+            Long("camel") => form = Form::Camel,
+            Long("qualified") => qualified = true,
             Short('i') | Long("ignore-case") => ignore_case = true,
             Short('k') | Long("kind") => wanted = kinds(value(&mut parser)?, Kind::ALL, Kind::text)?,
-            Short('p') | Long("package") => files.package = Some(text(value(&mut parser)?)?.trim_end_matches('/').into()),
-            Short('t') | Long("type") => {
-                let name = text(value(&mut parser)?)?;
-                files.language = Some(LANGUAGES.iter().position(|l| l.name == name).ok_or_else(|| format!("unknown language {name}"))?);
-            }
+            Short('p') | Long("package") => files.set_package(value(&mut parser)?)?,
+            Short('t') | Long("type") => files.set_language(value(&mut parser)?)?,
             Value(v) if pattern.is_none() => pattern = Some(text(v)?),
             Value(v) => paths.push(v),
             other => return Err(unsupported(other)),
         }
     }
-    let pattern = pattern.ok_or("a REGEX is missing")?;
-    let matcher = table::matcher(&pattern, ignore_case)?;
+    let pattern = Pattern::new(pattern.ok_or("a PATTERN is missing")?, form, qualified, ignore_case)?;
     let repo = Repository::around(cx, &cx.cwd);
     files.paths = paths.iter().map(|p| repo.relative(cx, p)).collect::<Answer<_>>()?;
     let (symbols, hits) = repo.ask(cx, io, |symbols| {
@@ -667,18 +754,17 @@ pub fn symbols(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, St
                 .named(n)
                 .filter(|d| wanted.is_empty() || wanted.contains(&part.table.decl(*d).kind))
                 .map(|d| (part.table.file_of(d), d))
+                .filter(|(file, d)| pattern.qualified.is_none() || pattern.fits_qualified(&part.qualified(*file, *d)))
                 .filter(|(file, _)| symbols.counts(p, *file) && files.keep(part, *file))
                 .map(|(file, d)| Found::new(symbols, p, file, d).hit(symbols, ""))
                 .collect::<Vec<_>>()
         };
-        let runs = symbols.parts.par_iter().enumerate().flat_map_iter(|(p, part)| part.table.runs().into_iter().map(move |r| (p, r)));
-        let names = runs.flat_map_iter(|(p, r)| symbols.parts[p].table.matching(r, &matcher).into_iter().map(move |n| (p, n)));
-        let mut hits: Vec<Hit> = names.flat_map_iter(one).collect();
+        let mut hits: Vec<Hit> = names(symbols, &pattern).flat_map_iter(one).collect();
         sort(symbols, &mut hits);
         hits
     })?;
     if hits.is_empty() {
-        return Ok(nothing(&symbols, &format!("symbols: no declaration matches {pattern}"), io));
+        return Ok(nothing(&symbols, &format!("symbols: no declaration matches {}", pattern.text), io));
     }
     print(&repo, &symbols, &hits, io);
     Ok(0)
@@ -719,33 +805,49 @@ pub fn outline(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, St
 
 pub fn package(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String> {
     let mut parser = lexopt::Parser::from_args(args);
-    let mut name = None;
+    let (mut name, mut form, mut ignore_case, mut only) = (None, None, false, Files::default());
     while let Some(a) = parser.next().map_err(|e| e.to_string())? {
         match a {
+            Short('e') | Long("regex") => form = Some(Form::Regex),
+            Long("glob") => form = Some(Form::Glob),
+            Short('i') | Long("ignore-case") => ignore_case = true,
+            Short('t') | Long("type") => only.set_language(value(&mut parser)?)?,
             Value(v) if name.is_none() => name = Some(text(v)?),
             other => return Err(unsupported(other)),
         }
     }
     let repo = Repository::around(cx, &cx.cwd);
     let count = |n: usize| if n == 1 { "1 file".to_string() } else { format!("{n} files") };
-    let Some(name) = name else {
-        let (_, all) = repo.ask(cx, io, |symbols| {
+    let pattern = match (&name, form) {
+        (_, None) if ignore_case => return Err("-i needs --regex or --glob".into()),
+        (None, Some(_)) => return Err("a PATTERN is missing".into()),
+        (Some(name), Some(form)) => Some(names::package(name, form, ignore_case)?),
+        (_, None) => None,
+    };
+    let Some(name) = name.filter(|_| pattern.is_none()) else {
+        let (symbols, all) = repo.ask(cx, io, |symbols| {
             let mut all: BTreeMap<Vec<u8>, usize> = BTreeMap::new();
             for (p, f) in symbols.files() {
                 let record = symbols.parts[p].table.file(f);
-                if record.language.is_some() {
+                if record.language.is_some() && only.keep(&symbols.parts[p], f) {
                     *all.entry(symbols.parts[p].package(f, &record)).or_default() += 1;
                 }
             }
+            if let Some(pattern) = &pattern {
+                all.retain(|name, _| pattern.is_match(name).unwrap_or(false));
+            }
             all
         })?;
+        if all.is_empty() {
+            return Ok(nothing(&symbols, "package: no package matches", io));
+        }
         for (package, files) in &all {
             let package = if package.is_empty() { &b"(no package)"[..] } else { package };
             if !io.out.line(format!("{}: {}", show_bytes(package), count(*files)).as_bytes()) {
                 break;
             }
         }
-        return Ok(if all.is_empty() { 1 } else { 0 });
+        return Ok(0);
     };
     let wanted = name.trim_end_matches('/').as_bytes().to_vec();
     let (symbols, (mut files, imports)) = repo.ask(cx, io, |symbols| {
@@ -754,7 +856,7 @@ pub fn package(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, St
             let part = &symbols.parts[p];
             let record = part.table.file(f);
             let Some(language) = record.language.map(|l| &LANGUAGES[l]) else { continue };
-            if part.package(f, &record) != wanted {
+            if part.package(f, &record) != wanted || !only.keep(part, f) {
                 continue;
             }
             files.push((part.path(f), record.decls.len()));

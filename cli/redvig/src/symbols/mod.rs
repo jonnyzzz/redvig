@@ -238,6 +238,22 @@ impl Part {
         }
     }
 
+    /// The name of a declaration with its types and, where a language has them, its package.
+    pub fn qualified(&self, file: usize, decl: usize) -> Vec<u8> {
+        let record = self.table.file(file);
+        let mut out = match record.language.map(|l| LANGUAGES[l].imports) {
+            Some(Imports::Packages) => self.table.package(&record).unwrap_or(b"").to_vec(),
+            _ => Vec::new(),
+        };
+        for name in self.chain(&self.table.decl(decl)) {
+            if !out.is_empty() {
+                out.push(b'.');
+            }
+            out.extend_from_slice(name);
+        }
+        out
+    }
+
     /// The names around a declaration, from the outside in, and its own.
     pub fn chain(&self, decl: &DeclRecord) -> Vec<&[u8]> {
         let mut out = vec![self.table.name(decl.name as usize)];
