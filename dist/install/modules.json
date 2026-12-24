@@ -3,10 +3,10 @@
     "linux-x64": [
       {
         "id": "redvig",
-        "version": "0.1.1-g83e05596e426",
-        "url": "https://github.com/jonnyzzz/redvig/releases/download/v0.1.1-g83e05596e426/redvig-0.1.1-g83e05596e426-linux-x64.tar.gz",
-        "sha256": "5f23f9b0065d91401f118967d7756bd877794eb40950c2ef3169a024f674b301",
-        "size": 452525,
+        "version": "0.2.1-g8bc36ed4693f",
+        "url": "https://github.com/jonnyzzz/redvig/releases/download/v0.2.1-g8bc36ed4693f/redvig-0.2.1-g8bc36ed4693f-linux-x64.tar.gz",
+        "sha256": "419b09ff9d8e7f28d3b0b4c130c4a1c27b6cd2164b620708237f7c9f5282897a",
+        "size": 1821350,
         "format": "tar.gz",
         "path": "redvig"
       }
@@ -14,10 +14,10 @@
     "linux-arm64": [
       {
         "id": "redvig",
-        "version": "0.1.1-g83e05596e426",
-        "url": "https://github.com/jonnyzzz/redvig/releases/download/v0.1.1-g83e05596e426/redvig-0.1.1-g83e05596e426-linux-arm64.tar.gz",
-        "sha256": "cf95dbf1184f3f33bfd3fa42b75daba8a50b2a9ab8cf72371bf91851f08857e0",
-        "size": 419105,
+        "version": "0.2.1-g8bc36ed4693f",
+        "url": "https://github.com/jonnyzzz/redvig/releases/download/v0.2.1-g8bc36ed4693f/redvig-0.2.1-g8bc36ed4693f-linux-arm64.tar.gz",
+        "sha256": "83b197e4a8c9402b6d877e7dadaacaf3f132119f460912567e8f478341c0f34c",
+        "size": 1666116,
         "format": "tar.gz",
         "path": "redvig"
       }
@@ -25,10 +25,10 @@
     "macos-arm64": [
       {
         "id": "redvig",
-        "version": "0.1.1-g83e05596e426",
-        "url": "https://github.com/jonnyzzz/redvig/releases/download/v0.1.1-g83e05596e426/redvig-0.1.1-g83e05596e426-macos-arm64.tar.gz",
-        "sha256": "8f48f5e541df377ed964d3f1a3e89086c28de773483377325176ef9aada0743e",
-        "size": 337767,
+        "version": "0.2.1-g8bc36ed4693f",
+        "url": "https://github.com/jonnyzzz/redvig/releases/download/v0.2.1-g8bc36ed4693f/redvig-0.2.1-g8bc36ed4693f-macos-arm64.tar.gz",
+        "sha256": "fb1173744d4e4ac5a4d3a3f0e9f401b07ba4b9993fe2828e01e96215961d9742",
+        "size": 1563146,
         "format": "tar.gz",
         "path": "redvig"
       }
@@ -36,10 +36,10 @@
     "windows-x64": [
       {
         "id": "redvig",
-        "version": "0.1.1-g83e05596e426",
-        "url": "https://github.com/jonnyzzz/redvig/releases/download/v0.1.1-g83e05596e426/redvig-0.1.1-g83e05596e426-windows-x64.zip",
-        "sha256": "36c1344dd8d3028beca0d899852f3c1b1d0fee58993d6d979b61afe730eaa183",
-        "size": 380555,
+        "version": "0.2.1-g8bc36ed4693f",
+        "url": "https://github.com/jonnyzzz/redvig/releases/download/v0.2.1-g8bc36ed4693f/redvig-0.2.1-g8bc36ed4693f-windows-x64.zip",
+        "sha256": "b7c549bcdf60727f1ae3451ff09984bba45c908d6449c21793a1a99d0af32d3a",
+        "size": 1759364,
         "format": "zip",
         "path": "redvig.exe"
       }
@@ -47,10 +47,10 @@
     "windows-arm64": [
       {
         "id": "redvig",
-        "version": "0.1.1-g83e05596e426",
-        "url": "https://github.com/jonnyzzz/redvig/releases/download/v0.1.1-g83e05596e426/redvig-0.1.1-g83e05596e426-windows-arm64.zip",
-        "sha256": "7720d2c610b6e1fffe28966d7615f6480450a91fc56c9eec20a7d9f8fa44e803",
-        "size": 344409,
+        "version": "0.2.1-g8bc36ed4693f",
+        "url": "https://github.com/jonnyzzz/redvig/releases/download/v0.2.1-g8bc36ed4693f/redvig-0.2.1-g8bc36ed4693f-windows-arm64.zip",
+        "sha256": "f01495f44189869d65c3bb81022e4fbb7edaced11cd4594a0b46e4222fb983fb",
+        "size": 1625066,
         "format": "zip",
         "path": "redvig.exe"
       }
