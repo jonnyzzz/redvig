@@ -2,6 +2,7 @@
 //! (specs/intellij/plugin.md). The plugin only runs JARs that redvig signed;
 //! finding the IDE, wrapping the code, and compiling it happen here.
 
+mod guide;
 mod installed;
 mod script;
 mod wire;
@@ -19,22 +20,20 @@ use installed::{Installed, Plugin};
 
 pub const HELP: &str = "\
 Usage: ide [list]
+       ide guide [NAME]
        ide install [IDE_PATH]
        ide run [--project PATH|NAME] [--pid PID] [--timeout SECONDS] -e CODE | FILE | -
   list     the running IDEs with their open projects, and the installed IDEs
+  guide    articles with tested code to copy: find usages, rename and other refactorings,
+           inspections, builds, tests, the debugger. Without NAME, their list
   install  put the redvig plugin into the installed IDEs, or into the one at IDE_PATH;
            the IDE loads it at its next start
   run      compile Kotlin and run it inside the IDE, with all of its API
 
-The code is the body of a suspend function on a background thread. In scope:
-  project         the open project (chosen by --project, or by the working directory)
-  println(value)  prints to the output of this command
-Start with import lines if you need any; com.intellij.openapi.application.*,
-com.intellij.openapi.project.*, and kotlinx.coroutines.* are already imported.
-Read the project model and PSI inside readAction { }, change them inside
-writeCommandAction or writeAction { }, and use withContext(Dispatchers.EDT) { } for UI.
+Read `ide guide start` before the first run, and the guide of your task before you write code.
+The code is the body of a suspend function, with `project` and `println(value)` in scope.
 Example:
-  ide run -e 'println(readAction { com.intellij.openapi.roots.ProjectRootManager.getInstance(project).contentRoots.toList() })'
+  ide run -e 'println(findProjectFiles(\"src/**/*.java\").size)'
 Exit codes: 0 done, 1 the code did not compile or threw, 2 nothing was run.
 ";
 
@@ -144,8 +143,9 @@ pub fn ide(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String
     match action.as_str() {
         "list" if rest.is_empty() => list(&user, io),
         "install" if rest.len() < 2 => install(cx, &user, rest.first(), io),
+        "guide" if rest.len() < 2 => guide::guide(rest.into_iter().next().map(text).transpose()?.as_deref(), io),
         "run" => run(cx, &user, rest, io),
-        "list" | "install" => Err("too many arguments; see --help".into()),
+        "list" | "install" | "guide" => Err("too many arguments; see --help".into()),
         _ => Err(format!("unknown action {action}; see --help")),
     }
 }

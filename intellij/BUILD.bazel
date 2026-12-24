@@ -164,3 +164,26 @@ sh_test(
     ],
     target_compatible_with = _POSIX,
 )
+
+# The check of the guides (specs/intellij/guides.md, § Tests), as one script with the arguments of smoke.sh: the start of the
+# IDE from smoke.sh, the project and the checks from guides.sh, and the wrapped examples.
+genrule(
+    name = "guides_smoke",
+    testonly = True,
+    srcs = [
+        "smoke/guides.sh",
+        "smoke/smoke.sh",
+    ],
+    outs = ["guides-smoke.sh"],
+    cmd = """
+awk '/^# The IDE starts here/ { exit } { print }' $(location smoke/smoke.sh) > $@
+awk '/^#--- The IDE starts here/ { exit } { print }' $(location smoke/guides.sh) >> $@
+awk '/^# The checks/ { exit } on { print } /^# The IDE starts here/ { on = 1 }' $(location smoke/smoke.sh) >> $@
+awk 'on { print } /^#--- The IDE starts here/ { on = 1 }' $(location smoke/guides.sh) >> $@
+echo 'exit 0' >> $@
+echo '#--- The examples ---' >> $@
+$(location //cli:guide_examples) >> $@
+""",
+    target_compatible_with = _POSIX,
+    tools = ["//cli:guide_examples"],
+)
