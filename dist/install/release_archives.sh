@@ -3,9 +3,10 @@
 #
 # Archive names: redvig-<version>-<platform>.tar.gz (linux-*, macos-arm64) and
 # redvig-<version>-<platform>.zip (windows-*). Each archive holds the binary at
-# the archive root (redvig / redvig.exe) plus THIRD-PARTY-NOTICES.txt,
-# generated from the /licenses files (specs/distribution/licenses.md and
-# specs/distribution/release-process.md step 2). The rendered install scripts
+# the archive root (redvig / redvig.exe) plus our LICENSE and NOTICE, and
+# THIRD-PARTY-NOTICES.txt, generated from the /licenses files
+# (specs/distribution/licenses.md and specs/distribution/release-process.md
+# step 2). The rendered install scripts
 # (produced by the install_scripts rule) are copied next to the archives — the
 # release directory carries both.
 #
@@ -18,6 +19,7 @@
 #        [--rendered-sh <path> --rendered-ps <path>]
 set -eu
 
+root=$(cd "$(dirname "$0")/../.." && pwd)
 version=
 out_dir=
 licenses_dir=
@@ -61,109 +63,7 @@ notices="$out_dir/THIRD-PARTY-NOTICES.txt"
 
 # Generate THIRD-PARTY-NOTICES.txt from the bundled / downloaded /
 # derived-source files in the licenses dir (specs/distribution/licenses.md).
-python3 - "$licenses_dir" "$notices" <<'PY'
-import json
-import os
-import re
-import sys
-
-licenses_dir, out_path = sys.argv[1], sys.argv[2]
-
-USAGE_KEEP = {"bundled", "downloaded", "derived-source"}
-
-def usage_of(component):
-    names = []
-    for prop in component.get("properties") or []:
-        if prop.get("name") == "redvig:usage":
-            names.append(prop.get("value"))
-    return names
-
-sections = []
-for fname in sorted(os.listdir(licenses_dir)):
-    if not fname.endswith(".cdx.json"):
-        continue
-    path = os.path.join(licenses_dir, fname)
-    with open(path) as f:
-        doc = json.load(f)
-    component = (doc.get("metadata") or {}).get("component")
-    if not component:
-        continue
-    usages = usage_of(component)
-    if not any(u in USAGE_KEEP for u in usages):
-        continue
-    name = component.get("name", fname)
-    version = component.get("version", "")
-    supplier = component.get("supplier") or {}
-    copyright = component.get("copyright", "")
-    website = ""
-    for ref in component.get("externalReferences") or []:
-        if ref.get("type") == "website" and ref.get("url"):
-            website = ref["url"]
-            break
-    license_ids = []
-    for lic in component.get("licenses") or []:
-        license_obj = lic.get("license") or {}
-        license_ids.append(license_obj.get("id") or license_obj.get("name") or "?")
-    expression = ""
-    notice = ""
-    for prop in component.get("properties") or []:
-        if prop.get("name") == "redvig:license-expression":
-            expression = prop.get("value", "")
-        elif prop.get("name") == "redvig:notice":
-            notice = ""
-            notice = prop.get("value", "")
-
-    sections.append({
-        "name": name,
-        "version": version,
-        "supplier": supplier.get("name") or "",
-        "copyright": copyright,
-        "website": website,
-        "license_ids": license_ids,
-        "expression": expression,
-        "usages": usages,
-        "notice": notice,
-        "licenses": component.get("licenses") or [],
-    })
-
-lines = [
-    "THIRD-PARTY-NOTICES",
-    "",
-    "This file lists the third-party components that ship inside the redvig",
-    "release archives, with their license texts. It is generated from the",
-    "/licenses directory (specs/distribution/licenses.md); do not edit by hand.",
-    "",
-]
-for section in sections:
-    lines.append("=" * 78)
-    lines.append(f"{section['name']} {section['version']}".strip())
-    if section["website"]:
-        lines.append(f"Website: {section['website']}")
-    if section["supplier"]:
-        lines.append(f"Supplier: {section['supplier']}")
-    if section["copyright"]:
-        lines.append(f"Copyright: {section['copyright']}")
-    lines.append(f"License: {', '.join(section['license_ids'])}")
-    if section["expression"]:
-        lines.append(f"License expression: {section['expression']}")
-    lines.append(f"Usage: {', '.join(section['usages'])}")
-    lines.append("")
-    lines.append("License text:")
-    for lic in section["licenses"]:
-        license_obj = lic.get("license") or {}
-        text = (license_obj.get("text") or {}).get("content")
-        if text:
-            lines.append(text.rstrip("\n"))
-            lines.append("")
-    if section["notice"]:
-        lines.append("Notice:")
-        lines.append(section["notice"].rstrip("\n"))
-        lines.append("")
-
-with open(out_path, "w") as out:
-    out.write("\n".join(lines))
-print(f"generated: {out_path} ({len(sections)} components)")
-PY
+python3 "$root/tools/licenses/notices.py" "$licenses_dir" "$notices"
 [ -s "$notices" ] || { echo "error: failed to generate THIRD-PARTY-NOTICES.txt" >&2; exit 1; }
 
 # pack DIR ARCHIVE ENTRY...
@@ -192,19 +92,21 @@ for key in linux-x64 linux-arm64 macos-arm64 windows-x64 windows-arm64; do
   staging="$(mktemp -d "$out_dir/.tmp.$key.XXXXXX")"
   cp "$bin" "$staging/$inner_name"
   chmod 0755 "$staging/$inner_name" 2>/dev/null || true
-  cp "$notices" "$staging/THIRD-PARTY-NOTICES.txt"
+  cp "$root/LICENSE" "$root/NOTICE" "$notices" "$staging/"
+  chmod 0644 "$staging/LICENSE" "$staging/NOTICE"
 
   out_archive="$out_dir/redvig-$version-$key.$out_ext"
-  pack "$staging" "$out_archive" "$inner_name" THIRD-PARTY-NOTICES.txt
+  pack "$staging" "$out_archive" "$inner_name" LICENSE NOTICE THIRD-PARTY-NOTICES.txt
   rm -rf "$staging"
   echo "packed: $out_archive"
 done
 
 staging="$(mktemp -d "$out_dir/.tmp.intellij.XXXXXX")"
 unzip -q "$intellij" -d "$staging"
-cp "$notices" "$staging/THIRD-PARTY-NOTICES.txt"
+cp "$root/LICENSE" "$root/NOTICE" "$notices" "$staging/"
+chmod 0644 "$staging/LICENSE" "$staging/NOTICE"
 for ext in tar.gz zip; do
-  pack "$staging" "$out_dir/redvig-intellij-$version.$ext" redvig/lib/redvig.jar redvig-runtime.jar THIRD-PARTY-NOTICES.txt
+  pack "$staging" "$out_dir/redvig-intellij-$version.$ext" redvig/lib/redvig.jar redvig-runtime.jar LICENSE NOTICE THIRD-PARTY-NOTICES.txt
 done
 rm -rf "$staging"
 echo "packed: $out_dir/redvig-intellij-$version.{tar.gz,zip}"

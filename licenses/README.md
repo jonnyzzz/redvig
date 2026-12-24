@@ -2,8 +2,8 @@
 
 One file per third-party component: `<id>.cdx.json`, a CycloneDX 1.6 JSON BOM that describes the
 component in `metadata.component` and carries the full license text. The format and the rules are in
-[specs/distribution/licenses.md](../specs/distribution/licenses.md). Later, the SBOM and
-`THIRD-PARTY-NOTICES.txt` will be generated from these files.
+[specs/distribution/licenses.md](../specs/distribution/licenses.md). `tools/licenses/notices.py`
+generates `THIRD-PARTY-NOTICES.txt` from these files.
 
 | File | Component | License | Usage |
 | --- | --- | --- | --- |
@@ -113,8 +113,18 @@ component in `metadata.component` and carries the full license text. The format 
 | [tree-sitter-c.cdx.json](tree-sitter-c.cdx.json) | tree-sitter-c 0.24.2 (C grammar for tree-sitter) | MIT | `bundled` |
 | [tree-sitter-java.cdx.json](tree-sitter-java.cdx.json) | tree-sitter-java 0.23.5 (Java grammar for tree-sitter) | MIT | `bundled` |
 | [tree-sitter-language.cdx.json](tree-sitter-language.cdx.json) | tree-sitter-language 0.1.9 (connects a grammar to the library) | MIT | `bundled` |
+| [checkout.cdx.json](checkout.cdx.json) | checkout 7.0.1 (actions/checkout, checks out this repository in every workflow) | MIT | `build-tool` |
+| [upload-artifact.cdx.json](upload-artifact.cdx.json) | upload-artifact 7.0.2 (actions/upload-artifact, hands files from one job to the next) | MIT | `build-tool` |
+| [download-artifact.cdx.json](download-artifact.cdx.json) | download-artifact 7.0.0 (actions/download-artifact, takes the files that another job uploaded) | MIT | `build-tool` |
+| [configure-pages.cdx.json](configure-pages.cdx.json) | configure-pages 6.0.0 (actions/configure-pages, prepares the deployment of redvig.dev) | MIT | `build-tool` |
+| [upload-pages-artifact.cdx.json](upload-pages-artifact.cdx.json) | upload-pages-artifact 5.0.1 (actions/upload-pages-artifact, uploads the built site) | MIT | `build-tool` |
+| [deploy-pages.cdx.json](deploy-pages.cdx.json) | deploy-pages 5.0.1 (actions/deploy-pages, deploys redvig.dev) | MIT | `build-tool` |
+| [platforms.cdx.json](platforms.cdx.json) | platforms 1.1.0 (Bazel's names of systems and CPUs) | Apache-2.0 | `build-tool` |
+| [cyclonedx-schema.cdx.json](cyclonedx-schema.cdx.json) | CycloneDX specification 1.6.1 (the JSON schema that `//licenses:cdx_test` checks these files with) | Apache-2.0 | `build-tool` |
+| [openssh.cdx.json](openssh.cdx.json) | OpenSSH 10.6p2 or later (`ssh-keygen` from Alpine's package, which signs the install scripts in `tools/release/sign.py`) | SSH-OpenSSH | `build-tool` |
 
-`//licenses:cdx_test` checks that every file here parses as CycloneDX 1.6 and carries the required
-content (name, version, supplier, copyright, purl if present, website link, full license text,
-`redvig:license-expression` and `redvig:usage`). `//website:site_test` checks that every font redvig.dev
+`//licenses:cdx_test` checks every file here against the CycloneDX 1.6 schema and for the required content
+(name, version, supplier, copyright, purl if present, website link, full license text,
+`redvig:license-expression` and `redvig:usage`). `//licenses:inventory_test` checks that what the build uses
+has a file here, with the same version. `//website:site_test` checks that every font redvig.dev
 serves has its license text beside it and a file here whose SHA-256 matches the served font.

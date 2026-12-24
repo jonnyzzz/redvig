@@ -141,7 +141,7 @@ added once, and the rest of the file is kept byte for byte. An existing symlink 
 `~/.redvig`, or a regular file named `redvig` in a `PATH` directory, is left alone.
 
 **Licenses** ([licenses.md](licenses.md)): every file passes the CycloneDX 1.6 schema and has the
-required fields and full texts; a module `license` id with no file fails; `THIRD-PARTY-NOTICES.txt` is
+required fields and full texts, and the files match what the build uses; a module `license` id with no file fails; `THIRD-PARTY-NOTICES.txt` is
 generated from the right files and is present in the core archive.
 
 ## Layer 1b: script lint (`sh -n` everywhere, the rest in CI)
@@ -279,13 +279,16 @@ them out of `//...`, and the release workflow is the only runner (its own filter
   SHA-256, `path` existence, and the license id. The expected size comes from the row's `size` field in
   `modules.json`.
 - Download every module URL in the new scripts and compare hashes.
-- Each Linux core archive contains a static binary (`ldd` / `file` on the unpacked binary).
-  The binary in each archive reports the CI-generated version recorded with the release.
+- `tools/release/check_archives.py`: the files, permissions, and notices of each archive, and the format of each core
+  ([../cli/rust.md](../cli/rust.md), § Binary). `//tools:release_test` tests it in Layer 1 with made-up binaries:
+  swapped CPUs, symbols without debug information, another library, a missing JAR.
+- `tools/release/verify_assets.py`: the published archives equal the record, before the signing. The same test serves it
+  missing, truncated, and changed archives, and checks the order of the jobs in `release.yml`.
 - From the first signed release on, require both signatures and verify them with
   `redvig verify-script` from the candidate's Linux x64 archive and, once a verifier-equipped release
   has shipped, from the previous release's Linux x64 archive. Before it, no signature is published
   and the archive and script-ID checks still apply.
-- Run each archive's `--version` on a runner of its own OS and CPU.
+- Run each packed core on a runner of its own OS and CPU: `--version`, a search, and an MCP session.
 - The CI checks before deploy ([release-process.md](release-process.md)).
 
 ## Gating

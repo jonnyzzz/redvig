@@ -78,16 +78,22 @@ the archive check reads the PE import table and fails on `vcruntime*.dll`, `msvc
 
 No Intel macOS. The OS/arch pairs are exactly the platform ids in [../distribution/modules.md](../distribution/modules.md).
 
-Each archive holds the binary (`redvig` / `redvig.exe`, at the archive root) and
+Each archive holds the binary (`redvig` / `redvig.exe`, at the archive root), `LICENSE`, `NOTICE`, and
 `THIRD-PARTY-NOTICES.txt` (generated from `licenses/`, [../distribution/release-process.md](../distribution/release-process.md)).
 Archives are unpacked as they are, so the module `path` is the binary's relative name.
 
 ## Binary
 
-- Release profile: `lto = "fat"`, `codegen-units = 1`, `strip = "symbols"`, `opt-level = 3`.
-- Static check: the Linux archives are static (no shared-library references). This is asserted in CI
-  (`ldd` / `file` on the unpacked binary, see [../build/bazel.md](../build/bazel.md) § How CI builds the
-  archives) and in the release checks (Layer 5, [../distribution/test-strategy.md](../distribution/test-strategy.md)).
+- Release profile: `lto = "fat"`, `codegen-units = 1`, `strip = "symbols"`, `opt-level = 3`. The
+  `strip_level` of every toolchain in `MODULE.bazel` sets the stripping; it does not rely on a default.
+- `tools/release/binary_format.py` checks a built core: CI runs it on each platform's binary, and a release runs
+  it on the packed archives. It reads the format itself, so it checks every platform on any machine.
+
+| | Allowed | Refused |
+|---|---|---|
+| ELF | Static, or static-pie with `.dynsym`, which it relocates itself with | `.symtab`, `.debug*`, a dynamic loader, any shared library |
+| Mach-O | The undefined symbols that the loader binds, `__mh_execute_header`, and `_rust_eh_personality`, which Zig's linker exports; `libSystem`, `libiconv`, `libc++`; a valid ad-hoc signature | Any other symbol, `__DWARF`, another library, a signature that does not match the bytes |
+| PE | The name of the `.pdb` file; the system DLLs in the script | A COFF symbol table, `.debug*`, another DLL, such as the C runtime |
 - A build's `--version` output and archive name use the same effective version input; a test asserts
   they agree.
 

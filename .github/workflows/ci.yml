@@ -68,11 +68,17 @@ jobs:
       - name: Build the binary
         run: |
           ./bazelw build //cli:redvig --config=ci --config=release --platforms=//platforms:macos_aarch64_zig
-          file -L bazel-bin/cli/redvig | tee /dev/stderr | grep -q "Mach-O 64-bit arm64 executable"
+          python3 tools/release/binary_format.py macos-arm64 bazel-bin/cli/redvig
+      # People can download it, so it has the files of a release archive.
+      - name: Add the licenses to the binary
+        run: |
+          mkdir out
+          cp bazel-bin/cli/redvig LICENSE NOTICE out/
+          python3 tools/licenses/notices.py licenses out/THIRD-PARTY-NOTICES.txt
       - uses: actions/upload-artifact@v7
         with:
           name: redvig-macos-on-linux
-          path: bazel-bin/cli/redvig
+          path: out/
           retention-days: 7
 
   cli:
@@ -157,16 +163,13 @@ jobs:
         if: runner.os == 'Windows'
         shell: cmd
         run: ${{ matrix.build }} --//cli:version_suffix=${{ needs.version.outputs.suffix }}
-      - name: Assert --version matches the effective version
+      # The checks of the release workflow: format, CPU, system libraries, and no symbols; then the
+      # version, a search, and an MCP session.
+      - name: Check the binary and run it
         shell: bash
         run: |
-          expected="${{ needs.version.outputs.version }}"
-          actual="$(${{ matrix.bin }} --version)"
-          if [ "$actual" != "$expected" ]; then
-            echo "expected --version '$expected', got '$actual'" >&2
-            exit 1
-          fi
-          echo "--version OK: $actual"
+          python3 tools/release/binary_format.py ${{ matrix.osarch }} ${{ matrix.bin }}
+          python3 tools/release/try_core.py ${{ matrix.bin }} "${{ needs.version.outputs.version }}"
       - name: Run the Windows install lane
         if: runner.os == 'Windows'
         timeout-minutes: 15
@@ -178,23 +181,18 @@ jobs:
           REDVIG_CI_REAL_REGISTRY: "1"
         run: |
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File dist\install\tests\windows_lane.ps1 -Installgen bazel-bin\cli\installgen.exe -RedvigExe bazel-bin\cli\redvig.exe -FakeCore bazel-bin\cli\testing\fake_core.exe -VersionFile bazel-bin\cli\effective_version.txt -TemplateSh dist\install\install.sh.tmpl -TemplatePs dist\install\install.ps1.tmpl
-      # The release profile (fat LTO, one codegen unit, symbols stripped,
-      # opt-level 3) must hold: the uploaded binary is asserted stripped.
-      - name: Assert the binary is stripped (Linux)
-        if: contains(matrix.runner, 'ubuntu')
+      # People can download it, so it has the files of a release archive.
+      - name: Add the licenses to the binary
         shell: bash
         run: |
-          out="$(file ${{ matrix.bin }})"
-          echo "$out"
-          ! echo "$out" | grep -qi "debug_info"
-      # NOTE: the artifact is intentionally the raw binary for now — the
-      # archive (binary + THIRD-PARTY-NOTICES.txt) is a packaging step in the
-      # archive-build PR; see specs/build/bazel.md §How CI builds the archives.
+          mkdir out
+          cp ${{ matrix.bin }} LICENSE NOTICE out/
+          python3 tools/licenses/notices.py licenses out/THIRD-PARTY-NOTICES.txt
       - name: Upload the binary
         uses: actions/upload-artifact@v7
         with:
           name: redvig-${{ needs.version.outputs.version }}-${{ matrix.osarch }}
-          path: ${{ matrix.bin }}
+          path: out/
           retention-days: 30
       - name: Upload test logs on failure
         if: failure()
