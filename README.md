@@ -1,6 +1,6 @@
 # redvig
 
-Static tools to boost AI coding. The website source for [redvig.dev](https://redvig.dev/) lives in [website/](website/).
+Static tools to boost AI coding. The website source for [redvig.dev](https://redvig.dev/) lives in [website/](website/), and the IntelliJ plugin in [intellij/](intellij/) ([specs/intellij/plugin.md](specs/intellij/plugin.md)).
 
 ## Build
 
@@ -11,6 +11,7 @@ Bazel builds the whole repository. You do not need to install it: run the commit
 ./bazelw build //website:site        # production site in bazel-bin/website/site/
 ./bazelw run //website:dev           # live-reload preview at http://localhost:1313/
 ./bazelw run //website:dev -- 8080   # preview on another port
+./bazelw build //intellij:plugin     # IntelliJ plugin in bazel-bin/intellij/redvig-intellij.zip
 ```
 
 Hugo is a pinned, checksum-verified release binary ([tools/hugo/extensions.bzl](tools/hugo/extensions.bzl)), and the layout refuses to render outside Bazel. The first run downloads Bazel and Hugo. Dev mode serves from memory, includes drafts, and rebuilds when files under `website/` change. See [specs/build/bazel.md](specs/build/bazel.md) for how the build is set up.

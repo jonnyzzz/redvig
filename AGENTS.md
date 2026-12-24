@@ -28,7 +28,23 @@
 - `cli/VERSION` contains only the base major version. CI appends a suffix once per candidate
   and shares the result across all runners. The release commit records it in
   `dist/install/release/version.txt` so later site builds can use the same value.
-- Java packaging and runtime integration are deferred.
+
+## JVM
+
+- JVM jars come from Maven into the `@jvm` repository, locked in `maven_install.json`. After changing
+  `maven.install` in `MODULE.bazel`, run `REPIN=1 ./bazelw run @jvm//:pin` and commit the lock file.
+
+## IntelliJ plugin
+
+- The plugin lives in `intellij/`; [specs/intellij/plugin.md](specs/intellij/plugin.md) is its contract
+  with the CLI. `./bazelw build //intellij:plugin` builds `bazel-bin/intellij/redvig-intellij.zip`.
+- Keep it minimal. It has a port file (`~/.redvig/ide/<pid>.json`), two endpoints (`GET /ide` and
+  `POST /execute` with a JAR), and the `RedvigScript` API. Prompts, agent tools, and `kotlinc` belong
+  in the CLI. Do not add an MCP server or new endpoints without a reason in the spec.
+- It bundles no libraries: HTTP is the JDK's `com.sun.net.httpserver`, and JSON is a small writer.
+  IntelliJ jars are compile-only. `//intellij:tests` checks that the ZIP holds only our classes.
+- It supports IntelliJ 2026.1 (build 261) and later. Keep `since-build` in `plugin.xml` and
+  `INTELLIJ_BUILD` in `MODULE.bazel` in step.
 
 ## Website
 

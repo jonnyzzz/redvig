@@ -1,0 +1,25 @@
+<idea-plugin>
+    <id>dev.redvig</id>
+    <name>redvig</name>
+    <version>0.1.0</version>
+    <vendor url="https://redvig.dev">redvig</vendor>
+    <!-- Keep since-build in step with INTELLIJ_BUILD in MODULE.bazel. -->
+    <idea-version since-build="261"/>
+
+    <description><![CDATA[
+    <p>redvig gives AI coding agents real IDE tools: the project model, typed refactors, inspections,
+    the debugger, and test runs.</p>
+    <p>This plugin opens a local API for the redvig CLI on 127.0.0.1 and writes its address and token
+    to <code>~/.redvig/ide/&lt;pid&gt;.json</code>. See <a href="https://redvig.dev">redvig.dev</a>.</p>
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <postStartupActivity implementation="dev.redvig.intellij.RedvigProjectActivity"/>
+    </extensions>
+
+    <applicationListeners>
+        <listener class="dev.redvig.intellij.RedvigAppListener" topic="com.intellij.ide.AppLifecycleListener"/>
+    </applicationListeners>
+</idea-plugin>

@@ -46,6 +46,9 @@ cli/                            Rust workspace: redvig (the core), installgen (t
                                 (the fake cores), VERSION (the base major version)
 dist/install/                   install.sh / install.ps1 templates, the module table, the `install_scripts` rule usage, the rendered outputs, their tests (//dist/install:*_test), and the committed `.sig` files (//dist/install/release:*)
 licenses/                       one CycloneDX file per third-party component + the licenses:*_test checks
+maven_install.json              Maven jars for @jvm, locked with hashes; CI fails when stale
+tools/kotlin/                   Kotlin toolchain: API 2.3 and JVM 21, the oldest IDE the plugin supports
+intellij/                       //intellij:plugin, //intellij:tests
 ```
 
 | Target | What it does |
@@ -62,6 +65,8 @@ licenses/                       one CycloneDX file per third-party component + t
 | `//dist/install:install.sh` / `//dist/install:install.ps1` | The rendered install scripts, from `dist/install/` by `//cli/installgen` via the `install_scripts` rule |
 | `//licenses:*_test` (shorthand for the tests in `//licenses`) | The CycloneDX 1.6 schema and required-fields checks on `licenses/*.cdx.json` |
 | `//dist/install:*_test` (shorthand for the tests in `//dist/install`) | The script-lane and lint tests on the rendered scripts (`sh -n`, shellcheck, PSScriptAnalyzer, Docker lanes) |
+| `//intellij:plugin` | The IntelliJ plugin ZIP, `bazel-bin/intellij/redvig-intellij.zip` ([plugin.md](../intellij/plugin.md)) |
+| `//intellij:tests` | Plugin tests: port file, HTTP API, posted-JAR execution, and ZIP layout |
 
 (The `//licenses:*_test` target lives in the target state here; the `licenses/BUILD.bazel` it needs —
 with an actual `*_test` rule, not just the committed filegroup — lands with the first implementation PR,
@@ -212,6 +217,21 @@ the publication commit for subsequent Pages builds.
 
 On Linux, the unpacked binary is also asserted static — `ldd` / `file` on the unpacked binary — before
 it is packaged (this is the `ldd` / `file` check named in [rust.md](../cli/rust.md)).
+
+## The JVM
+
+The IntelliJ plugin is the first JVM code. `MODULE.bazel` adds `rules_java`, `rules_kotlin`, and
+`rules_jvm_external`:
+
+- Maven jars go into the `@jvm` repository (not `@maven`, which other modules also add to). They are
+  locked with hashes in `maven_install.json`. After changing `maven.install`, run
+  `REPIN=1 ./bazelw run @jvm//:pin` and commit the lock file.
+- IntelliJ Platform modules come from `https://www.jetbrains.com/intellij-repository/releases`, at the
+  build in `INTELLIJ_BUILD`. They are about 110 jars: compile-only, never packaged.
+- `.bazelrc` uses a JDK 21 that Bazel downloads (`remotejdk_21`), not the machine's `JAVA_HOME`.
+- `//tools/kotlin:toolchain` sets Kotlin API and language version 2.3 and JVM target 21, so the plugin
+  uses nothing newer than the oldest IDE it supports.
+- In IntelliJ IDEA, open the repository with the JetBrains Bazel plugin.
 
 ## CI
 

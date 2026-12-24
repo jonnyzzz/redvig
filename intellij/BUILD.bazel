@@ -1,0 +1,56 @@
+load("@rules_kotlin//kotlin:jvm.bzl", "kt_jvm_library", "kt_jvm_test")
+
+# The redvig IntelliJ plugin: a local API for the CLI (specs/intellij/plugin.md).
+#   //intellij:plugin       the installable plugin, bazel-bin/intellij/redvig-intellij.zip
+#   //intellij:tests        API, port file, JSON, and plugin layout tests (no IDE needed)
+
+# Compile-only: the IDE provides these at runtime, and the plugin ZIP never contains them.
+INTELLIJ = [
+    "@jvm//:com_jetbrains_intellij_platform_core",
+    "@jvm//:com_jetbrains_intellij_platform_core_impl",
+    "@jvm//:com_jetbrains_intellij_platform_ide_core",
+    "@jvm//:com_jetbrains_intellij_platform_util",
+    "@jvm//:com_jetbrains_intellij_platform_util_class_loader",
+    "@jvm//:org_jetbrains_intellij_deps_kotlinx_kotlinx_coroutines_core_jvm",
+]
+
+kt_jvm_library(
+    name = "lib",
+    srcs = glob(["src/main/kotlin/**/*.kt"]),
+    resource_strip_prefix = "intellij/src/main/resources",
+    resources = glob(["src/main/resources/**"]),
+    deps = INTELLIJ,
+)
+
+# IntelliJ's plugin layout: <plugin>/lib/*.jar. Only our own classes and plugin.xml go in.
+genrule(
+    name = "plugin",
+    srcs = [":lib.jar"],
+    outs = ["redvig-intellij.zip"],
+    cmd = "$(location @bazel_tools//tools/zip:zipper) c $@ redvig/lib/redvig.jar=$(location :lib.jar)",
+    tools = ["@bazel_tools//tools/zip:zipper"],
+)
+
+# Scripts the tests post to /execute, built into their own JAR as the CLI would.
+kt_jvm_library(
+    name = "test_scripts",
+    testonly = True,
+    srcs = glob(["src/testScripts/kotlin/**/*.kt"]),
+    deps = [":lib"] + INTELLIJ,
+)
+
+kt_jvm_test(
+    name = "tests",
+    srcs = glob(["src/test/kotlin/**/*.kt"]),
+    data = [
+        ":plugin",
+        ":test_scripts.jar",
+    ],
+    jvm_flags = [
+        "-Dredvig.test.plugin=$(rootpath :plugin)",
+        "-Dredvig.test.scripts=$(rootpath :test_scripts.jar)",
+    ],
+    associates = [":lib"],
+    test_class = "dev.redvig.intellij.AllTests",
+    deps = ["@jvm//:junit_junit"] + INTELLIJ,
+)

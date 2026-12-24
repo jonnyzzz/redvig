@@ -1,0 +1,28 @@
+package dev.redvig.intellij
+
+import java.nio.file.Path
+import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PluginZipTest {
+    private val zip = Path.of(System.getProperty("redvig.test.plugin"))
+
+    @Test
+    fun `holds one jar with plugin xml and only our classes`() {
+        ZipFile(zip.toFile()).use { plugin ->
+            val files = plugin.entries().asSequence().filter { !it.isDirectory }.map { it.name }.toList()
+            assertEquals(listOf("redvig/lib/redvig.jar"), files)
+
+            val entries = ZipInputStream(plugin.getInputStream(plugin.getEntry(files.single()))).use { jar ->
+                generateSequence { jar.nextEntry }.map { it.name }.toList()
+            }
+            assertTrue(entries.toString(), "META-INF/plugin.xml" in entries)
+            assertTrue(entries.toString(), "dev/redvig/intellij/api/RedvigScript.class" in entries)
+            val foreign = entries.filter { it.endsWith(".class") && !it.startsWith("dev/redvig/") }
+            assertEquals("classes the IDE already provides", emptyList<String>(), foreign)
+        }
+    }
+}
