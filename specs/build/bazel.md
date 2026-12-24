@@ -67,6 +67,7 @@ intellij/                       //intellij:plugin, //intellij:module, //intellij
 | `//dist/install:*_test` (shorthand for the tests in `//dist/install`) | The script-lane and lint tests on the rendered scripts (`sh -n`, shellcheck, PSScriptAnalyzer, Docker lanes) |
 | `//intellij:plugin` | The IntelliJ plugin ZIP, `bazel-bin/intellij/redvig-intellij.zip` ([plugin.md](../intellij/plugin.md)) |
 | `//intellij:tests` | Plugin tests: signatures, socket, port file, execution, and ZIP layout |
+| `//intellij:runtime_tests` | Tests of the script helpers that need no IDE ([script-api.md](../intellij/script-api.md)) |
 | `//intellij:shellcheck` | shellcheck on the scripts in `intellij/smoke/`, tagged `requires-shellcheck` |
 
 (The `//licenses:*_test` target lives in the target state here; the `licenses/BUILD.bazel` it needs —
