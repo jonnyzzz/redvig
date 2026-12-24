@@ -84,6 +84,7 @@ expect() {
 expect 'code sees the project' 0 'hello demo' -e 'println("hello " + project.name)'
 expect 'a compile error points at the line' 1 'Script.kt:2:1: error' -e 'val a = 1
 missing()'
+expect 'and at the column, behind an import' 1 'Script.kt:1:24: error' -e 'import java.util.Date; missing()'
 expect 'an exception has its stack trace' 1 'IllegalStateException: boom' -e 'error("boom")'
 expect 'long code is cancelled' 1 'cancelled after' --timeout 15 -e 'delay(100000)'
 
@@ -106,8 +107,91 @@ K
 expect 'a rename refactoring' 0 'usages: 1' "$work/rename.kt"
 grep -q 'new Greeter().welcome()' "$project/src/demo/Main.java" || fail 'the rename did not change the caller'
 
+# The helpers of a script (specs/intellij/script-api.md).
+cat > "$project/src/demo/Bad.java" <<'J'
+package demo;
+class Bad {
+    int f(int x) { x = x; return x; }
+}
+J
+printf 'one\r\ntwo\r\n' > "$project/crlf.txt"
+cat > "$work/helpers.kt" <<'K'
+import com.intellij.openapi.util.Disposer
+import java.nio.file.Files
+import java.nio.file.Path
+
+val base = Path.of(project.basePath!!)
+val crlf = base.resolve("crlf.txt")
+Disposer.register(disposable) { Files.writeString(base.resolve("disposed"), "") }
+
+// Files that change outside of the IDE.
+val note = base.resolve("note.txt")
+Files.writeString(note, "one")
+check(findProjectFile("note.txt")!!.length == 3L)
+Files.writeString(note, "three")
+check(String(findFile(note.toString())!!.contentsToByteArray()) == "three")
+Files.delete(note)
+check(findProjectFile("note.txt") == null)
+check(findProjectFiles("src/**/G*.java").map { it.name } == listOf("Greeter.java"))
+check(findProjectPsiFile("src/demo/Greeter.java")!!.language.id == "JAVA")
+
+// Documents, and files that the IDE does not know yet.
+val document = readAction { FileDocumentManager.getInstance().getDocument(findProjectFile("src/demo/Bad.java")!!)!! }
+writeCommandAction(project, "Edit") { document.insertString(0, "// edited\n") }
+Files.writeString(base.resolve("src/demo/New.java"), "package demo; class New {}")
+syncDocuments()
+check(Files.readString(base.resolve("src/demo/Bad.java")).startsWith("// edited"))
+check(smartReadAction { FilenameIndex.getVirtualFilesByName("New.java", projectScope()).size } == 1)
+
+// Waiting.
+val dumb = DumbService.getInstance(project)
+dumb.queueTask(object : DumbModeTask() {
+    override fun performInDumbMode(indicator: com.intellij.openapi.progress.ProgressIndicator) = Thread.sleep(1000)
+})
+while (!dumb.isDumb) delay(10)
+waitForSmartMode()
+check(!dumb.isDumb)
+awaitConfiguration()
+
+// Inspections.
+val bad = findProjectFile("src/demo/Bad.java")!!
+val problems = runInspectionsDirectly(bad)
+check("SillyAssignment" in problems && problems.failedTools.isEmpty()) { problems }
+check(runInspectionsDirectly(bad.parent).failedTools.size == 1)
+withContext(Dispatchers.EDT) { FileEditorManager.getInstance(project).openFile(bad, true) }
+check(getHighlightsWhenReady(bad).any { "assigned to itself" in it.description }) { "no highlights" }
+
+// Patches.
+val diff = """
+--- a/crlf.txt
++++ b/crlf.txt
+@@ -5,2 +5,2 @@
+ one
+-two
++TWO
+--- /dev/null
++++ b/new/n.txt
+@@ -0,0 +1 @@
++first
+""".trim()
+applyPatch(diff, dryRun = true)
+check("two" in Files.readString(crlf))
+check(applyPatch(diff).map { it.change } == listOf("changed", "created"))
+check(Files.readString(crlf) == "one\r\nTWO\r\n" && Files.readString(base.resolve("new/n.txt")).trim() == "first")
+val wrong = "--- a/crlf.txt\n+++ b/crlf.txt\n@@ -1 +1 @@\n-one\n+eins\n--- a/new/n.txt\n+++ b/new/n.txt\n@@ -1 +1 @@\n-second\n+zwei\n"
+check("n.txt: @@ -1" in runCatching { applyPatch(wrong) }.exceptionOrNull()!!.message!!)
+check(Files.readString(crlf).startsWith("one"))
+
+data class Row(val name: String, val size: Int)
+printToon(listOf(Row("a", 1), Row("b", 2)))
+K
+expect 'the script helpers' 0 '[2]{name,size}:
+  a,1
+  b,2' "$work/helpers.kt"
+[ -e "$project/disposed" ] || fail 'the disposable of the script was not disposed'
+
 # The same command over MCP.
-request='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ide","arguments":{"args":["run","-e","println(6 * 7)"],"cwd":"'$project'"}}}'
+request='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ide","arguments":{"args":["run","-e","progress(1); println(6 * 7)"],"cwd":"'$project'"}}}'
 answer=$(printf '%s\n' "$request" | REDVIG_NO_UPDATE=1 "$redvig" mcp)
 case "$answer" in *'"isError":false'*) ;; *) fail "MCP: $answer" ;; esac
 case "$answer" in *'"text":"42\n"'*) echo 'OK: MCP' ;; *) fail "MCP: $answer" ;; esac

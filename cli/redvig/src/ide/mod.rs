@@ -27,12 +27,19 @@ Usage: ide [list]
   run      compile Kotlin and run it inside the IDE, with all of its API
 
 The code is the body of a suspend function on a background thread. In scope:
-  project         the open project (chosen by --project, or by the working directory)
-  println(value)  prints to the output of this command
-Start with import lines if you need any; com.intellij.openapi.application.*,
-com.intellij.openapi.project.*, and kotlinx.coroutines.* are already imported.
-Read the project model and PSI inside readAction { }, change them inside
-writeCommandAction or writeAction { }, and use withContext(Dispatchers.EDT) { } for UI.
+  project                             the open project (--project, or the working directory)
+  println printJson printCsv printToon printException progress     output
+  readAction { } smartReadAction { } writeAction { }               access to PSI and files
+  findFile findPsiFile findProjectFile findProjectPsiFile findProjectFiles(glob)
+  projectScope() allScope()           search scopes
+  waitForSmartMode() awaitConfiguration() syncDocuments()          waiting
+  runInspectionsDirectly(file)        problems by inspection
+  applyPatch(diff)                    apply a unified diff, all of it or nothing
+  disposable                          disposed when the code ends
+Start with import lines if you need any. Already imported: com.intellij.openapi.
+{application,command,editor,fileEditor,project,vfs}.*, com.intellij.psi.{,search.,
+search.searches.,util.}*, and kotlinx.coroutines.*.
+Use withContext(Dispatchers.EDT) { } for UI.
 Example:
   ide run -e 'println(readAction { com.intellij.openapi.roots.ProjectRootManager.getInstance(project).contentRoots.toList() })'
 Exit codes: 0 done, 1 the code did not compile or threw, 2 nothing was run.
@@ -295,6 +302,11 @@ fn stream(events: wire::Events, deadline: Instant, timeout: u64, io: &mut Io) ->
             "error" | "rejected" => {
                 let _ = writeln!(io.err, "{}", event.text.trim_end());
                 return Ok(1);
+            }
+            // In MCP the answer comes at the end, where progress says nothing.
+            "progress" if io.stdin.is_none() => {}
+            "progress" | "warning" => {
+                let _ = writeln!(io.err, "{}", event.text.trim_end());
             }
             // Heartbeats, and events of a newer plugin.
             _ => {}
