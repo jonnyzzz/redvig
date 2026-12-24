@@ -199,10 +199,14 @@ act 'a screenshot has the points of components' 0 'ActionButton "Search Everywhe
 [ "$(head -c 4 "$work/demo.png" | tail -c 3)" = PNG ] || fail 'the screenshot is not a PNG'
 act 'a wrong window' 1 'no window w-0 is open' screenshot --window w-0
 act 'a wrong step' 1 "bad input step 'jump:1'" input --window "$frame" 'press:ESC, jump:1'
-act 'keys open a popup' 0 'sent 2 steps' input --window "$frame" 'press:CTRL+N, delay:1500'
-act 'keys go to the popup' 0 'sent 4 steps' input --window "$frame" 'type:Greeter, delay:2500, press:ENTER, delay:1500'
-expect 'the keys opened a file' 0 'Greeter.java' \
-  -e 'println(com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project).selectedFiles.toList())'
+# Again if needed: the IDE opens a tab of its own, such as "Trial", at any time, and that closes the popup.
+opened='println(com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project).selectedFiles.toList())'
+for try in 1 2 3; do
+  act "keys open a popup, try $try" 0 'sent 4 steps' input --window "$frame" 'press:ESC, delay:300, press:CTRL+N, delay:1500'
+  act 'keys go to the popup' 0 'sent 4 steps' input --window "$frame" 'type:Greeter, delay:2500, press:ENTER, delay:1500'
+  case "$(cd "$project" && "$redvig" ide run -e "$opened" 2>&1)" in *Greeter.java*) break ;; esac
+done
+expect 'the keys opened a file' 0 'Greeter.java' -e "$opened"
 
 # Opening a project. The IDE started without the trust question, so turn it on first.
 act 'an open project' 0 'already open: project demo' open "$project"
