@@ -15,6 +15,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use crate::cancel::Cancel;
 use crate::ide;
 use crate::index::{self, Index, Snapshot, git_root, manifest};
 
@@ -63,16 +64,18 @@ pub struct Out<'a> {
     left: usize,
     pub cut: bool,
     closed: bool,
+    /// Set in an MCP call: the client can cancel it.
+    pub cancel: Cancel,
 }
 
 impl<'a> Out<'a> {
     pub fn new(to: &'a mut dyn Write, limit: usize) -> Self {
-        Out { to, left: limit, cut: false, closed: false }
+        Out { to, left: limit, cut: false, closed: false, cancel: Cancel::default() }
     }
 
     /// Whether more is wanted.
     pub fn write(&mut self, bytes: &[u8]) -> bool {
-        if self.closed || self.cut {
+        if self.closed || self.cut || self.cancel.cancelled() {
             return false;
         }
         let part = &bytes[..bytes.len().min(self.left)];
