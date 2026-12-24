@@ -1,0 +1,5 @@
+# The IntelliJ IDEA releases for Linux x64 that CI tests with: name, version, URL, SHA-256. `ide.sh` reads them.
+# `oldest` is the first release that since-build in plugin.xml allows. Move `current` on when a new IDE is out;
+# licenses/intellij-idea.cdx.json names its version.
+oldest 2026.1 https://download.jetbrains.com/idea/idea-2026.1.tar.gz f57d3dba9970c774cf377583629aea540418e677ec6365570e76dea9cb2f3f9b
+current 2026.3.2 https://download.jetbrains.com/idea/idea-2026.3.2.tar.gz c19461659dc07ec581cb4e43b8ad1849a4242bd90b574395187748cc1e879070

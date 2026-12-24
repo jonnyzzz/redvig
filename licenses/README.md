@@ -98,6 +98,7 @@ component in `metadata.component` and carries the full license text. The format 
 | [rules_jvm_external.cdx.json](rules_jvm_external.cdx.json) | rules_jvm_external 7.2 (Bazel rules that fetch the locked Maven jars) | Apache-2.0 | `build-tool` |
 | [kotlin.cdx.json](kotlin.cdx.json) | kotlin 2.4.21 (The Kotlin compiler that builds the IDE plugin. Users' code is compiled by the compiler of their IDE) | Apache-2.0 | `build-tool` |
 | [intellij-platform.cdx.json](intellij-platform.cdx.json) | intellij-platform 261.27258.169 (The IntelliJ Platform modules, and the libraries that they need, that the IDE plugin is compiled against. Never packaged: the IDE provides them) | Apache-2.0 | `build-tool` |
+| [intellij-idea.cdx.json](intellij-idea.cdx.json) | IntelliJ IDEA 2026.3.2 and 2026.1 (the IDEs that CI tests the IDE plugin in, `intellij/smoke/ides.txt`) | JetBrains User Agreement 2.0 | `build-tool` |
 | [junit.cdx.json](junit.cdx.json) | junit 4.13.2 (The test framework of the IDE plugin's tests) | EPL-1.0 | `build-tool` |
 | [hamcrest-core.cdx.json](hamcrest-core.cdx.json) | hamcrest-core 1.3 (Matchers, used by JUnit 4) | BSD-3-Clause | `build-tool` |
 | [zulu-jdk.cdx.json](zulu-jdk.cdx.json) | zulu-jdk 21.52.15+21.0.12 (The Azul Zulu build of OpenJDK 21 that runs the Kotlin compiler and the IDE plugin's tests) | GPL-2.0-only WITH Classpath-exception-2.0 | `build-tool` |
