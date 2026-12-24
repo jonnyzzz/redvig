@@ -1,4 +1,4 @@
-# redvig-release: script=install.ps1 script-id=2e00a8088f31110178e956cbe637124bc0cd6b4a9443ad7831103477c2e287ff
+# redvig-release: script=install.ps1 script-id=890d468b457db62a205b4a289c79247051c048d29f655caa1f82b838fdd00ab6
 $ErrorActionPreference = 'Stop'
 $ProgressPreferencePrev = $ProgressPreference
 $ProgressPreference = 'SilentlyContinue'
@@ -8,7 +8,7 @@ try {
     Set-StrictMode -Version Latest
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-    $Version = '0.3.1-g17350f037d85'
+    $Version = '0.4.1-g42afcb7267b3'
 
     function Write-Log([string]$m) { [Console]::Error.WriteLine("$m") }
     function Fail([string]$m) { Write-Log "ERROR: $m"; exit 1 }
@@ -57,12 +57,12 @@ try {
     # -- module table (baked at release time) --
 $Table = @{
   'windows-x64' = @(
-    @{ id = 'redvig'; version = '0.3.1-g17350f037d85'; url = 'https://github.com/jonnyzzz/redvig/releases/download/v0.3.1-g17350f037d85/redvig-0.3.1-g17350f037d85-windows-x64.zip'; sha256 = '233cbdabb9001dbd60b5f89c59733d884ca2caa6f09a3a86a52809a451ec1187'; format = 'zip'; path = 'redvig.exe'; license = '' }
-    @{ id = 'intellij'; version = '0.3.1-g17350f037d85'; url = 'https://github.com/jonnyzzz/redvig/releases/download/v0.3.1-g17350f037d85/redvig-intellij-0.3.1-g17350f037d85.zip'; sha256 = '293db86df45d6b91d2cc9a786872262762c34e0bf5689c2d5f2b7c2fdc58fa8f'; format = 'zip'; path = 'redvig/lib/redvig.jar'; license = '' }
+    @{ id = 'redvig'; version = '0.4.1-g42afcb7267b3'; url = 'https://github.com/jonnyzzz/redvig/releases/download/v0.4.1-g42afcb7267b3/redvig-0.4.1-g42afcb7267b3-windows-x64.zip'; sha256 = '321e94b1cf91d6beaf0655a406050f8d300c3550f3c1a143d4f4c5e9a2be4cfa'; format = 'zip'; path = 'redvig.exe'; license = '' }
+    @{ id = 'intellij'; version = '0.4.1-g42afcb7267b3'; url = 'https://github.com/jonnyzzz/redvig/releases/download/v0.4.1-g42afcb7267b3/redvig-intellij-0.4.1-g42afcb7267b3.zip'; sha256 = 'aeefc8925a2eb09afe98d569e56435a36325d8bf95b1fbbabe0a30914f62c6f5'; format = 'zip'; path = 'redvig/lib/redvig.jar'; license = '' }
   )
   'windows-arm64' = @(
-    @{ id = 'redvig'; version = '0.3.1-g17350f037d85'; url = 'https://github.com/jonnyzzz/redvig/releases/download/v0.3.1-g17350f037d85/redvig-0.3.1-g17350f037d85-windows-arm64.zip'; sha256 = 'e086f79dad25bb398e137c701085951dabc475da2277c9f4e5f1b75eebde42ed'; format = 'zip'; path = 'redvig.exe'; license = '' }
-    @{ id = 'intellij'; version = '0.3.1-g17350f037d85'; url = 'https://github.com/jonnyzzz/redvig/releases/download/v0.3.1-g17350f037d85/redvig-intellij-0.3.1-g17350f037d85.zip'; sha256 = '293db86df45d6b91d2cc9a786872262762c34e0bf5689c2d5f2b7c2fdc58fa8f'; format = 'zip'; path = 'redvig/lib/redvig.jar'; license = '' }
+    @{ id = 'redvig'; version = '0.4.1-g42afcb7267b3'; url = 'https://github.com/jonnyzzz/redvig/releases/download/v0.4.1-g42afcb7267b3/redvig-0.4.1-g42afcb7267b3-windows-arm64.zip'; sha256 = 'bd067b4ab9f92797de264542eb6282f54541464e00c591b28b8091f6f061aa5c'; format = 'zip'; path = 'redvig.exe'; license = '' }
+    @{ id = 'intellij'; version = '0.4.1-g42afcb7267b3'; url = 'https://github.com/jonnyzzz/redvig/releases/download/v0.4.1-g42afcb7267b3/redvig-intellij-0.4.1-g42afcb7267b3.zip'; sha256 = 'aeefc8925a2eb09afe98d569e56435a36325d8bf95b1fbbabe0a30914f62c6f5'; format = 'zip'; path = 'redvig/lib/redvig.jar'; license = '' }
   )
 }
 
@@ -144,7 +144,7 @@ $Table = @{
     $env:REDVIG_MODULES = ($modIds -join ' ')
     # The script ID goes only to that one child; the generator fills the
     # literal in the same pass as the header, so the two always match.
-    [Environment]::SetEnvironmentVariable('REDVIG_INSTALL_SCRIPT_ID', '2e00a8088f31110178e956cbe637124bc0cd6b4a9443ad7831103477c2e287ff', 'Process')
+    [Environment]::SetEnvironmentVariable('REDVIG_INSTALL_SCRIPT_ID', '890d468b457db62a205b4a289c79247051c048d29f655caa1f82b838fdd00ab6', 'Process')
     try {
       $null | & $absPaths[$coreId] install redvig
       $exitCode = $LASTEXITCODE
