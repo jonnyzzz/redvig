@@ -50,7 +50,7 @@ python3 benchmarks/search/bench.py --redvig bazel-bin/cli/redvig \
 The committed run used the macOS binary of release 0.3.1 and took 12 minutes, 9 of them for intellij-community.
 
 The Mac was on mains power and not idle: other builds and a virtual machine ran at the same time. Sampled every 20
-seconds, they used 1 to 8 of the 18 cores, 2 to 3 in the median. The load averages in the table include the
+seconds, they used 1 to 8 of the 18 cores, about 3 in the median. The load averages in the table include the
 benchmark itself.
 
 Three earlier complete runs, with release 0.2.1, on battery and with more other work, are not shown because they
@@ -61,8 +61,8 @@ a rough size, not as a constant.
 What the tables show:
 
 - redvig gains most when the text is rare or absent, and less when most files match.
-- It gains little or nothing when the regex has no fixed text to look up in the index. In kubernetes it is slower
-  than ripgrep then.
+- A regex without fixed text to look up in the index gains little in keycloak and linux, and is slower than ripgrep
+  in kubernetes. In intellij-community it takes half the time.
 - Listing files is slower than ripgrep in intellij-community.
 - The first query without an index takes longer than ripgrep takes for the same query, since it builds the index.
 
