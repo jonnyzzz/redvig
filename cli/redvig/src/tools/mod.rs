@@ -6,6 +6,7 @@ mod engine;
 mod find;
 mod posix;
 mod search;
+mod symbols;
 mod tree;
 mod view;
 
@@ -43,6 +44,11 @@ pub const TOOLS: &[Tool] = &[
     Tool { name: "tail", summary: "print the end of files", help: view::TAIL_HELP, run: view::tail },
     Tool { name: "sed", summary: "print chosen lines of files", help: view::SED_HELP, run: view::sed },
     Tool { name: "wc", summary: "count lines, words, and bytes", help: view::WC_HELP, run: view::wc },
+    Tool { name: "outline", summary: "list the declarations of a source file", help: symbols::OUTLINE_HELP, run: symbols::outline },
+    Tool { name: "symbols", summary: "find declarations by name", help: symbols::SYMBOLS_HELP, run: symbols::symbols },
+    Tool { name: "def", summary: "find where a name is declared", help: symbols::DEF_HELP, run: symbols::def },
+    Tool { name: "refs", summary: "find the uses of a name", help: symbols::REFS_HELP, run: symbols::refs },
+    Tool { name: "package", summary: "list packages, or the files and imports of one", help: symbols::PACKAGE_HELP, run: symbols::package },
     Tool { name: "index", summary: "build, show, or delete the index of a repository", help: INDEX_HELP, run: index_command },
     Tool { name: "ide", summary: "run Kotlin inside a running JetBrains IDE", help: ide::HELP, run: ide::ide },
 ];

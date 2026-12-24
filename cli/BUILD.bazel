@@ -9,7 +9,7 @@ _CORE_DATA = [
     "VERSION",
     "//distribution:allowed_signers",
     "//intellij:keys/dev.hex",
-]
+] + glob(["redvig/src/symbols/languages/*.scm"])
 
 _CORE_DEPS = [
     "@crates//:ed25519-dalek",
@@ -26,6 +26,10 @@ _CORE_DEPS = [
     "@crates//:regex-syntax",
     "@crates//:serde_json",
     "@crates//:sha2",
+    "@crates//:tree-sitter",
+    "@crates//:tree-sitter-c",
+    "@crates//:tree-sitter-java",
+    "@crates//:tree-sitter-language",
 ]
 
 # The two build flags from specs/cli/rust.md (issue #8):

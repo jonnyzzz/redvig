@@ -517,7 +517,7 @@ fn mcp_runs_the_same_commands() {
     request("initialize", json!({ "protocolVersion": "2025-11-25" }));
     let list = request("tools/list", json!({}));
     let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["rg", "grep", "find", "ls", "cat", "head", "tail", "sed", "wc", "index", "ide"]);
+    assert_eq!(names, ["rg", "grep", "find", "ls", "cat", "head", "tail", "sed", "wc", "outline", "symbols", "def", "refs", "package", "index", "ide"]);
     for name in names {
         assert!(repo.ok(&[name, "--help"]).contains("Usage:"), "{name}");
     }

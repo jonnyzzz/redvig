@@ -1,0 +1,781 @@
+//! `outline`, `symbols`, `def`, `refs`, and `package` (specs/cli/symbols.md).
+//!
+//! tree-sitter knows syntax and no types. So `def` gives candidates and says
+//! why each one is a candidate, and never that one is the right one.
+
+use std::collections::{BTreeMap, HashMap};
+use std::ffi::OsString;
+use std::io::{ErrorKind, Write};
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+
+use grep_matcher::Matcher;
+use grep_regex::RegexMatcherBuilder;
+use lexopt::Arg::{Long, Short, Value};
+use rayon::prelude::*;
+
+use super::{Context, Io, reason, text, tree, unsupported};
+use crate::index::manifest::order;
+use crate::index::{bytes_path, git_root, path_bytes};
+use crate::symbols::extract::{Extractor, Parsed};
+use crate::symbols::languages::{self, Imports, LANGUAGES};
+use crate::symbols::table::{self, Around, BODY, Kind, LEFT_OUT, NONE, PRIVATE, RefKind, WILDCARD};
+use crate::symbols::{Part, Symbols};
+
+pub const OUTLINE_HELP: &str = "\
+Usage: outline FILE
+The package and the declarations of a Java or C file, nested, each with its lines:
+  37-41:   public UserModel getUserById(RealmModel realm, String id)
+Read from the syntax, so a file with errors or unusual macros can lack some.
+";
+pub const SYMBOLS_HELP: &str = "\
+Usage: symbols [OPTIONS] REGEX [PATH...]
+Declarations whose name matches, in the whole Git repository or below PATH (Java and C):
+  PATH:LINE: KIND QUALIFIED.NAME: SIGNATURE
+  -i           ignore case
+  -k KIND,...  class interface enum record annotation struct union type
+               method constructor function macro field constant variable
+  -p PACKAGE   in this package or below it; for C, a directory
+  -t LANGUAGE  java or c
+The regex matches a part of the name: '^User.*Provider$' for the whole name.
+";
+pub const DEF_HELP: &str = "\
+Usage: def NAME | FILE:LINE:COL | FILE:LINE
+Where a name is declared, in the whole Git repository (Java and C). NAME may be qualified: UserProvider.getUserById.
+From a place in a file, the candidates are in this order, and each says which it is:
+  [same file]  [imported]  [same package]  [wildcard import]  [elsewhere]  [private there]
+Names are matched, not types: more than one candidate means that the syntax alone cannot tell. COL counts bytes from 1.
+";
+pub const REFS_HELP: &str = "\
+Usage: refs [-k KIND,...] NAME | FILE:LINE:COL | FILE:LINE [PATH...]
+Uses of a name, in the whole Git repository or below PATH (Java and C):
+  PATH:LINE: KIND in DECLARATION: SOURCE LINE
+  -k KIND,...  call type inherit import other
+Names are matched, not types: another declaration of the same name has its uses here too. Uses inside C macros
+are not found, and local variables are left out.
+";
+pub const PACKAGE_HELP: &str = "\
+Usage: package [NAME]
+Without NAME, all packages with their number of source files (Java and C; for C, the directories).
+With it, the files of the package, and what they import.
+";
+
+/// The bytes of a source line or a signature that are shown.
+const MAX_TEXT: usize = 200;
+/// Candidates that `def` shows for a place in a file.
+const MAX_CANDIDATES: usize = 20;
+
+/// A command that answered, or why it could not.
+type Answer<T> = Result<T, String>;
+
+/// The repository of a command, and how its paths are shown.
+struct Repository {
+    root: PathBuf,
+    /// The working directory, relative to the root; `None` outside of it.
+    cwd: Option<Vec<u8>>,
+}
+
+impl Repository {
+    /// The repository around a directory, or that directory alone.
+    fn around(cx: &Context, dir: &Path) -> Repository {
+        let root = git_root(dir).unwrap_or(dir).to_path_buf();
+        let cwd = cx.cwd.strip_prefix(&root).ok().map(path_bytes);
+        Repository { root, cwd }
+    }
+
+    /// Shows a path as the other commands accept it: from the working directory.
+    fn show(&self, path: &[u8]) -> Vec<u8> {
+        let Some(cwd) = &self.cwd else { return path_bytes(&self.root.join(bytes_path(path))) };
+        if cwd.is_empty() {
+            return path.to_vec();
+        }
+        let dirs: Vec<&[u8]> = cwd.split(|b| *b == b'/').collect();
+        let parts: Vec<&[u8]> = path.split(|b| *b == b'/').collect();
+        let same = dirs.iter().zip(&parts[..parts.len() - 1]).take_while(|(a, b)| a == b).count();
+        let up = std::iter::repeat_n(&b".."[..], dirs.len() - same);
+        up.chain(parts[same..].iter().copied()).collect::<Vec<_>>().join(&b'/')
+    }
+
+    /// A path argument, relative to the root.
+    fn relative(&self, cx: &Context, arg: &OsString) -> Answer<Vec<u8>> {
+        let path = tree::real_path(&cx.cwd.join(arg)).and_then(|p| std::fs::metadata(&p).map(|_| p));
+        let path = path.map_err(|e| format!("{}: {}", arg.to_string_lossy(), reason(&e)))?;
+        path.strip_prefix(&self.root).map(path_bytes).map_err(|_| format!("{} is in another repository", arg.to_string_lossy()))
+    }
+
+    /// Asks the symbols. `ask` must not print: a damaged index is built again,
+    /// and then it is asked again.
+    fn ask<T>(&self, cx: &Context, io: &Io, ask: impl Fn(&Symbols) -> T) -> Answer<(Symbols, T)> {
+        let cancel = io.out.cancel.clone();
+        let stop = move || cancel.cancelled();
+        let git = self.root.join(".git").exists();
+        for attempt in 0..3 {
+            // What stays damaged is answered from the disk.
+            let snapshot = if git && attempt < 2 { cx.snapshot(&self.root) } else { None };
+            let symbols = match Symbols::open(&self.root, snapshot.as_deref(), &stop) {
+                Ok(s) => s,
+                Err(e) if e.kind() == ErrorKind::Interrupted => return Err(e.to_string()),
+                Err(_) if attempt < 2 => continue,
+                Err(e) => return Err(reason(&e)),
+            };
+            let answer = ask(&symbols);
+            if !symbols.damaged() {
+                return Ok((symbols, answer));
+            }
+            symbols.repair();
+        }
+        Err("the symbols could not be read".into())
+    }
+}
+
+/// The filters on files.
+#[derive(Default)]
+struct Files {
+    paths: Vec<Vec<u8>>,
+    package: Option<String>,
+    language: Option<usize>,
+}
+
+impl Files {
+    fn keep(&self, part: &Part, file: usize) -> bool {
+        if self.paths.is_empty() && self.package.is_none() && self.language.is_none() {
+            return true;
+        }
+        let record = part.table.file(file);
+        if self.language.is_some() && record.language() != self.language {
+            return false;
+        }
+        if let Some(wanted) = &self.package {
+            let package = part.package(file, &record);
+            let rest = package.strip_prefix(wanted.as_bytes());
+            if !rest.is_some_and(|r| matches!(r.first(), None | Some(b'.' | b'/'))) {
+                return false;
+            }
+        }
+        let path = if self.paths.is_empty() { vec![] } else { part.path(file) };
+        let below = |p: &Vec<u8>| p.is_empty() || path.strip_prefix(&p[..]).is_some_and(|r| matches!(r.first(), None | Some(b'/')));
+        self.paths.is_empty() || self.paths.iter().any(below)
+    }
+}
+
+/// A line of the answer: a place, and what stands around its text.
+struct Hit {
+    part: usize,
+    file: usize,
+    offset: usize,
+    /// After the line number.
+    label: String,
+    /// What is shown of the source: a range, or the whole line.
+    text: Option<Range<usize>>,
+    tag: &'static str,
+}
+
+fn show_bytes(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// A piece of source as one short line.
+fn one_line(bytes: &[u8]) -> String {
+    let start = &bytes[..bytes.len().min(MAX_TEXT * 4)];
+    let mut out = String::new();
+    for word in String::from_utf8_lossy(start).split_whitespace() {
+        if out.len() + word.len() > MAX_TEXT {
+            out.push_str(" ...");
+            break;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    out
+}
+
+/// The number of a line, from an earlier known one.
+struct Lines<'a> {
+    text: &'a [u8],
+    at: usize,
+    line: usize,
+}
+
+impl<'a> Lines<'a> {
+    fn new(text: &'a [u8]) -> Self {
+        Lines { text, at: 0, line: 1 }
+    }
+    fn at(&mut self, offset: usize) -> usize {
+        let offset = offset.min(self.text.len());
+        if offset < self.at {
+            (self.at, self.line) = (0, 1);
+        }
+        self.line += self.text[self.at..offset].iter().filter(|b| **b == b'\n').count();
+        self.at = offset;
+        self.line
+    }
+}
+
+fn line_around(text: &[u8], offset: usize) -> &[u8] {
+    let offset = offset.min(text.len());
+    let start = text[..offset].iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+    let end = text[offset..].iter().position(|b| *b == b'\n').map_or(text.len(), |i| offset + i);
+    &text[start..end]
+}
+
+/// Prints hits. Those of one file must follow each other; files are rendered in
+/// parallel, a window at a time, so a full output stops the work.
+fn print(repo: &Repository, symbols: &Symbols, hits: &[Hit], io: &mut Io) {
+    let runs: Vec<&[Hit]> = hits.chunk_by(|a, b| (a.part, a.file) == (b.part, b.file)).collect();
+    for window in runs.chunks(1024) {
+        let render = |run: &&[Hit]| {
+            let part = &symbols.parts[run[0].part];
+            let (path, text) = (repo.show(&part.path(run[0].file)), part.text(run[0].file));
+            let (mut lines, mut out) = (Lines::new(text), Vec::new());
+            for hit in *run {
+                let shown = match &hit.text {
+                    Some(r) => one_line(text.get(r.clone()).unwrap_or(&[])),
+                    None => one_line(line_around(text, hit.offset)),
+                };
+                out.extend_from_slice(&path);
+                let _ = writeln!(out, ":{}: {}: {shown}{}", lines.at(hit.offset), hit.label, hit.tag);
+            }
+            out
+        };
+        for out in window.par_iter().map(render).collect::<Vec<_>>() {
+            if !io.out.write(&out) {
+                return;
+            }
+        }
+    }
+}
+
+/// Puts hits in the order of the paths.
+fn sort(symbols: &Symbols, hits: &mut [Hit]) {
+    let mut paths: HashMap<(usize, usize), Vec<u8>> = HashMap::new();
+    for h in hits.iter() {
+        paths.entry((h.part, h.file)).or_insert_with(|| symbols.parts[h.part].path(h.file));
+    }
+    let mut files: Vec<_> = paths.into_iter().collect();
+    files.sort_by(|a, b| order(&a.1, &b.1));
+    let place: HashMap<(usize, usize), usize> = files.into_iter().enumerate().map(|(i, f)| (f.0, i)).collect();
+    hits.sort_by_key(|h| (place[&(h.part, h.file)], h.offset));
+}
+
+/// Says that nothing was found, and what was not looked at.
+fn nothing(symbols: &Symbols, what: &str, io: &mut Io) -> i32 {
+    let left_out = symbols.files().filter(|(p, f)| symbols.parts[*p].table.file(*f).flags & LEFT_OUT != 0).count();
+    let _ = write!(io.err, "{what}");
+    if left_out > 0 {
+        let _ = write!(io.err, "; {left_out} files have no symbols because of their size: search them with rg");
+    }
+    let _ = writeln!(io.err);
+    1
+}
+
+/// A declaration of the index.
+struct Found {
+    part: usize,
+    file: usize,
+    decl: table::DeclRecord,
+    /// From the outside in, without the package.
+    chain: Vec<String>,
+    package: String,
+}
+
+impl Found {
+    fn new(symbols: &Symbols, part: usize, file: usize, decl: usize) -> Found {
+        let p = &symbols.parts[part];
+        let d = p.table.decl(decl);
+        let record = p.table.file(file);
+        let chain = p.chain(&d).into_iter().map(show_bytes).collect();
+        Found { part, file, decl: d, chain, package: show_bytes(&p.package(file, &record)) }
+    }
+
+    fn by_files(&self, symbols: &Symbols) -> bool {
+        symbols.parts[self.part].table.file(self.file).language().is_some_and(|l| LANGUAGES[l].imports == Imports::Files)
+    }
+
+    /// With the package, where a language has them.
+    fn qualified(&self, symbols: &Symbols) -> String {
+        let chain = self.chain.join(".");
+        if self.package.is_empty() || self.by_files(symbols) { chain } else { format!("{}.{chain}", self.package) }
+    }
+
+    fn hit(&self, symbols: &Symbols, tag: &'static str) -> Hit {
+        let d = &self.decl;
+        let label = format!("{} {}", d.kind.text(), self.qualified(symbols));
+        Hit { part: self.part, file: self.file, offset: d.name_start, label, text: Some(d.signature.0..d.signature.1), tag }
+    }
+}
+
+/// All declarations with this name.
+fn declarations(symbols: &Symbols, name: &str) -> Vec<Found> {
+    let wanted: Vec<&str> = name.split(['.', '#']).collect();
+    let last = wanted.last().copied().unwrap_or_default();
+    let mut out = Vec::new();
+    for (p, part) in symbols.parts.iter().enumerate() {
+        let Some(n) = part.table.find(last.as_bytes()) else { continue };
+        for decl in part.table.named(n) {
+            let file = part.table.file_of(decl);
+            if symbols.counts(p, file) {
+                let found = Found::new(symbols, p, file, decl);
+                let qualified = found.qualified(symbols);
+                let all: Vec<&str> = qualified.split('.').collect();
+                if all.ends_with(&wanted) {
+                    out.push(found);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// What an argument of `def` and `refs` names.
+enum Target {
+    Name(String),
+    Place(Box<Place>),
+}
+
+/// A name in a file, as that file is on the disk now.
+struct Place {
+    path: Vec<u8>,
+    language: usize,
+    text: Vec<u8>,
+    parsed: Parsed,
+    name: Range<usize>,
+    kind: Option<RefKind>,
+}
+
+impl Place {
+    fn name(&self) -> String {
+        show_bytes(&self.text[self.name.clone()])
+    }
+}
+
+/// Reads and parses one file.
+fn parse(cx: &Context, arg: &str) -> Answer<(PathBuf, usize, Vec<u8>, Parsed)> {
+    let path = tree::real_path(&cx.cwd.join(arg)).map_err(|e| format!("{arg}: {}", reason(&e)))?;
+    let language = languages::of(&path_bytes(&path)).ok_or_else(|| {
+        let known: Vec<_> = LANGUAGES.iter().map(|l| l.name).collect();
+        format!("{arg}: not a source file of a known language ({})", known.join(", "))
+    })?;
+    let text = std::fs::read(&path).map_err(|e| format!("{arg}: {}", reason(&e)))?;
+    let parsed = Extractor::default().parse(language, &text);
+    let parsed = parsed.ok_or_else(|| format!("{arg}: too large or too complicated for symbols; use rg and sed"))?;
+    Ok((path, language, text, parsed))
+}
+
+/// `FILE:LINE[:COL]` where that file exists, else a name.
+fn target(cx: &Context, arg: &str) -> Answer<(Repository, Target)> {
+    let number = |s: &str| s.parse::<usize>().ok().filter(|n| *n > 0);
+    let place = arg.rsplit_once(':').and_then(|(rest, last)| {
+        let last = number(last)?;
+        match rest.rsplit_once(':').and_then(|(file, line)| Some((file, number(line)?))) {
+            Some((file, line)) => Some((file, line, Some(last))),
+            None => Some((rest, last, None)),
+        }
+    });
+    let Some((file, line, column)) = place else {
+        if arg.is_empty() || arg.contains(['/', ' ', ':']) {
+            return Err(format!("{arg:?} is neither a name nor FILE:LINE:COL"));
+        }
+        return Ok((Repository::around(cx, &cx.cwd), Target::Name(arg.into())));
+    };
+    let (path, language, text, parsed) = parse(cx, file)?;
+    let starts = std::iter::once(0).chain(text.iter().enumerate().filter(|(_, b)| **b == b'\n').map(|(i, _)| i + 1));
+    let start = starts.into_iter().nth(line - 1).ok_or_else(|| format!("{file} has no line {line}"))?;
+    let end = start + text[start..].iter().position(|b| *b == b'\n').unwrap_or(text.len() - start);
+    let (name, kind) = match column {
+        Some(column) => {
+            let at = start + column - 1;
+            let refs = parsed.refs.iter().map(|r| (&r.name, Some(r.kind)));
+            let names = parsed.decls.iter().map(|d| (&d.name, None)).chain(parsed.locals.iter().map(|l| (&l.name, None)));
+            names.chain(refs).find(|n| n.0.contains(&at)).map(|(n, k)| (n.clone(), k)).or_else(|| {
+                // A use of a local variable is not among the references.
+                let word = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'$' || *b >= 0x80;
+                let from = text[start..at.min(end)].iter().rposition(|b| !word(b)).map_or(start, |i| start + i + 1);
+                let name = from..from + text[from..end].iter().take_while(|b| word(b)).count();
+                let used = |l: &&crate::symbols::extract::Local| l.scope.contains(&at) && text[l.name.clone()] == text[name.clone()];
+                (name.contains(&at) && parsed.locals.iter().any(|l| used(&l))).then_some((name, None))
+            })
+        }
+        // As the answers show it: the line of a declaration.
+        None => parsed.decls.iter().find(|d| (start..end).contains(&d.name.start)).map(|d| (d.name.clone(), None)),
+    }
+    .ok_or_else(|| match column {
+        Some(_) => format!("{arg}: no name there"),
+        None => format!("{arg}: no declaration on this line; add the column"),
+    })?;
+    let repo = Repository::around(cx, path.parent().unwrap_or(&path));
+    let path = path.strip_prefix(&repo.root).map(path_bytes).unwrap_or_default();
+    Ok((repo, Target::Place(Box::new(Place { path, language, text, parsed, name, kind }))))
+}
+
+/// The local variable that a place names, as a line to print.
+fn local(repo: &Repository, place: &Place) -> Option<String> {
+    let name = &place.text[place.name.clone()];
+    let at = place.name.start;
+    // The innermost scope is the one that begins last.
+    let member = place.parsed.refs.iter().any(|r| r.name == place.name) || place.parsed.decls.iter().any(|d| d.name == place.name);
+    let found = place.parsed.locals.iter().filter(|l| l.scope.contains(&at) && &place.text[l.name.clone()] == name);
+    let l = found.max_by_key(|l| l.scope.start).filter(|_| !member)?;
+    let mut lines = Lines::new(&place.text);
+    let (line, last) = (lines.at(l.name.start), lines.at(l.scope.end));
+    let source = one_line(line_around(&place.text, l.name.start));
+    let (path, name) = (show_bytes(&repo.show(&place.path)), show_bytes(name));
+    Some(format!("{path}:{line}: local variable or parameter {name}, used up to line {last}: {source}"))
+}
+
+/// How near a candidate is to the place that names it: the smaller the nearer.
+const RANKS: [&str; 6] = [" [same file]", " [imported]", " [same package]", " [wildcard import]", " [elsewhere]", " [private there]"];
+
+fn rank(symbols: &Symbols, place: &Place, found: &Found) -> usize {
+    let part = &symbols.parts[found.part];
+    let path = part.path(found.file);
+    if path == place.path {
+        return 0;
+    }
+    if found.decl.flags & PRIVATE != 0 {
+        return 5;
+    }
+    let text = |r: &Range<usize>| &place.text[r.clone()];
+    let imports = place.parsed.imports.iter();
+    if LANGUAGES[place.language].imports == Imports::Files {
+        let dir = place.path.iter().rposition(|b| *b == b'/').map_or(&b""[..], |i| &place.path[..i + 1]);
+        let included = imports.map(|i| text(&i.path)).any(|path_text| {
+            let name = path_text.get(1..path_text.len().saturating_sub(1)).unwrap_or(b"");
+            let beside = path == normal(&[dir, name].concat());
+            beside || path == name || path.strip_suffix(name).is_some_and(|p| !name.is_empty() && p.ends_with(b"/"))
+        });
+        let same_dir = path.strip_prefix(dir).is_some_and(|rest| !rest.contains(&b'/'));
+        return if included { 1 } else if same_dir { 2 } else { 4 };
+    }
+    // The type that stands in its own file, and what an import can name in it.
+    let outer = [found.package.as_bytes(), b".", found.chain[0].as_bytes()].concat();
+    let within = |import: &[u8]| import.strip_prefix(&outer[..]).is_some_and(|r| matches!(r.first(), None | Some(b'.')));
+    let (all, single): (Vec<_>, Vec<_>) = imports.partition(|i| i.wildcard);
+    let package = place.parsed.package.as_ref().map_or(&b""[..], text);
+    if single.iter().any(|i| within(text(&i.path))) {
+        1
+    } else if package == found.package.as_bytes() {
+        2
+    } else if all.iter().any(|i| text(&i.path) == found.package.as_bytes() || within(text(&i.path))) {
+        3
+    } else {
+        4
+    }
+}
+
+/// Resolves `a/../b` in a path of an include.
+fn normal(path: &[u8]) -> Vec<u8> {
+    let mut out: Vec<&[u8]> = Vec::new();
+    for part in path.split(|b| *b == b'/') {
+        match part {
+            b"." | b"" => {}
+            b".." => drop(out.pop()),
+            p => out.push(p),
+        }
+    }
+    out.join(&b'/')
+}
+
+/// The candidates for a place, the nearest first.
+fn candidates(symbols: &Symbols, place: &Place) -> Vec<(usize, Found)> {
+    let mut all: Vec<(usize, Found)> =
+        declarations(symbols, &place.name()).into_iter().map(|f| (rank(symbols, place, &f), f)).collect();
+    // The kind of the use narrows them, unless that leaves nothing.
+    let fits: fn(Kind) -> bool = match place.kind {
+        Some(RefKind::Call) => |k| k.is_callable() || k.is_type() || k == Kind::Field,
+        Some(RefKind::Type | RefKind::Inherit) => Kind::is_type,
+        _ => |_| true,
+    };
+    if all.iter().any(|c| fits(c.1.decl.kind)) {
+        all.retain(|c| fits(c.1.decl.kind));
+    }
+    // An included header declares a function that another file defines.
+    let bare = |f: &Found| f.decl.kind == Kind::Function && f.decl.parent.is_none() && f.decl.flags & BODY == 0;
+    if LANGUAGES[place.language].imports == Imports::Files && all.iter().any(|(r, f)| *r == 1 && bare(f)) {
+        all.iter_mut().filter(|(r, f)| *r == 4 && f.decl.kind == Kind::Function && !bare(f)).for_each(|c| c.0 = 1);
+    }
+    let path = |f: &Found| symbols.parts[f.part].path(f.file);
+    all.sort_by(|(a, f), (b, g)| {
+        (a, bare(f)).cmp(&(b, bare(g))).then_with(|| order(&path(f), &path(g))).then(f.decl.name_start.cmp(&g.decl.name_start))
+    });
+    all
+}
+
+pub fn def(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String> {
+    let mut parser = lexopt::Parser::from_args(args);
+    let mut arg = None;
+    while let Some(a) = parser.next().map_err(|e| e.to_string())? {
+        match a {
+            Value(v) if arg.is_none() => arg = Some(text(v)?),
+            other => return Err(unsupported(other)),
+        }
+    }
+    let (repo, target) = target(cx, &arg.ok_or("a NAME or FILE:LINE:COL is missing")?)?;
+    let place = match &target {
+        Target::Place(p) => Some(p),
+        Target::Name(_) => None,
+    };
+    if let Some(line) = place.and_then(|p| local(&repo, p)) {
+        io.out.line(line.as_bytes());
+        return Ok(0);
+    }
+    let (symbols, hits) = repo.ask(cx, io, |symbols| match &target {
+        Target::Name(name) => {
+            let mut found = declarations(symbols, name);
+            // Definitions before the prototypes of the same function.
+            found.sort_by_cached_key(|f| {
+                let path = symbols.parts[f.part].path(f.file).into_iter().map(|b| if b == b'/' { 0 } else { u16::from(b) + 1 });
+                (f.decl.kind == Kind::Function && f.decl.flags & BODY == 0, path.collect::<Vec<_>>(), f.decl.name_start)
+            });
+            found.iter().map(|f| f.hit(symbols, "")).collect::<Vec<_>>()
+        }
+        Target::Place(place) => candidates(symbols, place).iter().map(|(r, f)| f.hit(symbols, RANKS[*r])).collect(),
+    })?;
+    let name = place.map_or_else(|| arg_name(&target), |p| p.name());
+    if hits.is_empty() {
+        return Ok(nothing(&symbols, &format!("def: no declaration of {name} in {}", repo.root.display()), io));
+    }
+    let shown = if place.is_some() { hits.len().min(MAX_CANDIDATES) } else { hits.len() };
+    let order = if place.is_some() && hits.len() > 1 { ", the nearest first" } else { "" };
+    let plural = if hits.len() == 1 { "" } else { "s" };
+    io.out.line(format!("{} candidate{plural} by the name {name}{order}", hits.len()).as_bytes());
+    print(&repo, &symbols, &hits[..shown], io);
+    if shown < hits.len() {
+        io.out.line(format!("{} more: def {name}", hits.len() - shown).as_bytes());
+    }
+    Ok(0)
+}
+
+fn arg_name(target: &Target) -> String {
+    match target {
+        Target::Name(n) => n.clone(),
+        Target::Place(p) => p.name(),
+    }
+}
+
+fn value(parser: &mut lexopt::Parser) -> Answer<OsString> {
+    parser.value().map_err(|e| e.to_string())
+}
+
+/// A list of kinds, as in `-k call,type`.
+fn kinds<K: Copy>(value: OsString, all: &[K], name: fn(K) -> &'static str) -> Answer<Vec<K>> {
+    let value = text(value)?;
+    let one = |k: &str| {
+        let known = || all.iter().map(|k| name(*k)).collect::<Vec<_>>().join(", ");
+        all.iter().copied().find(|a| name(*a) == k).ok_or_else(|| format!("unknown kind {k}: use {}", known()))
+    };
+    value.split(',').map(one).collect()
+}
+
+pub fn refs(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String> {
+    let mut parser = lexopt::Parser::from_args(args);
+    let (mut arg, mut paths, mut wanted) = (None, Vec::new(), Vec::new());
+    while let Some(a) = parser.next().map_err(|e| e.to_string())? {
+        match a {
+            Short('k') | Long("kind") => wanted = kinds(value(&mut parser)?, RefKind::ALL, RefKind::text)?,
+            Value(v) if arg.is_none() => arg = Some(text(v)?),
+            Value(v) => paths.push(v),
+            other => return Err(unsupported(other)),
+        }
+    }
+    let (repo, target) = target(cx, &arg.ok_or("a NAME or FILE:LINE:COL is missing")?)?;
+    if let Target::Place(p) = &target
+        && let Some(line) = local(&repo, p)
+    {
+        io.out.line(line.as_bytes());
+        return Ok(0);
+    }
+    let name = arg_name(&target);
+    if name.contains(['.', '#']) {
+        return Err(format!("{name}: a use has no package or type that the syntax shows; give the last name alone"));
+    }
+    let files = Files { paths: paths.iter().map(|p| repo.relative(cx, p)).collect::<Answer<_>>()?, ..Files::default() };
+    let (symbols, (hits, declared)) = repo.ask(cx, io, |symbols| {
+        let one = |(p, part): (usize, &Part)| {
+            let Some(n) = part.table.find(name.as_bytes()) else { return Vec::new() };
+            let mut keep: HashMap<usize, bool> = HashMap::new();
+            let mut names: HashMap<usize, String> = HashMap::new();
+            let mut hits = Vec::new();
+            for r in part.table.refs_to(n).filter(|r| wanted.is_empty() || wanted.contains(&r.kind)) {
+                let (file, decl) = match r.around {
+                    Around::Decl(d) => (part.table.file_of(d), Some(d)),
+                    Around::File(f) => (f, None),
+                };
+                if !*keep.entry(file).or_insert_with(|| symbols.counts(p, file) && files.keep(part, file)) {
+                    continue;
+                }
+                let within = decl.map(|d| {
+                    let name = || part.chain(&part.table.decl(d)).into_iter().map(show_bytes).collect::<Vec<_>>().join(".");
+                    names.entry(d).or_insert_with(name).as_str()
+                });
+                let label = within.map_or_else(|| r.kind.text().into(), |w| format!("{} in {w}", r.kind.text()));
+                hits.push(Hit { part: p, file, offset: r.start, label, text: None, tag: "" });
+            }
+            hits
+        };
+        let mut hits: Vec<Hit> = symbols.parts.par_iter().enumerate().flat_map_iter(one).collect();
+        sort(symbols, &mut hits);
+        (hits, declarations(symbols, &name).len())
+    })?;
+    if hits.is_empty() {
+        return Ok(nothing(&symbols, &format!("refs: no use of {name} in {}", repo.root.display()), io));
+    }
+    let uses = if hits.len() == 1 { "1 use".into() } else { format!("{} uses", hits.len()) };
+    let declared = match declared {
+        0 => "no declaration here has it".into(),
+        1 => "1 declaration has it".into(),
+        n => format!("{n} declarations have it, and the syntax does not tell which one is used"),
+    };
+    io.out.line(format!("{uses} of the name {name}; {declared}").as_bytes());
+    print(&repo, &symbols, &hits, io);
+    Ok(0)
+}
+
+pub fn symbols(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String> {
+    let mut parser = lexopt::Parser::from_args(args);
+    let (mut pattern, mut paths, mut wanted, mut ignore_case, mut files) = (None, Vec::new(), Vec::new(), false, Files::default());
+    while let Some(a) = parser.next().map_err(|e| e.to_string())? {
+        match a {
+            Short('i') | Long("ignore-case") => ignore_case = true,
+            Short('k') | Long("kind") => wanted = kinds(value(&mut parser)?, Kind::ALL, Kind::text)?,
+            Short('p') | Long("package") => files.package = Some(text(value(&mut parser)?)?.trim_end_matches('/').into()),
+            Short('t') | Long("type") => {
+                let name = text(value(&mut parser)?)?;
+                files.language = Some(LANGUAGES.iter().position(|l| l.name == name).ok_or_else(|| format!("unknown language {name}"))?);
+            }
+            Value(v) if pattern.is_none() => pattern = Some(text(v)?),
+            Value(v) => paths.push(v),
+            other => return Err(unsupported(other)),
+        }
+    }
+    let pattern = pattern.ok_or("a REGEX is missing")?;
+    let matcher = RegexMatcherBuilder::new().case_insensitive(ignore_case).build(&pattern).map_err(|e| e.to_string())?;
+    let repo = Repository::around(cx, &cx.cwd);
+    files.paths = paths.iter().map(|p| repo.relative(cx, p)).collect::<Answer<_>>()?;
+    let (symbols, hits) = repo.ask(cx, io, |symbols| {
+        let one = |(p, n): (usize, usize)| {
+            let part = &symbols.parts[p];
+            let mut decls = part.table.named(n).peekable();
+            if decls.peek().is_none() || !matcher.is_match(part.table.name(n)).unwrap_or(false) {
+                return Vec::new();
+            }
+            decls
+                .filter(|d| wanted.is_empty() || wanted.contains(&part.table.decl(*d).kind))
+                .map(|d| (part.table.file_of(d), d))
+                .filter(|(file, _)| symbols.counts(p, *file) && files.keep(part, *file))
+                .map(|(file, d)| Found::new(symbols, p, file, d).hit(symbols, ""))
+                .collect()
+        };
+        let names = symbols.parts.par_iter().enumerate().flat_map(|(p, part)| (0..part.table.names()).into_par_iter().map(move |n| (p, n)));
+        let mut hits: Vec<Hit> = names.flat_map_iter(one).collect();
+        sort(symbols, &mut hits);
+        hits
+    })?;
+    if hits.is_empty() {
+        return Ok(nothing(&symbols, &format!("symbols: no declaration matches {pattern}"), io));
+    }
+    print(&repo, &symbols, &hits, io);
+    Ok(0)
+}
+
+pub fn outline(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String> {
+    let mut parser = lexopt::Parser::from_args(args);
+    let mut file = None;
+    while let Some(a) = parser.next().map_err(|e| e.to_string())? {
+        match a {
+            Value(v) if file.is_none() => file = Some(text(v)?),
+            other => return Err(unsupported(other)),
+        }
+    }
+    // One file is parsed faster than an index is checked, and an ignored one is not in it.
+    let (_, _, source, parsed) = parse(cx, &file.ok_or("a FILE is missing")?)?;
+    if let Some(p) = &parsed.package {
+        io.out.line(&[b"package ", &source[p.clone()]].concat());
+    }
+    let mut lines = Lines::new(&source);
+    let mut depths: Vec<usize> = Vec::with_capacity(parsed.decls.len());
+    for d in &parsed.decls {
+        let depth = if d.parent == NONE { 0 } else { depths[d.parent as usize] + 1 };
+        depths.push(depth);
+        let first = lines.at(d.name.start);
+        // A `#define` ends with its newline.
+        let last = lines.at(d.range.end - usize::from(source[..d.range.end].ends_with(b"\n")));
+        let range = if last > first { format!("{first}-{last}") } else { format!("{first}") };
+        if !io.out.line(format!("{range}: {}{}", "  ".repeat(depth), one_line(&source[d.signature.clone()])).as_bytes()) {
+            return Ok(0);
+        }
+    }
+    if parsed.partial {
+        let _ = writeln!(io.err, "outline: the parser did not understand a part of this file: declarations can be missing");
+    }
+    Ok(0)
+}
+
+pub fn package(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String> {
+    let mut parser = lexopt::Parser::from_args(args);
+    let mut name = None;
+    while let Some(a) = parser.next().map_err(|e| e.to_string())? {
+        match a {
+            Value(v) if name.is_none() => name = Some(text(v)?),
+            other => return Err(unsupported(other)),
+        }
+    }
+    let repo = Repository::around(cx, &cx.cwd);
+    let count = |n: usize| if n == 1 { "1 file".to_string() } else { format!("{n} files") };
+    let Some(name) = name else {
+        let (_, all) = repo.ask(cx, io, |symbols| {
+            let mut all: BTreeMap<Vec<u8>, usize> = BTreeMap::new();
+            for (p, f) in symbols.files() {
+                let record = symbols.parts[p].table.file(f);
+                if record.language().is_some() {
+                    *all.entry(symbols.parts[p].package(f, &record)).or_default() += 1;
+                }
+            }
+            all
+        })?;
+        for (package, files) in &all {
+            let package = if package.is_empty() { &b"(no package)"[..] } else { package };
+            if !io.out.line(format!("{}: {}", show_bytes(package), count(*files)).as_bytes()) {
+                break;
+            }
+        }
+        return Ok(if all.is_empty() { 1 } else { 0 });
+    };
+    let wanted = name.trim_end_matches('/').as_bytes().to_vec();
+    let (symbols, (mut files, imports)) = repo.ask(cx, io, |symbols| {
+        let (mut files, mut imports) = (Vec::new(), BTreeMap::<Vec<u8>, usize>::new());
+        for (p, f) in symbols.files() {
+            let part = &symbols.parts[p];
+            let record = part.table.file(f);
+            let Some(language) = record.language().and_then(|l| LANGUAGES.get(l)) else { continue };
+            if part.package(f, &record) != wanted {
+                continue;
+            }
+            files.push((part.path(f), record.decls.len()));
+            let mut of_file: Vec<&[u8]> = record.imports.clone().map(|i| {
+                let (path, flags) = part.table.import(i);
+                // `a.b.C` is of `a.b`, and the static `a.b.C.d` of `a.b.C`.
+                let whole = language.imports == Imports::Files || flags & WILDCARD != 0;
+                let last = path.iter().rposition(|b| *b == b'.');
+                if whole { path } else { last.map_or(path, |i| &path[..i]) }
+            }).collect();
+            of_file.sort_unstable();
+            of_file.dedup();
+            of_file.into_iter().for_each(|i| *imports.entry(i.to_vec()).or_default() += 1);
+        }
+        (files, imports)
+    })?;
+    if files.is_empty() {
+        return Ok(nothing(&symbols, &format!("package: no package {name} in {}", repo.root.display()), io));
+    }
+    files.sort_by(|a, b| order(&a.0, &b.0));
+    io.out.line(format!("{name}: {}", count(files.len())).as_bytes());
+    for (path, decls) in &files {
+        io.out.line(format!("{}: {decls} declarations", show_bytes(&repo.show(path))).as_bytes());
+    }
+    for (import, files) in &imports {
+        io.out.line(format!("imports {} in {}", show_bytes(import), count(*files)).as_bytes());
+    }
+    Ok(0)
+}

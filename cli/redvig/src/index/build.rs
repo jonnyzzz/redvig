@@ -12,7 +12,7 @@ use rayon::prelude::*;
 
 use super::manifest::{self, BINARY, Data, DirRecord, FileRecord, LINK, LIVE, RACY, SHOWN, ShardRecord, Stat, order};
 use super::shard::{Builder, CHUNK, SHARD, Trigrams};
-use super::{Index, bytes_path, join, path_bytes, shard_name, signature, stat};
+use super::{Index, SYMBOLS, bytes_path, join, path_bytes, shard_name, signature, stat};
 
 /// Larger files are searched on disk.
 const MAX_STORED: u64 = 64 * 1024 * 1024;
@@ -235,7 +235,7 @@ fn plan(old: Option<&Index>, files: &[Found], reuse: &[Option<u32>]) -> Vec<Plan
 }
 
 /// The files of an old shard.
-fn shard_files(old: &Index, s: usize) -> std::ops::Range<usize> {
+pub fn shard_files(old: &Index, s: usize) -> std::ops::Range<usize> {
     let m = &old.manifest;
     let first_file = |chunk: usize| if chunk == 0 { 0 } else { m.chunk_end(chunk - 1) };
     let first = if s == 0 { 0 } else { m.shard(s - 1).end_chunk as usize };
@@ -322,15 +322,15 @@ fn sweep(store: &Path, name: &str, shards: &[ShardRecord]) {
     let keep: std::collections::HashSet<PathBuf> = shards.iter().map(|s| bytes_path(shard_name(s.id).as_bytes())).collect();
     for entry in fs::read_dir(store).into_iter().flatten().flatten() {
         let file = PathBuf::from(entry.file_name());
-        let ours = file.extension().is_some_and(|e| e == "shard" || e == "manifest");
-        if ours && !keep.contains(&file) && file.as_os_str() != name {
+        let ours = file.extension().is_some_and(|e| e == "shard" || e == "manifest" || e == SYMBOLS);
+        if ours && !keep.contains(&file.with_extension("shard")) && file.as_os_str() != name {
             let _ = fs::remove_file(entry.path());
         }
     }
 }
 
 /// A file name no other build used.
-fn new_id() -> u64 {
+pub fn new_id() -> u64 {
     use std::hash::{BuildHasher, Hasher};
     std::collections::hash_map::RandomState::new().build_hasher().finish()
 }
