@@ -37,6 +37,8 @@ profile (`[profile.release]` in [cli/Cargo.toml](cli/Cargo.toml)) is `lto = "fat
 `codegen-units = 1`, `strip = "symbols"`, `opt-level = 3`; CI builds the binary with Bazel's
 `--config=release`, which applies the same settings.
 
+[benchmarks/search/](benchmarks/search/README.md) compares its search with ripgrep on large repositories.
+
 ### Test-only seams
 
 Integration tests set `REDVIG_NO_PATH_REGISTRATION` to keep the real user registry out of the
