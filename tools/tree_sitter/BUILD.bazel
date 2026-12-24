@@ -1,1 +1,4 @@
-exports_files(["no_build_script.patch"])
+exports_files([
+    "bounded_paths.patch",
+    "no_build_script.patch",
+])

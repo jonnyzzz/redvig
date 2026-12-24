@@ -264,7 +264,7 @@ fn nothing(symbols: &Symbols, what: &str, io: &mut Io) -> i32 {
     let left_out = symbols.files().filter(|(p, f)| symbols.parts[*p].table.file(*f).flags & LEFT_OUT != 0).count();
     let _ = write!(io.err, "{what}");
     if left_out > 0 {
-        let _ = write!(io.err, "; {left_out} files have no symbols because of their size: search them with rg");
+        let _ = write!(io.err, "; {left_out} files have no symbols (over 2 MB, binary, or unreadable): search them with rg");
     }
     let _ = writeln!(io.err);
     1

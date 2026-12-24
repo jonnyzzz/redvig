@@ -22,10 +22,7 @@ pub const MAX_SIZE: usize = 2 * 1024 * 1024;
 /// length. Real files need at most 0.2 µs for a byte, so only garbage and a
 /// stopped machine come near this limit; for the second case there is a second try.
 const TIME: Duration = Duration::from_secs(2);
-const TIME_PER_BYTE: Duration = Duration::from_micros(10);
-/// A `<` may open type arguments or compare. The parser follows both, in time
-/// that grows with the square of how many are open in one statement.
-const MAX_OPEN_ANGLES: usize = 500;
+const TIME_PER_BYTE: Duration = Duration::from_micros(3);
 /// Unfinished matches of the query at one time.
 const MAX_MATCHES: u32 = 4096;
 
@@ -95,7 +92,7 @@ impl Extractor {
     /// `None` when the file is too large, or no text that the parser can handle.
     pub fn parse(&mut self, language: usize, text: &[u8]) -> Option<Parsed> {
         // A NUL byte: not a source file, or UTF-16.
-        if text.len() > MAX_SIZE || text.contains(&0) || open_angles(text) > MAX_OPEN_ANGLES {
+        if text.len() > MAX_SIZE || text.contains(&0) {
             return None;
         }
         self.parse_in_time(language, text).or_else(|| self.parse_in_time(language, text))
@@ -133,21 +130,6 @@ impl Extractor {
         self.marks.sort_by_key(|m| (m.0, m.1, m.2));
         Some(read(&self.marks, text, partial))
     }
-}
-
-/// The most `<` without a `>` in one statement, comments and strings included.
-fn open_angles(text: &[u8]) -> usize {
-    let (mut open, mut most) = (0usize, 0);
-    for b in text {
-        match b {
-            b'<' => open += 1,
-            b'>' => open = open.saturating_sub(1),
-            b';' | b'{' | b'}' => open = 0,
-            _ => {}
-        }
-        most = most.max(open);
-    }
-    most
 }
 
 fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
@@ -333,12 +315,20 @@ mod tests {
         }
     }
 
+    /// Generated, long, and without a single `;`, but good.
+    #[test]
+    fn register_headers_are_read() {
+        let text: String = (0..3000).map(|i| format!("#define REG_{i} (1 << 3)\n")).collect();
+        let c = LANGUAGES.iter().position(|l| l.name == "c").unwrap();
+        assert_eq!(Extractor::default().parse(c, text.as_bytes()).unwrap().decls.len(), 3000);
+    }
+
     #[test]
     fn hard_files_end_soon() {
         let start = Instant::now();
         let many = 15_000;
         for language in 0..LANGUAGES.len() {
-            for part in ["(", "{", "a<", "/*", "* | ", "*/ :", "\u{ff}#\\\n'\"", "@A \n switch"] {
+            for part in ["(", "{", "a<", "/*", "* | ", "*/ :", "\u{ff}#\\\n'\"", "@A \n switch", "\n ( } /* struct "] {
                 Extractor::default().parse(language, format!("class A {{ {}", part.repeat(many)).as_bytes());
             }
             let nested = format!("class A {{ int a = {}1{}; }}", "(".repeat(many), ")".repeat(many));

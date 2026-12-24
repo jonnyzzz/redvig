@@ -270,7 +270,10 @@ crate.annotation(
     crate = "tree-sitter",
     gen_build_script = "off",
     patch_args = ["-p1"],
-    patches = ["//tools/tree_sitter:no_build_script.patch"],
+    patches = [
+        "//tools/tree_sitter:bounded_paths.patch",
+        "//tools/tree_sitter:no_build_script.patch",
+    ],
     link_deps = [":c_code"],
 )
 
