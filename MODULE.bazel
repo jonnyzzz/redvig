@@ -124,6 +124,28 @@ rust.repository_set(
     strip_level = OPT_STRIP_LEVEL,
 )
 
+# The macOS release binary, built on Linux: Rust for the code, Zig for the link (//platforms:macos_on_linux_*).
+rust.repository_set(
+    name = "rust_linux_x86_64",
+    target_compatible_with = [
+        "@//linker_config:zig",
+        "@platforms//cpu:aarch64",
+        "@platforms//os:osx",
+    ],
+    target_triple = "aarch64-apple-darwin",
+    strip_level = OPT_STRIP_LEVEL,
+)
+rust.repository_set(
+    name = "rust_linux_aarch64",
+    target_compatible_with = [
+        "@//linker_config:zig",
+        "@platforms//cpu:aarch64",
+        "@platforms//os:osx",
+    ],
+    target_triple = "aarch64-apple-darwin",
+    strip_level = OPT_STRIP_LEVEL,
+)
+
 # Windows static binaries (MSVC): built natively on the windows-2025 and
 # windows-11-arm legs. musl cross targets are skipped on Windows hosts
 # (see the platform_transition comment in cli/BUILD.bazel), so each of
@@ -168,6 +190,21 @@ toolchains_musl.config(
 )
 use_repo(toolchains_musl, "musl_toolchains_hub")
 register_toolchains("@musl_toolchains_hub//:all")
+
+# Zig brings its own descriptions of the macOS system libraries, so the link needs no Apple SDK. Only the
+# toolchains in //platforms use it; every other build keeps its own linker.
+bazel_dep(name = "hermetic_cc_toolchain", version = "4.3.0")
+single_version_override(
+    module_name = "hermetic_cc_toolchain",
+    patch_strip = 1,
+    patches = ["//tools/zig:oso_prefix.patch"],
+)
+
+zig = use_extension("@hermetic_cc_toolchain//toolchain:ext.bzl", "toolchains")
+zig.exec_platform(arch = "amd64", os = "linux")
+zig.exec_platform(arch = "arm64", os = "linux")
+use_repo(zig, "zig_config-linux-amd64", "zig_config-linux-arm64")
+register_toolchains("//platforms:macos_on_linux_x86_64", "//platforms:macos_on_linux_aarch64")
 
 # JVM: Kotlin sources, Maven jars locked in maven_install.json.
 bazel_dep(name = "rules_java", version = "9.9.0")
