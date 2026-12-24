@@ -50,8 +50,9 @@ class SendInput : Action() {
 /** Keys and clicks go to the modal dialog in front, whatever window they are for. */
 private fun refusePersonal(window: Window) {
     val question = (modalDialogs() + window).firstOrNull { it.isShowing && isPersonal(it) } ?: return
-    val title = (question as? Dialog)?.title.orEmpty()
-    throw Failure("the rest was not sent: only the user may answer \"${oneLine(title)}\". Ask the user to do it in the IDE")
+    // Some IDEs have the title only inside the dialog.
+    val title = (question as? Dialog)?.title?.takeIf { it.isNotBlank() }?.let { "\"${oneLine(it)}\"" } ?: "the open dialog"
+    throw Failure("the rest was not sent: only the user may answer $title. Ask the user to do it in the IDE")
 }
 
 private val detached = CoroutineScope(SupervisorJob())

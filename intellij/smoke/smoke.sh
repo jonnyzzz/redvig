@@ -308,7 +308,7 @@ dialog=$(echo "$out" | sed -n 's/^\(w-[0-9a-f]*\)  modal dialog.*/\1/p')
 point=$(echo "$out" | sed -n 's/.*JButton "Trust Project" @\([0-9,]*\)/\1/p')
 act 'input does not answer the trust question' 1 'only the user may answer' input --window "$dialog" "click:Left@$point"
 act 'nor through another window' 1 'only the user may answer' input --window "$frame" 'press:ENTER'
-act 'the question is still open' 0 "Trust and Open Project 'three'?" windows
+act 'the question is still open' 0 "$dialog  modal dialog" windows
 # This test is the user here.
 expect 'the user trusts the project' 0 'clicked' --allow-dialogs -e '
 fun find(c: java.awt.Component): javax.swing.JButton? =
