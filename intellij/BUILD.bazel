@@ -5,6 +5,7 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 #   //intellij:plugin       the installable plugin, bazel-bin/intellij/redvig-intellij.zip
 #   //intellij:module       what a release ships: the plugin, and the code that redvig sends to it
 #   //intellij:tests        socket, signature, port file, JSON, and layout tests (no IDE needed)
+#   //intellij:runtime_tests  tests of the script helpers that need no IDE
 #   //intellij:key_check    checks that a built redvig and a built module fit together
 
 # Compile-only: the IDE provides these at runtime, and the plugin ZIP never contains them.
@@ -74,7 +75,15 @@ kt_jvm_library(
     target_compatible_with = _POSIX,
     deps = [
         ":lib",
+        "@jvm//:com_jetbrains_intellij_platform_analysis",
+        "@jvm//:com_jetbrains_intellij_platform_analysis_impl",
+        "@jvm//:com_jetbrains_intellij_platform_backend_observation",
         "@jvm//:com_jetbrains_intellij_platform_ide",
+        "@jvm//:com_jetbrains_intellij_platform_ide_core_impl",
+        "@jvm//:com_jetbrains_intellij_platform_ide_impl",
+        "@jvm//:com_jetbrains_intellij_platform_project_model_impl",
+        "@jvm//:com_jetbrains_intellij_platform_vcs_core",
+        "@jvm//:com_jetbrains_intellij_platform_vcs_impl",
     ] + INTELLIJ,
 )
 
@@ -135,6 +144,18 @@ kt_jvm_test(
     deps = ["@jvm//:junit_junit"] + INTELLIJ,
 )
 
+# The parts of the runtime that work without an IDE.
+kt_jvm_test(
+    name = "runtime_tests",
+    size = "small",
+    srcs = glob(["src/runtimeTest/kotlin/**/*.kt"]),
+    associates = [":runtime"],
+    jvm_flags = ["-Djava.awt.headless=true"],
+    target_compatible_with = _POSIX,
+    test_class = "dev.redvig.runtime.RuntimeTests",
+    deps = ["@jvm//:junit_junit"] + INTELLIJ,
+)
+
 kt_jvm_binary(
     name = "key_check",
     srcs = glob(["src/keyCheck/kotlin/**/*.kt"]),
@@ -160,6 +181,37 @@ sh_test(
         "//cli:redvig",
     ],
     target_compatible_with = _POSIX,
+)
+
+# The check of the guides (specs/intellij/guides.md, § Tests), as one script with the arguments of smoke.sh: the start of the
+# IDE from smoke.sh, the project and the checks from guides.sh, JUnit, and the wrapped examples.
+genrule(
+    name = "guides_smoke",
+    testonly = True,
+    srcs = [
+        "smoke/guides.sh",
+        "smoke/smoke.sh",
+        "@jvm//:junit_junit",
+        "@jvm//:org_hamcrest_hamcrest_core",
+    ],
+    outs = ["guides-smoke.sh"],
+    cmd = """
+awk '/^# The IDE starts here/ { exit } { print }' $(location smoke/smoke.sh) > $@
+awk '/^#--- The IDE starts here/ { exit } { print }' $(location smoke/guides.sh) >> $@
+awk '/^# The checks/ { exit } on { print } /^# The IDE starts here/ { on = 1 }' $(location smoke/smoke.sh) >> $@
+awk 'on { print } /^#--- The IDE starts here/ { on = 1 }' $(location smoke/guides.sh) >> $@
+echo 'exit 0' >> $@
+echo '#--- JUnit ---' >> $@
+jars=$(RULEDIR)/guides-junit
+mkdir -p $$jars
+cp -f $(location @jvm//:junit_junit) $$jars/junit.jar
+cp -f $(location @jvm//:org_hamcrest_hamcrest_core) $$jars/hamcrest.jar
+tar cf - -C $$jars junit.jar hamcrest.jar | base64 >> $@
+echo '#--- The examples ---' >> $@
+$(location //cli:guide_examples) >> $@
+""",
+    target_compatible_with = _POSIX,
+    tools = ["//cli:guide_examples"],
 )
 
 # CI runs these scripts with a real IDE (.github/workflows/ide.yml). Here they are only checked.

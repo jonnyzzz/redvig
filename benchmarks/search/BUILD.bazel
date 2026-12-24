@@ -1,0 +1,29 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+# The benchmark itself is run by hand (README.md). This only keeps the script
+# working: a tiny repository, and the tables in README.md against results.json.
+sh_test(
+    name = "bench_test",
+    srcs = ["bench_test.sh"],
+    args = [
+        "$(location bench_test.py)",
+        "$(location //cli:redvig)",
+        "$(location //tools/ripgrep)",
+    ],
+    data = [
+        "README.md",
+        "bench.py",
+        "bench_test.py",
+        "results.json",
+        "//cli:redvig",
+        "//tools/ripgrep",
+    ],
+    # python3 and git come from the host.
+    local = True,
+    env_inherit = ["PATH"],
+    target_compatible_with = select({
+        "@platforms//os:osx": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)

@@ -276,12 +276,25 @@ maven.install(
     ],
 )
 
-# For the runtime: dialogs. Alone, because compiling against them needs none of the many modules behind it.
-maven.artifact(
-    name = "jvm",
-    artifact = "ide",
-    exclusions = ["*:*"],
-    group = "com.jetbrains.intellij.platform",
-    version = INTELLIJ_BUILD,
-)
+# For the runtime: inspections, waiting, dialogs, patches, windows, input, and opening projects. Alone,
+# because compiling against them needs none of the many modules behind them, which are hundreds of MB.
+[
+    maven.artifact(
+        name = "jvm",
+        artifact = module,
+        exclusions = ["*:*"],
+        group = "com.jetbrains.intellij.platform",
+        version = INTELLIJ_BUILD,
+    )
+    for module in [
+        "analysis-impl",
+        "backend-observation",
+        "ide",
+        "ide-core-impl",
+        "ide-impl",
+        "project-model-impl",
+        "vcs-core",
+        "vcs-impl",
+    ]
+]
 use_repo(maven, "jvm")

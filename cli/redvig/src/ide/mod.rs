@@ -2,8 +2,12 @@
 //! (specs/intellij/plugin.md). The plugin only runs JARs that redvig signed;
 //! finding the IDE, wrapping the code, and compiling it happen here.
 
+mod download;
+mod guide;
 mod installed;
+mod screen;
 mod script;
+mod start;
 mod wire;
 
 use std::ffi::OsString;
@@ -19,29 +23,50 @@ use installed::{Installed, Plugin};
 
 pub const HELP: &str = "\
 Usage: ide [list]
+       ide guide [NAME]
        ide install [IDE_PATH]
+       ide download [PRODUCT]
+       ide start [IDE] [PROJECT]
        ide run [--project PATH|NAME] [--pid PID] [--timeout SECONDS]
                [--allow-dialogs] -e CODE | FILE | -
+       ide open [--pid PID] [--timeout SECONDS] DIR
+       ide windows [--pid PID] [--timeout SECONDS]
+       ide screenshot [--window ID | --project PATH|NAME] [--pid PID]
+               [--timeout SECONDS] [FILE]
+       ide input --window ID [--pid PID] [--timeout SECONDS] SEQUENCE
   list     the running IDEs with their open projects, and the installed IDEs
+  guide    articles with tested code to copy: find usages, rename and other refactorings,
+           inspections, builds, tests, the debugger. Without NAME, their list
   install  put the redvig plugin into the installed IDEs, or into the one at IDE_PATH;
            the IDE loads it at its next start
+  download get the current release of an IDE from JetBrains, several gigabytes: only when the
+           user wants it. PRODUCT is idea (the default), pycharm, webstorm, goland, rider, clion,
+           phpstorm, rubymine, datagrip, rustrover, or dataspell. It takes minutes: if your
+           MCP client gives up on long calls, run `redvig ide download` in a shell
+  start    start an installed IDE, by product name or path, and open PROJECT in it. The user
+           answers the windows of a first start: redvig accepts nothing and changes no settings
   run      compile Kotlin and run it inside the IDE, with all of its API
+  open     open a project directory in a running IDE, and wait until it is open, or until
+           the IDE asks the user something, such as whether to trust the project
+  windows  the visible windows with their IDs, dialogs, indexing, and background tasks
+  screenshot  a PNG of a window, and its components with the points to click. Without
+           --window: the modal dialog in front, else the project's window
+  input    send keys and clicks; for what `run` cannot do, as it depends on the screen.
+           Steps, separated by commas: click:Left@120,200 (a point of the screenshot),
+           press:CTRL+SHIFT+A, type:text; all of them are in `ide guide screen`
+           It refuses to answer trust, license, and similar questions: ask the user
 
-The code is the body of a suspend function on a background thread. In scope:
-  project         the open project (chosen by --project, or by the working directory)
-  println(value)  prints to the output of this command
-Start with import lines if you need any; com.intellij.openapi.application.*,
-com.intellij.openapi.project.*, and kotlinx.coroutines.* are already imported.
-Read the project model and PSI inside readAction { }, change them inside
-writeCommandAction or writeAction { }, and use withContext(Dispatchers.EDT) { } for UI.
+Read `ide guide start` before the first run, and the guide of your task before you write code.
+The code of `run` is the body of a suspend function, with `project` and `println(value)` in scope.
 Example:
-  ide run -e 'println(readAction { com.intellij.openapi.roots.ProjectRootManager.getInstance(project).contentRoots.toList() })'
-A modal dialog blocks the IDE. If one is open, nothing runs; if one opens, the code stops. The output
-has its title and text. Only a dialog that the code opened is cancelled: ask the user to answer others.
-  --allow-dialogs  run in any case and leave dialogs alone, for code that opens and handles its own;
+  ide run -e 'println(findProjectFiles(\"src/**/*.java\").size)'
+A modal dialog blocks the IDE: nothing runs while one is open, and the code stops when one opens.
+The output has its text. Only a dialog that the code opened is cancelled: the user answers others.
+  --timeout        for the whole command, with compiling; 600 if not given
+  --allow-dialogs  leave dialogs alone, for code that opens and handles its own;
                    never answer an agreement, license, or trust dialog for the user
 Exceptions that the IDE logs meanwhile are printed too; the code may have caused them.
-Exit codes: 0 done, 1 the code did not compile, threw, or was stopped by a dialog, 2 wrong usage or no IDE.
+Exit codes: 0 done, 1 it failed, or the code did not compile, threw, or was stopped by a dialog, 2 wrong usage or no IDE.
 ";
 
 const TIMEOUT: u64 = 600;
@@ -93,14 +118,14 @@ fn string<'a>(v: &'a Value, pointer: &str) -> &'a str {
 
 impl Running {
     /// Asks the IDE of a port file. `None` for a file that a crashed IDE left behind.
-    fn at(file: &Path, runtime: &[u8]) -> Option<Result<Self, String>> {
+    fn at(file: &Path, runtime: &[u8], deadline: Option<Instant>) -> Option<Result<Self, String>> {
         let port: Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
         if port.get("schema").and_then(Value::as_u64) != Some(1) {
             return None;
         }
         let (pid, socket) = (port.get("pid")?.as_u64()?, PathBuf::from(string(&port, "/socket")));
         let request = wire::Request { pid, class: DESCRIBE, jars: &[runtime], arguments: &[("classpath", "")] };
-        let events = wire::send(&socket, &request).ok()?;
+        let events = wire::send(&socket, &request, deadline).ok()?;
         let mut ide = Running { pid, socket, port, projects: vec![], classpath: vec![] };
         for event in events {
             let event = event.ok()?;
@@ -129,10 +154,10 @@ impl Running {
 }
 
 /// The IDEs that answer, and why others with the plugin do not work with this redvig.
-fn running(home: &Path, runtime: &[u8]) -> (Vec<Running>, Vec<String>) {
+fn running(home: &Path, runtime: &[u8], deadline: Option<Instant>) -> (Vec<Running>, Vec<String>) {
     let files = std::fs::read_dir(home.join("ide")).into_iter().flatten().flatten().map(|e| e.path());
     let (mut found, mut failed) = (vec![], vec![]);
-    for ide in files.filter(|f| f.extension().is_some_and(|e| e == "json")).filter_map(|f| Running::at(&f, runtime)) {
+    for ide in files.filter(|f| f.extension().is_some_and(|e| e == "json")).filter_map(|f| Running::at(&f, runtime, deadline)) {
         match ide {
             Ok(ide) => found.push(ide),
             Err(why) => failed.push(why),
@@ -150,15 +175,22 @@ pub fn ide(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String
     match action.as_str() {
         "list" if rest.is_empty() => list(&user, io),
         "install" if rest.len() < 2 => install(cx, &user, rest.first(), io),
+        "guide" if rest.len() < 2 => guide::guide(rest.into_iter().next().map(text).transpose()?.as_deref(), io),
+        "download" if rest.len() < 2 => download::download(&user, rest.first(), io),
+        "start" if rest.len() < 3 => start::start(cx, &user, &rest, io),
         "run" => run(cx, &user, rest, io),
-        "list" | "install" => Err("too many arguments; see --help".into()),
+        "open" => screen::open(cx, &user, rest, io),
+        "windows" => screen::windows(cx, &user, rest, io),
+        "screenshot" => screen::screenshot(cx, &user, rest, io),
+        "input" => screen::input(cx, &user, rest, io),
+        "list" | "install" | "guide" | "download" | "start" => Err("too many arguments; see --help".into()),
         _ => Err(format!("unknown action {action}; see --help")),
     }
 }
 
 fn list(user: &Path, io: &mut Io) -> Result<i32, String> {
     let module = Module::find()?;
-    let (running, failed) = running(&user.join(home::HOME_DIR), &module.runtime()?);
+    let (running, failed) = running(&user.join(home::HOME_DIR), &module.runtime()?, None);
     let none = running.is_empty() && failed.is_empty();
     io.out.line(if none { b"running    no IDE with the redvig plugin" } else { b"running" });
     for ide in &running {
@@ -172,7 +204,7 @@ fn list(user: &Path, io: &mut Io) -> Result<i32, String> {
         io.out.line(format!("  {why}").as_bytes());
     }
     let installed = installed::all(user);
-    io.out.line(if installed.is_empty() { b"installed  no JetBrains IDE found" } else { b"installed" });
+    io.out.line(if installed.is_empty() { b"installed  no JetBrains IDE found; `redvig ide download` gets one" } else { b"installed" });
     for ide in &installed {
         let plugin = match ide.plugin(&module.plugin) {
             _ if !ide.supported => "not supported, needs 2026.1 or later",
@@ -199,7 +231,7 @@ fn install(cx: &Context, user: &Path, path: Option<&OsString>, io: &mut Io) -> R
         None => installed::all(user).into_iter().filter(|i| i.supported).collect(),
     };
     if targets.is_empty() {
-        return Err("no JetBrains IDE 2026.1 or later found; name its directory: ide install IDE_PATH".into());
+        return Err("no JetBrains IDE 2026.1 or later found; name its directory: ide install IDE_PATH, or get one: ide download".into());
     }
     let mut code = 0;
     for ide in targets {
@@ -253,11 +285,15 @@ fn run(cx: &Context, user: &Path, args: Vec<OsString>, io: &mut Io) -> Result<i3
         }
     }
     let code = code.ok_or("no code: pass -e CODE, a file, or - for the input")?;
-    let deadline = Instant::now() + Duration::from_secs(timeout);
+    let deadline = deadline(timeout)?;
+    let late = || late(timeout);
 
     let module = Module::find()?;
     let runtime = module.runtime()?;
-    let (mut ides, failed) = running(&user.join(home::HOME_DIR), &runtime);
+    let (mut ides, failed) = running(&user.join(home::HOME_DIR), &runtime, Some(deadline));
+    if Instant::now() >= deadline {
+        return Err(late());
+    }
     ides.retain(|i| pid.is_none_or(|p| p == i.pid));
     if ides.is_empty() && !failed.is_empty() {
         return Err(failed.join("; "));
@@ -268,37 +304,51 @@ fn run(cx: &Context, user: &Path, args: Vec<OsString>, io: &mut Io) -> Result<i3
     let runtime_path = module.runtime.to_string_lossy();
     let classpath: Vec<&str> = std::iter::once(&*runtime_path).chain(ide.classpath.iter().map(String::as_str)).collect();
     let java = Path::new(string(&ide.port, "/ide/javaHome"));
-    let jar = match script::compile(&script::wrap(&code), &classpath, &kotlinc, java) {
+    let cancel = io.out.cancel.clone();
+    let stop = || cancel.cancelled() || Instant::now() >= deadline;
+    let jar = match script::compile(&script::wrap(&code), &classpath, &kotlinc, java, &stop) {
         Ok(jar) => jar,
         Err(script::Failure::Code(messages)) => {
             let _ = io.err.write_all(messages.as_bytes());
             return Ok(1);
         }
+        Err(script::Failure::Stopped) => return Err(late()),
         Err(script::Failure::Other(e)) => return Err(format!("the Kotlin compiler failed: {e}")),
     };
 
     let project = project.iter().map(|p| ("project", p.id.as_str()));
     let arguments: Vec<(&str, &str)> = project.chain(allow_dialogs.then_some(("dialogs", "allow"))).collect();
     let request = wire::Request { pid: ide.pid, class: script::CLASS, jars: &[&jar, &runtime], arguments: &arguments };
-    let events = wire::send(&ide.socket, &request).map_err(|e| format!("{}: {e}", ide.title()))?;
+    if stop() {
+        return Err(late());
+    }
+    let events = wire::send(&ide.socket, &request, Some(deadline)).map_err(|e| format!("{}: {e}", ide.title()))?;
     io.out.cancel.on_cancel(events.closer().map_err(|e| e.to_string())?);
     stream(events, deadline, timeout, io)
 }
 
-/// Prints the events of a run.
-fn stream(events: wire::Events, deadline: Instant, timeout: u64, io: &mut Io) -> Result<i32, String> {
+fn deadline(timeout: u64) -> Result<Instant, String> {
+    Instant::now().checked_add(Duration::from_secs(timeout)).ok_or_else(|| "--timeout is too long".into())
+}
+
+fn late(timeout: u64) -> String {
+    format!("cancelled after {timeout} s, and nothing was run; see --timeout")
+}
+
+/// Prints the events of a run, until it ends. A reader that has enough does not end it: the
+/// code may be in the middle of a refactoring, and its result is reported in any case.
+fn stream(events: impl Iterator<Item = std::io::Result<wire::Event>>, deadline: Instant, timeout: u64, io: &mut Io) -> Result<i32, String> {
     for event in events {
-        if Instant::now() >= deadline {
+        // The last event may tell how the code ended, also when it comes late.
+        let ended = event.as_ref().is_ok_and(|e| matches!(e.kind.as_str(), "done" | "error" | "rejected" | "failed"));
+        if !ended && Instant::now() >= deadline {
             let _ = writeln!(io.err, "ide: cancelled after {timeout} s; see --timeout");
             return Ok(1);
         }
         let Ok(event) = event else { break };
         match event.kind.as_str() {
             "output" => {
-                if !io.out.line(event.text.as_bytes()) {
-                    // The reader has enough. In MCP that is a cut output, which the answer says.
-                    return Ok(0);
-                }
+                io.out.line(event.text.as_bytes());
                 io.out.flush();
             }
             "dialog" | "exception" => {
@@ -308,6 +358,16 @@ fn stream(events: wire::Events, deadline: Instant, timeout: u64, io: &mut Io) ->
             "error" | "rejected" => {
                 let _ = writeln!(io.err, "{}", event.text.trim_end());
                 return Ok(1);
+            }
+            // An action of redvig itself could not do its work.
+            "failed" => {
+                let _ = writeln!(io.err, "ide: {}", event.text);
+                return Ok(1);
+            }
+            // In MCP the answer comes at the end, where progress says nothing.
+            "progress" if io.stdin.is_none() => {}
+            "progress" | "warning" => {
+                let _ = writeln!(io.err, "{}", event.text.trim_end());
             }
             // Heartbeats, and events of a newer plugin.
             _ => {}
@@ -366,4 +426,29 @@ fn kotlinc(ide_home: &Path, user: &Path) -> Result<PathBuf, String> {
     places.into_iter().find(|k| k.join("lib/kotlin-preloader.jar").is_file()).ok_or_else(|| {
         "no Kotlin compiler: it comes with IntelliJ IDEA and Android Studio, or set REDVIG_KOTLINC to the directory of a kotlinc".into()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tools::Out;
+
+    /// The exit code, whether the output was cut, and the errors.
+    fn run(events: &[(&str, &str)], limit: usize) -> (i32, bool, String) {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let mut io = Io { stdin: None, out: Out::new(&mut out, limit), err: &mut err, images: None };
+        let events = events.iter().map(|(kind, text)| Ok(wire::Event { kind: kind.to_string(), text: text.to_string() }));
+        let code = stream(events, Instant::now() + Duration::from_secs(60), 60, &mut io).unwrap();
+        let cut = io.out.cut;
+        (code, cut, String::from_utf8(err).unwrap())
+    }
+
+    #[test]
+    fn a_cut_output_does_not_hide_how_the_code_ended() {
+        let long = ("output", "a line that is too long");
+        assert_eq!(run(&[long, long, ("done", "")], 10), (0, true, String::new()));
+        assert_eq!(run(&[long, long, ("error", "it failed")], 10), (1, true, "it failed\n".into()));
+        let (code, cut, err) = run(&[long, long], 10);
+        assert!(code == 1 && cut && err.contains("went away"));
+    }
 }

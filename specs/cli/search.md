@@ -33,7 +33,9 @@ commands it already knows, answered from an index: `rg`, `grep`, `find`, `ls`, `
 ## MCP
 
 - Every tool takes `args`, a list of strings without shell quoting, and `cwd`, an absolute directory.
-- The result is stdout followed by stderr. It is cut at 60,000 bytes, on a line, and says so.
+- The result is stdout followed by stderr, at most 60,000 bytes together. What is cut is cut on a line, and the
+  result says so. Of many errors, the first and the last ones stay.
+- `index` and `ide` are not marked read-only.
 - `isError` is set when the command failed. A search without a match is not an error.
 - There is no standard input: `cat` without a file is an error.
 
@@ -64,7 +66,8 @@ renewal after no process has them open.
 Known limit: an edit that keeps the size and restores all time stamps is not seen. On Windows, where the
 creation time stands in for the change time, that is an edit that keeps the size and the modification time.
 
-**Size.** The index is about as large as the text of the repository. `redvig index clear` deletes it. The index
+**Size.** The index is about as large as the text of the repository. `redvig index clear` deletes it, after a
+build that runs has ended; the lock file stays. The index
 of a repository that no longer exists is deleted when the next new index is built. A damaged index is built
 again. When an index cannot be written, commands read the disk.
 
@@ -76,3 +79,6 @@ which is where ripgrep stops too.
 `//cli:search_test` runs the real binary: `rg` against the pinned ripgrep (`//tools/ripgrep`) with and without
 the index; `grep`, `find`, `sed`, and the others against the system's own on macOS and Linux; the answers after
 each kind of change on the disk; a damaged index; parallel processes; and the MCP tools against the CLI.
+
+[The search benchmark](../../benchmarks/search/README.md) compares output and time with ripgrep on four large
+repositories. It is run by hand; its results are in the repository.

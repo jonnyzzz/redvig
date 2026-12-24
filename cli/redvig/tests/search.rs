@@ -295,8 +295,41 @@ fn a_damaged_index_is_built_again() {
     fs::write(store.join("current"), "nothing").unwrap();
     assert_eq!(repo.ok(&["rg", "-n", "needle"]), expected);
     assert_eq!(repo.ok(&["index", "clear"]), "deleted\n");
-    assert!(!store.exists());
+    let left: Vec<_> = fs::read_dir(&store).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert!(left.iter().all(|n| n == "lock" || n == "root"), "{left:?}");
+    assert_eq!(repo.ok(&["index", "clear"]), "there was no index\n");
     assert_eq!(repo.ok(&["rg", "-n", "needle"]), expected);
+}
+
+/// While another process builds, `index clear` waits, so that the build cannot publish what
+/// was just deleted.
+#[test]
+fn clear_waits_for_a_build() {
+    let repo = Repo::new("clear");
+    let expected = repo.ok(&["rg", "-n", "needle"]);
+    let store = fs::read_dir(repo.base.join("home/.redvig/index")).unwrap().next().unwrap().unwrap().path();
+    let lock = fs::File::options().write(true).open(store.join("lock")).unwrap();
+    lock.lock().unwrap();
+    std::thread::scope(|s| {
+        let clear = s.spawn(|| repo.ok(&["index", "clear"]));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!clear.is_finished() && store.join("current").exists());
+        lock.unlock().unwrap();
+        assert_eq!(clear.join().unwrap(), "deleted\n");
+    });
+    assert!(!store.join("current").exists());
+    assert_eq!(repo.ok(&["rg", "-n", "needle"]), expected);
+}
+
+/// A full disk is an error, but a reader that has enough is not.
+#[cfg(target_os = "linux")]
+#[test]
+fn output_that_cannot_be_written_is_an_error() {
+    let repo = Repo::new("full");
+    let full = fs::File::options().write(true).open("/dev/full").unwrap();
+    let out = repo.command(&redvig(), "").args(["cat", "README.md"]).stdout(full).output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("cannot write the output"));
 }
 
 #[test]
@@ -505,6 +538,8 @@ fn mcp_runs_the_same_commands() {
         &["tail", "-n", "1", "src/lib.rs"],
         &["sed", "-n", "2,3p", "src/main.rs"],
         &["wc", "-l", "README.md"],
+        &["ide", "guide"],
+        &["ide", "guide", "rename"],
     ] {
         assert_eq!(call(args, ""), (repo.ok(args), false), "{args:?}");
     }
@@ -513,9 +548,10 @@ fn mcp_runs_the_same_commands() {
     assert_eq!(call(&["rg", "fresh"], "").0, "src/lib.rs:a fresh needle\n");
     assert_eq!(call(&["rg", "absent"], ""), ("(no matches)".into(), false));
     assert!(call(&["rg", "needle", "missing"], "").1);
+    assert!(call(&["ide", "guide", "missing"], "").1);
     assert!(call(&["cat"], "").1, "a call has no standard input");
     let (text, failed) = call(&["cat", "long.txt"], "");
-    assert!(!failed && text.len() < 61_000 && text.contains("[output cut at 60000 bytes"));
+    assert!(!failed && text.len() <= 60_000 && text.contains("[output cut at 60000 bytes"));
     for (name, arguments) in [("rm", json!({})), ("rg", json!({ "args": "needle" })), ("rg", json!({ "args": [], "cwd": "relative" }))] {
         assert_eq!(request("tools/call", json!({ "name": name, "arguments": arguments }))["error"]["code"], -32602);
     }
