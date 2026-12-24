@@ -405,7 +405,7 @@ fn fetch(user: &Path, product: &Product, source: &Source, io: &mut Io) -> Result
     let expected = fs::read_to_string(&small).ok().as_deref().and_then(parse_checksum);
     let expected = expected.ok_or_else(|| format!("no SHA-256 in {}", release.checksum))?;
 
-    let archive = staging.0.join("archive");
+    let archive = staging.0.join(format!("archive{}", platform().1));
     let mut shown = 0;
     let cancel = io.out.cancel.clone();
     source.get(&release.link, &archive, release.size, &mut |bytes| {
