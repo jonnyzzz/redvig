@@ -14,6 +14,8 @@ import com.intellij.openapi.vfs.newvfs.RefreshQueue
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiManager
+import java.io.IOException
+import java.lang.reflect.InvocationTargetException
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Path
@@ -60,7 +62,22 @@ internal suspend fun ScriptContext.saveAndRefresh() {
         PsiDocumentManager.getInstance(project).commitAllDocuments()
         FileDocumentManager.getInstance().saveAllDocuments()
     }
+    finishWrites()
     // Not on the UI thread: it would scan the whole project there.
     val root = project.basePath?.let { LocalFileSystem.getInstance().findFileByPath(it) } ?: return
     withContext(Dispatchers.Default) { RefreshQueue.getInstance().refresh(true, listOf(root)) }
+}
+
+/**
+ * Waits until the files that the IDE has saved are on the disk. Newer IDEs write them in the background, and
+ * until then others see the old or an empty file. The method that waits is internal, and 2026.1 does not have it.
+ */
+internal fun finishWrites() {
+    val files = LocalFileSystem.getInstance()
+    val fsync = files.javaClass.methods.firstOrNull { it.name == "fsync" && it.parameterCount == 0 } ?: return
+    try {
+        fsync.invoke(files)
+    } catch (e: InvocationTargetException) {
+        throw e.targetException as? IOException ?: e
+    }
 }
