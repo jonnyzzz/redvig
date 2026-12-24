@@ -284,7 +284,9 @@ An ID such as `w-1a2b3c` names the window until it closes; it belongs to one IDE
 - All steps are checked before the first one is sent. All keys are released at the end, also after an error.
 - The window gets the focus, unless one of its popups or dialogs has it.
 - A step that opens a modal dialog is not waited for, so later steps can answer the dialog.
-- redvig sends only the steps it is given. The help tells the agent to leave trust and license questions to the user.
+- Trust, license, agreement, and data sharing questions are for the user. While one is open, no step is sent, to
+  whatever window, and the command exits 1. They are known by the class or the title of the dialog. `ide run` can
+  still reach them, as it runs any code; its help tells the agent not to.
 
 `ide open DIR` opens a directory in a new window of a running IDE, as File | Open does, and prints
 `opened: project NAME  PATH` when it is open. The build import and the indexing may still run then.

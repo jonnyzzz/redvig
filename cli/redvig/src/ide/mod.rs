@@ -54,7 +54,7 @@ Usage: ide [list]
   input    send keys and clicks; for what `run` cannot do, as it depends on the screen.
            Steps, separated by commas: click:Left@120,200 (a point of the screenshot),
            press:CTRL+SHIFT+A, type:text; all of them are in `ide guide screen`
-           Leave trust, license, and similar questions of the IDE to the user
+           It refuses to answer trust, license, and similar questions: ask the user
 
 Read `ide guide start` before the first run, and the guide of your task before you write code.
 The code of `run` is the body of a suspend function, with `project` and `println(value)` in scope.
