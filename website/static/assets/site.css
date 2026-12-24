@@ -152,3 +152,9 @@ pre { margin: 0; padding: 12px 14px; border-radius: 5px; background: var(--soft)
 .evidence p + p { margin-top: 12px; }
 @media (max-width: 890px) { .ide-layout, .commands, .measured { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 480px) { .command-list > div { grid-template-columns: 1fr; } .times th, .times td { padding-left: 12px; } .times th:last-child, .times td:last-child { padding-right: 12px; } }
+.coffee { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 20px 40px; padding-block: 40px; }
+.coffee h2 { font-size: clamp(26px, 2.6vw, 36px); letter-spacing: -.02em; line-height: 1.1; }
+.coffee p { max-width: 620px; margin-top: 8px; color: var(--muted); }
+.coffee .plan-actions { margin-top: 0; }
+.button-coffee, .button-coffee:hover { color: var(--ink); background: #FFD54A; border-color: #FFD54A; }
+.button-coffee:hover { background: #FFC61A; border-color: #FFC61A; }

@@ -2,7 +2,7 @@
     <section class="hero wrap" aria-labelledby="hero-title">
       <div>
         <h1 id="hero-title">Give your<br class="hero-break"> coding agent<br class="hero-break"> a <span class="underlined">real IDE.</span></h1>
-        <p>Use any coding agent with any model provider or subscription you already have. redvig gives it fast search across your whole repository, and runs the Kotlin that it writes inside your own JetBrains IDE.</p>
+        <p>Use any coding agent with any model provider or subscription you already have. redvig gives it fast search across your whole repository, and lets it use your own JetBrains IDE, for example to rename a class everywhere at once.</p>
         <p class="hero-next">The IDE part is new and tested only with IntelliJ IDEA on Linux so far. <a href="#workflows">What it does today</a></p>
         <div class="hero-actions">
           <a class="button button-primary" href="#install">Install for free <span aria-hidden="true">↓</span></a>
@@ -50,7 +50,7 @@
     </section>
     <section class="workflows ide wrap" id="workflows" aria-labelledby="workflow-title">
       <h2 id="workflow-title">Your own IDE, open to your agent.</h2>
-      <p class="section-lede">redvig connects your agent to the JetBrains IDE you already use. It does not replace it. The agent writes Kotlin, and redvig runs it inside the running IDE, on your open project, with the IDE’s whole API.</p>
+      <p class="section-lede">redvig connects your agent to the JetBrains IDE you already use. It does not replace it. The agent asks for a rename, and the IDE does it, on your open project. Under the hood, the agent writes a short Kotlin script, and redvig runs it in the IDE.</p>
       <div class="ide-layout">
         <div>
           <dl class="command-list">
@@ -94,6 +94,7 @@ redvig ide run -e 'println("hello " + project.name)'</code></pre>
         </ul>
       </div>
     </section>
+    {{ partial "coffee.html" . }}
     <section class="evidence wrap" id="plugin-testing" aria-labelledby="plugin-testing-title">
       <h2 id="plugin-testing-title">Building an IntelliJ plugin?</h2>
       <div><p>We test plugins in a real IDE inside a container, with a real AI agent working through your scenarios. Every run is recorded on video. We can run your tests for you, or help you build the same setup in your own CI.</p><a href="{{ "plugin-testing/" | relURL }}">Plugin testing ↘</a></div>

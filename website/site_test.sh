@@ -75,6 +75,16 @@ done
 grep -qF 'https://github.com/jonnyzzz/redvig/tree/main/benchmarks/search' "$site/search/index.html" ||
   fail 'search/ does not link the benchmark'
 
+# Support for the author: on both pages, and in the footer of every page.
+for page in index.html search/index.html pricing/index.html plugin-testing/index.html; do
+  for link in 'https://buy.stripe.com/00wbJ29Z91v6fWd7ZnaZi0d' 'https://github.com/sponsors/jonnyzzz'; do
+    grep -qF "$link" "$site/$page" || fail "$page does not link $link"
+  done
+done
+for page in index.html pricing/index.html; do
+  grep -q 'button-coffee' "$site/$page" || fail "$page has no coffee button"
+done
+
 # Every served font needs its OFL text beside it and a /licenses file that records its exact SHA-256.
 if command -v sha256sum >/dev/null 2>&1; then sha() { sha256sum "$1" | cut -d' ' -f1; }
 else sha() { shasum -a 256 "$1" | cut -d' ' -f1; }; fi
