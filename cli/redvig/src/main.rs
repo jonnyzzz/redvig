@@ -1,6 +1,8 @@
+mod cancel;
 mod commands;
 mod contain;
 mod home;
+mod ide;
 mod index;
 mod launcher;
 mod modules;

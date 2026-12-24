@@ -24,6 +24,7 @@ are what each command owes.
 | `redvig --help` / `redvig -h` / `redvig help` | none | the usage text on stdout | 0 | The usage lists the commands below |
 | `redvig mcp` | none | MCP frames on stdout, diagnostics on stderr | 0 | stdio MCP server, see below. The only long-lived command |
 | `redvig rg`, `grep`, `find`, `ls`, `cat`, `head`, `tail`, `sed`, `wc`, `index` | as the tool of that name | its result on stdout | as the tool; 2 for an unsupported option | The search and viewing commands, also the MCP tools: [search.md](search.md) |
+| `redvig ide [list]`, `ide install [IDE_PATH]`, `ide run [--project P] [--pid N] [--timeout S] [--allow-dialogs] -e CODE \| FILE \| -` | see left | the running IDEs; the installed plugin; what the code prints | 0; 1 the code failed; 2 usage | Runs Kotlin inside a JetBrains IDE, also the MCP tool `ide`: [plugin.md](../intellij/plugin.md) |
 | `redvig install redvig` | none | launcher path and the MCP command line on stderr | 0 | the binary-contract, see [../distribution/binary-contract.md](../distribution/binary-contract.md) §2 |
 | `redvig update-run <file>` | internal | nothing on stdout | 0 installed, 3 superseded, 1 failed, 2 skipped | Started by `redvig mcp` as the update supervisor ([../distribution/updates.md](../distribution/updates.md) step 5). Not in the help text |
 | `redvig verify-script <file>` | a script path | the script ID on stdout | 0 valid, 1 invalid, 2 usage | Release tooling. Reads `<file>.sig` and runs the updater's own checks offline: the signature against the built-in keys, the filename, the header, and the script ID ([../distribution/signing.md](../distribution/signing.md)). Never runs the script and never touches the network. |
@@ -38,11 +39,15 @@ The server uses newline-delimited JSON-RPC 2.0 over stdio. Stdout carries only M
   capabilities are `{"tools": {}}`; a build with the updater adds `"logging": {}` and accepts
   `logging/setLevel`, for the restart notice
   ([../distribution/binary-contract.md](../distribution/binary-contract.md) § 3).
-- `tools/list` → the search and viewing commands ([search.md](search.md)).
+- `tools/list` → the search and viewing commands ([search.md](search.md)), and `ide`.
 - `tools/call` → runs one of them, in its own thread: a long search delays no other answer.
+- `notifications/cancelled` → stops the call with that `requestId`, which then gets no answer. An `ide` call
+  closes its connection, and the IDE cancels the code
+  ([plugin.md](../intellij/plugin.md) § Dialogs, logged exceptions, and cancelling); a call that still
+  compiles stops after that. A search stops at its next output or group of files.
 - `ping` → `{}`.
 
-Accept `notifications/initialized` silently. Other notifications also receive no response. An
+Accept `notifications/initialized` silently. No notification receives a response. An
 unknown method on a request with an ID gets `-32601`. The process exits `0` on clean stdin EOF.
 Agent registration is a later PR. See
 [../distribution/updates.md](../distribution/updates.md) and

@@ -12,9 +12,9 @@ test --test_summary=terse
 
 # Tests that need extra resources (Docker, shellcheck, pwsh, the network) are
 # excluded by default and run only when explicitly selected; see cli/tests/
-# and the CI cli-docker job.
-build --build_tag_filters=-requires-docker,-requires-shellcheck,-requires-pwsh,-requires-network
-test --test_tag_filters=-requires-docker,-requires-shellcheck,-requires-pwsh,-requires-network
+# and the CI cli-docker job. So is the native macOS install lane (requires-macos).
+build --build_tag_filters=-requires-docker,-requires-shellcheck,-requires-pwsh,-requires-network,-requires-macos
+test --test_tag_filters=-requires-docker,-requires-shellcheck,-requires-pwsh,-requires-network,-requires-macos
 
 # Pass the caller's DOCKER_HOST through to Docker-dependent tests when set.
 test --test_env=DOCKER_HOST
@@ -44,22 +44,21 @@ try-import %workspace%/user.bazelrc
 # ci-linux re-enables requires-shellcheck only: the Docker lanes are run by the
 # dedicated cli-docker job in ci.yml (with --config=ci-docker), not twice per
 # Linux leg. pwsh lanes need Windows; requires-pwsh is excluded everywhere here.
-build:ci-linux --build_tag_filters=-requires-docker,-requires-network,-requires-pwsh
-test:ci-linux --test_tag_filters=-requires-docker,-requires-network,-requires-pwsh
+build:ci-linux --build_tag_filters=-requires-docker,-requires-network,-requires-pwsh,-requires-macos
+test:ci-linux --test_tag_filters=-requires-docker,-requires-network,-requires-pwsh,-requires-macos
 
 # ci-docker re-enables requires-docker (and shellcheck-free targets) — used only
 # by the cli-docker CI job, never by the cli job.
-build:ci-docker --build_tag_filters=-requires-network,-requires-pwsh
-test:ci-docker --test_tag_filters=-requires-network,-requires-pwsh
+build:ci-docker --build_tag_filters=-requires-network,-requires-pwsh,-requires-macos
+test:ci-docker --test_tag_filters=-requires-network,-requires-pwsh,-requires-macos
 
-# ci-macos re-enables nothing today — shellcheck is Linux-only, and no other
-# tagged lane needs anything special on macOS.
+# ci-macos re-enables requires-macos only: the native install lane.
 build:ci-macos --build_tag_filters=-requires-docker,-requires-shellcheck,-requires-pwsh,-requires-network
 test:ci-macos --test_tag_filters=-requires-docker,-requires-shellcheck,-requires-pwsh,-requires-network
 
 # ci-windows re-enables requires-pwsh only.
-build:ci-windows --build_tag_filters=-requires-docker,-requires-shellcheck,-requires-network
-test:ci-windows --test_tag_filters=-requires-docker,-requires-shellcheck,-requires-network
+build:ci-windows --build_tag_filters=-requires-docker,-requires-shellcheck,-requires-network,-requires-macos
+test:ci-windows --test_tag_filters=-requires-docker,-requires-shellcheck,-requires-network,-requires-macos
 
 # Release profile: fat LTO, one codegen unit, symbols stripped, opt-level 3
 # (the toolchain's opt mode). CI builds the binary with --config=release.
@@ -67,3 +66,12 @@ test:ci-windows --test_tag_filters=-requires-docker,-requires-shellcheck,-requir
 build:release --compilation_mode=opt
 build:release --@rules_rust//rust/settings:lto=fat
 build:release --@rules_rust//rust/settings:codegen_units=1
+
+# Maven Central limits the requests of shared CI runners (429). Google's mirror has the same files, and
+# every download is checked against its pinned hash.
+common --downloader_config=tools/downloader.cfg
+
+# JVM: build and test with a JDK that Bazel downloads, not the machine's JAVA_HOME.
+common --java_runtime_version=remotejdk_21
+common --tool_java_runtime_version=remotejdk_21
+common --java_language_version=21

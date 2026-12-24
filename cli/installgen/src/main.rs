@@ -12,7 +12,8 @@
 //!   Prints the verified ID on stdout.
 //! - `release-match` - given the rendered scripts and the release dir: verifies the
 //!   scripts, then compares the recomputed IDs with dist/install/release/script-ids.txt
-//!   (or, when that file is absent, only checks that no `*.sig` is committed without it).
+//!   and requires both signatures. Before the first release (no version.txt and no
+//!   script-ids.txt), only checks that no `*.sig` is committed.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -273,6 +274,9 @@ fn valid_version_for(platform: &str) -> bool {
     ALL_PLATFORMS.contains(&platform)
 }
 
+/// Our own modules: the core and the IDE plugin. Any other is third-party and names its license.
+const OWN_MODULES: &[&str] = &["redvig", "intellij"];
+
 /// Validate the shape of one row. Returns the validated row or an error message.
 fn validate_row(platform: &str, row: &ModuleRowRaw) -> Result<ValidRow, String> {
     let label = || format!("{platform} module");
@@ -327,13 +331,13 @@ fn validate_row(platform: &str, row: &ModuleRowRaw) -> Result<ValidRow, String> 
             if !is_valid_license_id(&l) {
                 return Err(format!("{platform}/{id}: bad license id '{l}' (must match [a-z][a-z0-9-]*)"));
             }
-            if id == "redvig" && !l.is_empty() {
-                return Err(format!("{platform}/{id}: the core module has no third-party license (got '{l}')"));
+            if OWN_MODULES.contains(&id) {
+                return Err(format!("{platform}/{id}: our own module has no third-party license (got '{l}')"));
             }
             Some(l)
         }
         None => {
-            if id != "redvig" {
+            if !OWN_MODULES.contains(&id) {
                 return Err(format!("{platform}/{id}: a third-party module must carry a license id"));
             }
             None
@@ -735,7 +739,7 @@ fn validate_mode(flags: BTreeMap<String, Vec<String>>) -> Result<(), String> {
             if !entries.iter().any(|e| e == &row.path) {
                 problems.push(format!("{what}: path '{}' not found in '{}' (entries: {})", row.path, archive.display(), entries.join(", ")));
             }
-            if row.id != "redvig" {
+            if !OWN_MODULES.contains(&row.id.as_str()) {
                 let license = row.license.as_deref().unwrap().to_string();
                 let file = licenses_dir.join(format!("{license}.cdx.json"));
                 if !file.is_file() {
@@ -883,7 +887,8 @@ fn script_id_mode(argv: &[String]) -> Result<(), String> {
 
 /// Compare the rendered scripts' IDs with dist/install/release/script-ids.txt
 /// (lines `install.sh <id>` / `install.ps1 <id>`), per specs/distribution/release-process.md § PR check.
-/// When the file is absent, fail only if any `*.sig` is committed in the release dir.
+/// Every release is signed, so both `*.sig` files must be there too. Before the first
+/// release, fail only if any `*.sig` is committed in the release dir.
 fn release_match_mode(flags: BTreeMap<String, Vec<String>>) -> Result<(), String> {
     let sh_path = flag_value(&flags, "sh")?;
     let ps_path = flag_value(&flags, "ps")?;
@@ -894,7 +899,7 @@ fn release_match_mode(flags: BTreeMap<String, Vec<String>>) -> Result<(), String
 
     let dir = Path::new(release_dir);
     let ids_file = dir.join("script-ids.txt");
-    if ids_file.is_file() {
+    if ids_file.is_file() || dir.join("version.txt").is_file() {
         let text = fs::read_to_string(&ids_file)
             .map_err(|e| format!("cannot read '{}': {e}", ids_file.display()))?;
         let mut committed: std::collections::BTreeMap<&str, String> = std::collections::BTreeMap::new();
@@ -927,6 +932,10 @@ fn release_match_mode(flags: BTreeMap<String, Vec<String>>) -> Result<(), String
                     "{script}: rendered ID {id} != script-ids.txt {committed_id}"
                 )),
                 _ => {}
+            }
+            // This tool has no keys: //dist/install:release_match_test and the site test verify the signature.
+            if !dir.join(format!("{script}.sig")).is_file() {
+                problems.push(format!("{script}.sig is missing: every release is signed"));
             }
         }
         if !problems.is_empty() {
@@ -1140,6 +1149,11 @@ mod tests {
         let mut r = row("jdk", "tar.gz", "jdk/java", "1.0", "https://example.com/jdk.tar.gz");
         r.license = Some("mcp-steroid".into());
         assert!(validate_row("linux-x64", &r).is_ok());
+
+        let mut ours = row("intellij", "tar.gz", "redvig/lib/redvig.jar", "1.0", "https://example.com/ide.tar.gz");
+        assert!(validate_row("linux-x64", &ours).is_ok());
+        ours.license = Some("mcp-steroid".into());
+        assert!(validate_row("linux-x64", &ours).unwrap_err().contains("our own module"));
     }
 
     /// A representative template pair: the header and the handoff literal both
@@ -1460,7 +1474,12 @@ mod tests {
     assert!(err.contains("release-process"), "{err}");
     std::fs::remove_file(dir.join("install.sh.sig")).unwrap();
 
-    // script-ids.txt with matching IDs passes.
+    // A release without its script IDs is not the state before the first release.
+    std::fs::write(dir.join("version.txt"), "0.1.0\n").unwrap();
+    let err = release_match_mode(flags.clone()).unwrap_err();
+    assert!(err.contains("script-ids.txt"), "{err}");
+
+    // script-ids.txt with matching IDs passes only with both signatures.
     let (_, sh_id) = parse_header(&sh).unwrap();
     let (_, ps_id) = parse_header(&ps).unwrap();
     std::fs::write(
@@ -1468,6 +1487,12 @@ mod tests {
         format!("install.sh {sh_id}\ninstall.ps1 {ps_id}\n"),
     )
     .unwrap();
+    let err = release_match_mode(flags.clone()).unwrap_err();
+    assert!(err.contains("install.sh.sig") && err.contains("install.ps1.sig"), "{err}");
+    std::fs::write(dir.join("install.sh.sig"), "fake-sig").unwrap();
+    let err = release_match_mode(flags.clone()).unwrap_err();
+    assert!(!err.contains("install.sh.sig") && err.contains("install.ps1.sig"), "{err}");
+    std::fs::write(dir.join("install.ps1.sig"), "fake-sig").unwrap();
     release_match_mode(flags.clone()).unwrap();
 
     // A mismatch is rejected with a pointer to the PR check.

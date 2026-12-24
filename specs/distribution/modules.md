@@ -5,17 +5,20 @@ directory in `~/.redvig/binaries/`. The **core** module `redvig` (the binary) is
 platform. Others are per release — an IDE plugin, a native helper — and the install scripts do not
 care what a module is for, so adding one changes release data, not script code.
 
-In v1 there is no third module. The core is a single self-contained binary (a static musl build on
-Linux, an ordinary build on macOS and Windows), so the module table has one row per platform and no
-runtime module ships.
+The core is a single self-contained binary (a static musl build on Linux, an ordinary build on macOS and
+Windows). The module `intellij` is ours too: the IDE plugin, and the code that redvig sends to it
+([plugin.md](../intellij/plugin.md)). It is the same on every platform, as a `.tar.gz` and as a `.zip` for
+Windows. Its `path` is the plugin's JAR, `redvig/lib/redvig.jar`; `redvig-runtime.jar` is at the root of the module.
+No runtime module ships.
 
 ## Module table
 
 The table lives at `dist/install/modules.json` — baked into the rendered scripts by the
 `install_scripts` rule (see [../build/bazel.md](../build/bazel.md)). One top-level `platforms` map,
 keyed by platform id (`linux-x64`, `linux-arm64`, `macos-arm64`, `windows-x64`, `windows-arm64`); each
-value is an ordered list of rows with exactly the fields below. The canonical archive URL for our own (the core) modules is
+value is an ordered list of rows with exactly the fields below. The canonical archive URL for our own modules is
 `https://github.com/jonnyzzz/redvig/releases/download/v<version>/redvig-<version>-<os>-<arch>.<format>`
+for the core, and `redvig-intellij-<version>.<format>` in the same release for the IDE module
 (`.zip` on Windows, `.tar.gz` elsewhere) — an implementer should not guess a different pattern;
 third-party vendor modules carry the vendor's own fixed `https://` URL.
 

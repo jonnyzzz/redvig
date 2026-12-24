@@ -1,6 +1,6 @@
 //! The search and viewing commands (specs/cli/search.md). The CLI and the MCP
 //! server run the same functions with the same arguments, so an agent that
-//! knows `rg` or `grep` knows both. All commands only read.
+//! knows `rg` or `grep` knows both. All of them only read, except `ide`.
 
 mod engine;
 mod find;
@@ -15,6 +15,8 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use crate::cancel::Cancel;
+use crate::ide;
 use crate::index::{self, Index, Snapshot, git_root, manifest};
 
 /// What a command can use: exits with a code, or with a usage error.
@@ -40,6 +42,7 @@ pub const TOOLS: &[Tool] = &[
     Tool { name: "sed", summary: "print chosen lines of files", help: view::SED_HELP, run: view::sed },
     Tool { name: "wc", summary: "count lines, words, and bytes", help: view::WC_HELP, run: view::wc },
     Tool { name: "index", summary: "build, show, or delete the index of a repository", help: INDEX_HELP, run: index_command },
+    Tool { name: "ide", summary: "run Kotlin inside a running JetBrains IDE", help: ide::HELP, run: ide::ide },
 ];
 
 pub fn tool(name: &str) -> Option<&'static Tool> {
@@ -61,16 +64,18 @@ pub struct Out<'a> {
     left: usize,
     pub cut: bool,
     closed: bool,
+    /// Set in an MCP call: the client can cancel it.
+    pub cancel: Cancel,
 }
 
 impl<'a> Out<'a> {
     pub fn new(to: &'a mut dyn Write, limit: usize) -> Self {
-        Out { to, left: limit, cut: false, closed: false }
+        Out { to, left: limit, cut: false, closed: false, cancel: Cancel::default() }
     }
 
     /// Whether more is wanted.
     pub fn write(&mut self, bytes: &[u8]) -> bool {
-        if self.closed || self.cut {
+        if self.closed || self.cut || self.cancel.cancelled() {
             return false;
         }
         let part = &bytes[..bytes.len().min(self.left)];
@@ -78,6 +83,11 @@ impl<'a> Out<'a> {
         self.left -= part.len();
         self.closed = self.to.write_all(part).is_err();
         !self.closed && !self.cut
+    }
+
+    /// Shows what a slow command printed so far.
+    pub fn flush(&mut self) {
+        let _ = self.to.flush();
     }
 
     pub fn line(&mut self, bytes: &[u8]) -> bool {
@@ -150,18 +160,18 @@ fn reason(e: &io::Error) -> String {
 }
 
 /// Text of an argument that must be UTF-8.
-fn text(value: OsString) -> Result<String, String> {
+pub fn text(value: OsString) -> Result<String, String> {
     value.into_string().map_err(|v| format!("not UTF-8: {}", v.to_string_lossy()))
 }
 
-fn number<T: std::str::FromStr>(value: OsString) -> Result<T, String> {
+pub fn number<T: std::str::FromStr>(value: OsString) -> Result<T, String> {
     let s = text(value)?;
     s.parse().map_err(|_| format!("not a valid number: {s}"))
 }
 
 /// The error for an option this command does not have. Options are never
 /// ignored: a different answer than the one asked for is worse than none.
-fn unsupported(arg: lexopt::Arg) -> String {
+pub fn unsupported(arg: lexopt::Arg) -> String {
     let name = match arg {
         lexopt::Arg::Short(c) => format!("-{c}"),
         lexopt::Arg::Long(l) => format!("--{l}"),

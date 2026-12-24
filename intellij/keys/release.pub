@@ -1,0 +1,6 @@
+# The public Ed25519 keys (raw, base64) that a release plugin trusts, one per line. The private keys are
+# outside the repository; a release of redvig signs with one of them (specs/intellij/plugin.md, § Keys).
+NqLbFs6hfEsyC4a6wMu8OJz84S2XiGE5O+aJL4E9zxY= ide-1
+aQyyk0efrgf1OvrfeiuS029FZWJh5FbGW60xDsTjjg8= ide-2
+zAuwTEooI3RQryr1f+iK6CYwUA9aInTdoitOWzoa3mA= ide-3
+xwaHOxI8FQ9VsXcWsWmTns0O1KrIlnHbaIiX0IAtbt4= ide-4

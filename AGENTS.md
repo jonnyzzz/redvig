@@ -12,7 +12,7 @@
 - Always run Bazel through the committed wrapper, `./bazelw` (`bazelw.cmd` on Windows). Never ask anyone to install Bazel. The wrapper pins Bazelisk by SHA-256, and `.bazelversion` pins Bazel.
 - `./bazelw test //...` builds and tests the hermetic default — Layer 1 unit tests plus the `sh -n`
   lint, with nothing requiring a host tool or network. CI runs `--config=ci --config=ci-<os>` on each
-  runner, re-enabling the tagged lanes that runner supports (Docker, shellcheck, pwsh).
+  runner, re-enabling the tagged lanes that runner supports (Docker, shellcheck, pwsh, the native macOS install).
 - Bazel 9 has no built-in shell rules. Load `sh_binary` and `sh_test` from `@rules_shell`.
 - Commit `MODULE.bazel.lock`. CI fails when it is stale.
 - The CLI workspace lives at `cli/` (Rust, `cli/Cargo.toml`, core crate at `cli/redvig/`). `cargo test` from `cli/` works for developers; Bazel is still the build.
@@ -28,7 +28,30 @@
 - `cli/VERSION` contains only the base major version. CI appends a suffix once per candidate
   and shares the result across all runners. The release commit records it in
   `dist/install/release/version.txt` so later site builds can use the same value.
-- Java packaging and runtime integration are deferred.
+
+## JVM
+
+- JVM jars come from Maven into the `@jvm` repository, locked in `maven_install.json`. After changing
+  `maven.install` in `MODULE.bazel`, run `REPIN=1 ./bazelw run @jvm//:pin` and commit the lock file.
+
+## IntelliJ plugin
+
+- The plugin lives in `intellij/`; [specs/intellij/plugin.md](specs/intellij/plugin.md) is its contract
+  with the CLI. `./bazelw build //intellij:plugin` builds `bazel-bin/intellij/redvig-intellij.zip`.
+- Keep it minimal. It has a port file (`~/.redvig/ide/<pid>.json`), a Unix domain socket that runs JARs which
+  redvig signed, and the `RedvigEntry` API. Prompts, agent tools, and `kotlinc` belong in the CLI. Do not
+  add an HTTP or MCP server, or a new kind of request, to the plugin.
+- Code that redvig runs in the IDE goes into `intellij/src/runtime` (`redvig-runtime.jar`, sent with every request),
+  so it changes without a new plugin.
+- Private keys never go into the repository. The only exception is `intellij/keys/dev.hex`, which release plugins
+  do not trust.
+- redvig connects the user's own IDE to an agent; it does not compete with the IDE. It may download an IDE from
+  JetBrains' official CDN and start it, and nothing more: it does not change IDE settings, accept agreements, or
+  answer first-run and trust dialogs. Give the agent and the user instructions instead.
+- It bundles no libraries; JSON is a small writer. IntelliJ jars are compile-only. `//intellij:tests` checks
+  that the ZIP holds only our classes.
+- It supports IntelliJ 2026.1 (build 261) and later. Keep `since-build` in `plugin.xml` and
+  `INTELLIJ_BUILD` in `MODULE.bazel` in step.
 
 ## Website
 

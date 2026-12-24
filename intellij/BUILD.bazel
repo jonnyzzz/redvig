@@ -1,0 +1,181 @@
+load("@rules_kotlin//kotlin:jvm.bzl", "kt_jvm_binary", "kt_jvm_library", "kt_jvm_test")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+# The redvig IntelliJ plugin: it runs what redvig signed (specs/intellij/plugin.md).
+#   //intellij:plugin       the installable plugin, bazel-bin/intellij/redvig-intellij.zip
+#   //intellij:module       what a release ships: the plugin, and the code that redvig sends to it
+#   //intellij:tests        socket, signature, port file, JSON, and layout tests (no IDE needed)
+#   //intellij:key_check    checks that a built redvig and a built module fit together
+
+# Compile-only: the IDE provides these at runtime, and the plugin ZIP never contains them.
+# One plugin for every OS, so it is built and tested on Linux and macOS only.
+_POSIX = select({
+    "@platforms//os:windows": ["@platforms//:incompatible"],
+    "//conditions:default": [],
+})
+
+INTELLIJ = [
+    "@jvm//:com_jetbrains_intellij_platform_core",
+    "@jvm//:com_jetbrains_intellij_platform_core_impl",
+    "@jvm//:com_jetbrains_intellij_platform_ide_core",
+    "@jvm//:com_jetbrains_intellij_platform_util",
+    "@jvm//:com_jetbrains_intellij_platform_util_class_loader",
+    "@jvm//:org_jetbrains_intellij_deps_kotlinx_kotlinx_coroutines_core_jvm",
+]
+
+# The plugin has the version of the redvig it ships with (//cli:effective_version).
+genrule(
+    name = "plugin_xml",
+    target_compatible_with = _POSIX,
+    srcs = [
+        "plugin.xml",
+        "//cli:effective_version.txt",
+    ],
+    outs = ["resources/META-INF/plugin.xml"],
+    cmd = "sed \"s/@VERSION@/$$(cat $(location //cli:effective_version.txt))/\" $(location plugin.xml) > $@",
+)
+
+# Release plugins trust the four release keys only.
+config_setting(
+    name = "release",
+    flag_values = {"//cli:release": "True"},
+)
+
+genrule(
+    name = "keys",
+    srcs = ["keys/release.pub"] + select({
+        ":release": [],
+        "//conditions:default": ["keys/dev.pub"],
+    }),
+    outs = ["resources/redvig/keys"],
+    cmd = "cat $(SRCS) > $@",
+    target_compatible_with = _POSIX,
+)
+
+exports_files(["keys/dev.hex"], visibility = ["//visibility:public"])
+
+kt_jvm_library(
+    name = "lib",
+    srcs = glob(["src/main/kotlin/**/*.kt"]),
+    resource_strip_prefix = "intellij/resources",
+    resources = [
+        ":keys",
+        ":plugin_xml",
+    ],
+    target_compatible_with = _POSIX,
+    deps = INTELLIJ,
+)
+
+# What redvig sends to the plugin with each request. It is part of redvig, not of the plugin, so it
+# always has redvig's own version.
+kt_jvm_library(
+    name = "runtime",
+    srcs = glob(["src/runtime/kotlin/**/*.kt"]),
+    target_compatible_with = _POSIX,
+    deps = [
+        ":lib",
+        "@jvm//:com_jetbrains_intellij_platform_ide",
+    ] + INTELLIJ,
+)
+
+# IntelliJ's plugin layout: <plugin>/lib/*.jar. Only our own classes and resources go in.
+genrule(
+    name = "plugin",
+    srcs = [":lib.jar"],
+    outs = ["redvig-intellij.zip"],
+    cmd = "$(location @bazel_tools//tools/zip:zipper) c $@ redvig/lib/redvig.jar=$(location :lib.jar)",
+    target_compatible_with = _POSIX,
+    tools = ["@bazel_tools//tools/zip:zipper"],
+    visibility = ["//visibility:public"],
+)
+
+genrule(
+    name = "module",
+    srcs = [
+        ":lib.jar",
+        ":runtime.jar",
+    ],
+    outs = ["redvig-intellij-module.zip"],
+    cmd = "$(location @bazel_tools//tools/zip:zipper) c $@ redvig/lib/redvig.jar=$(location :lib.jar) redvig-runtime.jar=$(location :runtime.jar)",
+    target_compatible_with = _POSIX,
+    tools = ["@bazel_tools//tools/zip:zipper"],
+    visibility = ["//visibility:public"],
+)
+
+# Code that the tests send, in its own JAR as redvig would.
+kt_jvm_library(
+    name = "test_scripts",
+    testonly = True,
+    srcs = glob(["src/testScripts/kotlin/**/*.kt"]),
+    target_compatible_with = _POSIX,
+    deps = [":lib"] + INTELLIJ,
+)
+
+kt_jvm_test(
+    name = "tests",
+    size = "small",
+    srcs = glob(["src/test/kotlin/**/*.kt"]),
+    associates = [":lib"],
+    data = [
+        "keys/release.pub",
+        ":module",
+        ":plugin",
+        ":test_scripts.jar",
+        "//cli:effective_version.txt",
+    ],
+    jvm_flags = [
+        "-Dredvig.test.version=$(rootpath //cli:effective_version.txt)",
+        "-Dredvig.test.plugin=$(rootpath :plugin)",
+        "-Dredvig.test.module=$(rootpath :module)",
+        "-Dredvig.test.keys=$(rootpath keys/release.pub)",
+        "-Dredvig.test.scripts=$(rootpath :test_scripts.jar)",
+    ],
+    target_compatible_with = _POSIX,
+    test_class = "dev.redvig.intellij.AllTests",
+    deps = ["@jvm//:junit_junit"] + INTELLIJ,
+)
+
+kt_jvm_binary(
+    name = "key_check",
+    srcs = glob(["src/keyCheck/kotlin/**/*.kt"]),
+    associates = [":lib"],
+    main_class = "dev.redvig.intellij.KeyCheckKt",
+    target_compatible_with = _POSIX,
+    deps = INTELLIJ,
+)
+
+# The same check on what this checkout builds: the CLI and the plugin speak one protocol.
+sh_test(
+    name = "key_check_test",
+    size = "small",
+    srcs = ["key_check_test.sh"],
+    args = [
+        "$(rootpath :key_check)",
+        "$(rootpath //cli:redvig)",
+        "$(rootpath :module)",
+    ],
+    data = [
+        ":key_check",
+        ":module",
+        "//cli:redvig",
+    ],
+    target_compatible_with = _POSIX,
+)
+
+# CI runs these scripts with a real IDE (.github/workflows/ide.yml). Here they are only checked.
+sh_test(
+    name = "shellcheck",
+    size = "small",
+    srcs = ["smoke/shellcheck_test.sh"],
+    args = ["$(rootpaths :smoke_scripts)"],
+    data = [":smoke_scripts"],
+    env_inherit = ["PATH"],
+    local = True,
+    tags = ["requires-shellcheck"],
+    target_compatible_with = ["@platforms//os:linux"],
+)
+
+filegroup(
+    name = "smoke_scripts",
+    srcs = glob(["smoke/*.sh"]),
+)

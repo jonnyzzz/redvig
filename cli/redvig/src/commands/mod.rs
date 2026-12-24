@@ -34,6 +34,11 @@ Search and view, also as MCP tools (redvig COMMAND --help lists the options):
   redvig wc FILE            count lines, words, and bytes
   redvig index [status]     build, show, or delete the index of a repository
 
+JetBrains IDEs, also as an MCP tool:
+  redvig ide                list the running IDEs, their projects, and the plugin
+  redvig ide install        put the redvig plugin into the installed IDEs
+  redvig ide run -e CODE    compile Kotlin and run it inside the IDE
+
 Exit codes:
   0                         success
   1                         runtime failure
