@@ -3,3 +3,6 @@ filegroup(
     srcs = glob(["*.yml"]),
     visibility = ["//visibility:public"],
 )
+
+# //tools:release_test checks the order of its jobs.
+exports_files(["release.yml"])

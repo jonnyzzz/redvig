@@ -35,3 +35,30 @@ sh_test(
         "//conditions:default": ["@platforms//:incompatible"],
     }),
 )
+
+# The checks of the release workflow, with made-up archives (specs/distribution/release-process.md).
+sh_test(
+    name = "release_test",
+    size = "small",
+    srcs = ["release/release_test.sh"],
+    args = [
+        "$(rootpath release/release_test.py)",
+        "$(rootpath //dist/install:release_archives)",
+        "$(rootpath //licenses:mcp-steroid.cdx.json)",
+        "$(rootpath //.github/workflows:release.yml)",
+    ],
+    data = glob(["release/*.py"]) + [
+        "//.github/workflows:release.yml",
+        "//dist/install:release_archives",
+        "//licenses",
+        "//licenses:mcp-steroid.cdx.json",
+    ],
+    env_inherit = ["PATH"],
+    # A server on localhost, and the host's Python, OpenSSL, tar, and zip.
+    local = True,
+    target_compatible_with = select({
+        "@platforms//os:osx": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)

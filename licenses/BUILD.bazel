@@ -7,6 +7,9 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+# For scripts that take this directory: the path of one file gives it.
+exports_files(["mcp-steroid.cdx.json"])
+
 # Check every *.cdx.json carries the required content and fields:
 # CycloneDX 1.6 BOM, name, exact version, supplier.name, copyright, purl if it
 # exists, an externalReferences website link, licenses with an id (or name) and

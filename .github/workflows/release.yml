@@ -1,6 +1,6 @@
-# A release, from main to redvig.dev (specs/distribution/release-process.md). It builds the archives and
-# publishes them on a GitHub release, waits for the owner to approve the signing, signs the install scripts,
-# and lands the publication commit, which deploys the site.
+# A release, from main to redvig.dev (specs/distribution/release-process.md). It builds and checks the archives,
+# publishes them on a GitHub release, downloads them again to compare, waits for the owner to approve the signing,
+# signs the install scripts, and lands the publication commit, which deploys the site.
 #
 # Two environments hold the private keys, and only runs on main can use them:
 #   release-build   REDVIG_IDE_KEY, compiled into the core
@@ -106,11 +106,10 @@ jobs:
           path: out/
           if-no-files-found: error
 
-  publish:
+  # Packs what will be published, records its hashes, and checks it. The later jobs take these exact files.
+  pack:
     needs: [version, intellij, build]
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
@@ -141,6 +140,7 @@ jobs:
           cat record/modules.json
       - name: Validate the archives before anything is published
         run: |
+          python3 tools/release/check_archives.py "$VERSION" archives
           ./bazelw build --config=ci //cli:installgen
           bazel-bin/cli/installgen validate --modules record/modules.json --archives-dir archives --licenses-dir licenses
       - name: Render the install scripts
@@ -159,16 +159,91 @@ jobs:
         with:
           name: scripts
           path: scripts/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: archives
+          path: archives/redvig-*
+
+  # The packed cores on their own systems.
+  try:
+    needs: [version, pack]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, archive: linux-x64.tar.gz }
+          - { runner: ubuntu-24.04-arm, archive: linux-arm64.tar.gz }
+          - { runner: windows-2025, archive: windows-x64.zip }
+          - { runner: windows-11-arm, archive: windows-arm64.zip }
+    steps: &try
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: archives
+          path: archives
+      - name: Run it
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          python3 tools/release/try_core.py "archives/redvig-$VERSION-${{ matrix.archive }}" "$VERSION" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # GitHub's Macs can take hours to start, so no job waits for this one. Look at it before you approve the signing.
+  try-macos:
+    needs: [version, pack]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        include:
+          - { runner: macos-15, archive: macos-arm64.tar.gz }
+    steps: *try
+
+  publish:
+    needs: [version, pack, try]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: archives
+          path: archives
+      # A pre-release until redvig.dev installs it: the job `land` makes it the latest release.
       - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "v$VERSION" archives/redvig-* --target "$GITHUB_SHA" --title "redvig $VERSION" \
-            --notes "Install: \`curl -fsSL https://redvig.dev/install.sh | sh\` on macOS and Linux, \`irm https://redvig.dev/install.ps1 | iex\` on Windows."
+            --repo "$GITHUB_REPOSITORY" --prerelease --notes "Install: \`curl -fsSL https://redvig.dev/install.sh | sh\` on macOS and Linux, \`irm https://redvig.dev/install.ps1 | iex\` on Windows."
+
+  # The round trip, before a human is asked to approve: the public archives are the ones that were packed.
+  verify:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-record
+          path: record
+      - name: Compare the published archives with the record
+        # Bash by name also fails when the command before a pipe fails.
+        shell: bash
+        run: python3 tools/release/verify_assets.py record/modules.json | tee -a "$GITHUB_STEP_SUMMARY"
 
   # The only job with the release key. It runs one script of main, and nothing that the build made.
   sign:
-    needs: publish
+    needs: verify
     runs-on: ubuntu-24.04
     environment: release
     steps:
@@ -227,3 +302,4 @@ jobs:
         run: |
           git push origin HEAD:main
           gh workflow run pages.yml --ref main
+          gh release edit "v$VERSION" --prerelease=false --latest
