@@ -19,7 +19,7 @@ import org.jetbrains.plugins.gradle.util.GradleConstants
 
 val path = project.basePath!!
 if (GradleSettings.getInstance(project).getLinkedProjectSettings(path) == null) {
-    error("the IDE does not know $path as a Gradle project; open it, and accept the import")
+    error("the IDE does not know $path as a Gradle project; ask the user to open it in the IDE, and to import it")
 }
 val done = CompletableDeferred<String>()
 project.messageBus.connect(disposable).subscribe(ProjectDataImportListener.TOPIC, object : ProjectDataImportListener {

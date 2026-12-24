@@ -5,26 +5,19 @@
 Read the test tree of a run that the user or an earlier run started.
 
 ```kotlin
-import com.intellij.build.BuildView
 import com.intellij.execution.testframework.sm.runner.SMTestProxy
-import com.intellij.execution.testframework.sm.runner.ui.SMTRunnerConsoleView
-import com.intellij.execution.ui.ExecutionConsole
+import com.intellij.execution.testframework.sm.runner.ui.SMTestRunnerResultsForm
 import com.intellij.execution.ui.RunContentManager
+import com.intellij.util.ui.UIUtil
 
-// Gradle and Maven put the test console inside a build view.
-fun testConsole(console: ExecutionConsole?): SMTRunnerConsoleView? = when (console) {
-    is SMTRunnerConsoleView -> console
-    is BuildView -> testConsole(console.consoleView)
-    else -> null
-}
-
+// Consoles wrap each other in ways that depend on the build tool, so look for the test tree in what the tab shows.
 val runs = RunContentManager.getInstance(project).allDescriptors
-val run = runs.lastOrNull { testConsole(it.executionConsole) != null }
-if (run == null) {
-    println("no test run is open. Runs: " + runs.map { it.displayName })
-    return
-}
-val root = testConsole(run.executionConsole)!!.resultsViewer.testsRootNode as SMTestProxy.SMRootTestProxy
+val (run, results) = withContext(Dispatchers.EDT) {
+    runs.reversed().firstNotNullOfOrNull { run ->
+        UIUtil.findComponentOfType(run.component, SMTestRunnerResultsForm::class.java)?.let { run to it }
+    }
+} ?: error("no test run is open. Runs: " + runs.map { it.displayName })
+val root = results.testsRootNode as SMTestProxy.SMRootTestProxy
 val tests = root.allTests.filterIsInstance<SMTestProxy>().filter { it.isLeaf && it !== root }
 val state = if (root.isInProgress) "still running" else if (tests.any { it.isDefect }) "failed" else "ended"
 println("${run.displayName}: $state, ${tests.size} tests, ${tests.count { it.isDefect }} failed, ${tests.count { it.isIgnored }} ignored")

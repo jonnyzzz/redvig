@@ -35,6 +35,8 @@ redvig ide run -e 'println(project.name)'   # in the project around the working 
 redvig ide run --project demo script.kt     # a file, and a project by its name or path
 ```
 
+Is there no IDE, or not your project? `ide guide connect`.
+
 As the MCP tool `ide`, pass the same words as `args`: `["run", "-e", "println(project.name)"]`. Set `cwd` to a
 directory of the project. For code of more than a few lines, that is easier than shell quoting.
 

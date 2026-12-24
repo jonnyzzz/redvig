@@ -45,6 +45,8 @@
   so it changes without a new plugin.
 - Private keys never go into the repository. The only exception is `intellij/keys/dev.hex`, which release plugins
   do not trust.
+- What agents learn about the IDE is in `cli/redvig/guides/*.md` ([specs/intellij/guides.md](specs/intellij/guides.md)). After a change of an
+  example, run `//intellij:guides_smoke` in a real IDE.
 - It bundles no libraries; JSON is a small writer. IntelliJ jars are compile-only. `//intellij:tests` checks
   that the ZIP holds only our classes.
 - It supports IntelliJ 2026.1 (build 261) and later. Keep `since-build` in `plugin.xml` and

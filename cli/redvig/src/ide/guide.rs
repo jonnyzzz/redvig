@@ -17,7 +17,7 @@ macro_rules! guides {
 
 /// All guides, in the order of the list.
 pub const TOPICS: &[(&str, &[Guide])] = &[
-    ("Start here", guides!["start" "api" "threading" "files" "find-api"]),
+    ("Start here", guides!["start" "connect" "api" "threading" "files" "find-api"]),
     ("Understand code", guides!["navigate" "symbols" "hierarchy" "project-model" "annotations" "vcs"]),
     ("Check code", guides!["inspections" "build" "duplicates" "structural-search"]),
     (

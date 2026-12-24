@@ -1,0 +1,47 @@
+# Get an IDE, and connect it
+
+What to do when `redvig ide` does not list your project, and what only the user can do.
+
+`redvig ide` shows where you are. Take the first line that fits:
+
+| What it shows | What to do |
+|---|---|
+| No IDE at all | Ask the user which JetBrains IDE they want. Then `redvig ide download`, which gets it from JetBrains |
+| An installed IDE without the plugin | `redvig ide install`. If the IDE runs, ask the user to restart it |
+| An installed IDE with the plugin, not running | `redvig ide start`, or ask the user to start it |
+| A running IDE without your project | Ask the user to open the project in it, or start the IDE with the project |
+| Your project | You are connected: `ide guide start` |
+
+`redvig help ide` has the arguments. The plugin needs an IDE of version 2026.1 or later.
+
+## What the user must do
+
+redvig downloads and starts the IDE, and nothing more. These are decisions of the user, so ask, and wait for the answer:
+
+- **The first start**: the user agreement, the consent to send data, the license or the trial, and the import of old settings.
+- **Trust**: the question whether to trust the project. Code of the project can run when it is opened.
+- **The JDK or another SDK** of the project, and the import of a Maven or Gradle project, when the IDE asks.
+- **Settings and plugins** of the IDE.
+
+Do not answer these dialogs with code or with clicks, and do not write the files where the IDE keeps the answers. Tell the user
+what you wait for, for example:
+
+> IntelliJ IDEA is starting. Please go through its first dialogs, open the project, and choose whether to trust it. Tell me when
+> it is open.
+
+## Is it ready?
+
+The project is open long before the IDE knows it. Wait for the import and the indexes, then look at the modules:
+
+```kotlin
+import com.intellij.openapi.module.ModuleManager
+
+awaitConfiguration()
+waitForSmartMode()
+println("ready: " + readAction { ModuleManager.getInstance(project).modules.map { it.name } })
+```
+
+- No answer from `redvig ide`, while the IDE is on the screen: the plugin is not loaded. Was the IDE restarted after
+  `redvig ide install`? Is the plugin enabled in Settings | Plugins?
+- A run that hangs: a dialog may be open in the IDE. Ask the user to look.
+- On a machine without a screen, the user must set up the display and answer the first dialogs there.

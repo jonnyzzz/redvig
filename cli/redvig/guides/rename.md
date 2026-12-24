@@ -10,22 +10,18 @@ and nothing that only has the same name.
 ```kotlin
 import com.intellij.psi.JavaPsiFacade
 import com.intellij.refactoring.rename.RenameProcessor
-import com.intellij.refactoring.rename.RenamePsiElementProcessor
 
 val newName = "welcome"
 val target = smartReadAction {
     val type = JavaPsiFacade.getInstance(project).findClass("demo.Greeter", projectScope()) ?: error("no such class")
-    type.findMethodsByName("greet", false).single()
+    val method = type.findMethodsByName("greet", false).single()
+    method.findDeepestSuperMethods().firstOrNull() ?: method
 }
 
 val inComments = false
 val inText = false       // other text files, such as configuration
-val (processor, usages) = smartReadAction {
-    val element = RenamePsiElementProcessor.forElement(target).substituteElementToRename(target, null) ?: target
-    val processor = RenameProcessor(project, element, newName, inComments, inText)
-    processor to processor.findUsages().size
-}
-println("$usages usages")
+val processor = smartReadAction { RenameProcessor(project, target, newName, inComments, inText) }
+println("${smartReadAction { processor.findUsages().size }} usages")
 withContext(Dispatchers.EDT) {
     processor.setPreviewUsages(false)
     processor.run()
@@ -34,7 +30,7 @@ syncDocuments()
 println("renamed to $newName")
 ```
 
-- `substituteElementToRename` goes from an overriding method to the one that it overrides. Without it, the interface keeps the
+- `findDeepestSuperMethods` goes from an overriding method to the one that it overrides. Without it, the interface keeps the
   old name, and the code does not compile.
 - To rename what a place in the code refers to, find `target` as in `ide guide navigate`, "Definition". It works for every
   language that the IDE can rename, because `RenameProcessor` is not only for Java.

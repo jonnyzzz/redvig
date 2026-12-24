@@ -119,10 +119,18 @@ has() { grep -qF -- "$2" "$project/$1" || fail "$1 has no '$2': $(cat "$project/
 compile_all
 
 # The guides build on each other: first what reads, then the debugger, then what changes the code.
-example project-model 4 'project SDK' 's|^val home = .*|val home = "'"$ide"'/jbr"|'
+# The user would choose the JDK (`ide guide project-model`).
+expect 'the project has a JDK' 0 'JDK set' -e '
+val sdk = com.intellij.openapi.projectRoots.JavaSdk.getInstance().createJdk("jbr", "'"$ide"'/jbr", false)
+writeAction {
+    com.intellij.openapi.projectRoots.ProjectJdkTable.getInstance().addJdk(sdk)
+    com.intellij.openapi.roots.ProjectRootManager.getInstance(project).projectSdk = sdk
+}
+println("JDK set")'
+example connect 1 'ready: [demo]'
 example api 1 'Greeter.java'
 example build 1 OK
-example inspections 1 'PoliteGreeter.java:7 ['
+example inspections 1 'PoliteGreeter.java:6 [FieldMayBeFinal]'
 example navigate 2 Main.java
 example structural-search 1 '1 matches'
 example tests 1 '2 tests, 1 failed'

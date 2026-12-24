@@ -505,6 +505,8 @@ fn mcp_runs_the_same_commands() {
         &["tail", "-n", "1", "src/lib.rs"],
         &["sed", "-n", "2,3p", "src/main.rs"],
         &["wc", "-l", "README.md"],
+        &["ide", "guide"],
+        &["ide", "guide", "rename"],
     ] {
         assert_eq!(call(args, ""), (repo.ok(args), false), "{args:?}");
     }
@@ -513,6 +515,7 @@ fn mcp_runs_the_same_commands() {
     assert_eq!(call(&["rg", "fresh"], "").0, "src/lib.rs:a fresh needle\n");
     assert_eq!(call(&["rg", "absent"], ""), ("(no matches)".into(), false));
     assert!(call(&["rg", "needle", "missing"], "").1);
+    assert!(call(&["ide", "guide", "missing"], "").1);
     assert!(call(&["cat"], "").1, "a call has no standard input");
     let (text, failed) = call(&["cat", "long.txt"], "");
     assert!(!failed && text.len() < 61_000 && text.contains("[output cut at 60000 bytes"));

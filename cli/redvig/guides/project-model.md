@@ -2,7 +2,7 @@
      and modified. Copyright 2025-2026 Eugene Petrenko; Copyright 2025-2026 JetBrains. Apache License 2.0. -->
 # Modules, dependencies, and SDKs
 
-List modules, source roots, libraries, and SDKs, find the module of a file, and set the project SDK.
+List modules, source roots, libraries, and SDKs, and find the module of a file or the jar of a class.
 
 ## Modules and what they depend on
 
@@ -57,23 +57,7 @@ Two results mean two versions on the classpath.
 ## The project has no SDK
 
 Without an SDK, `String` and `java.util.List` do not resolve, and nothing compiles. For a Maven or Gradle project, import
-it again first (`ide guide maven`, `ide guide gradle`). Else set the JDK that the project needs, not just any:
+it again first (`ide guide maven`, `ide guide gradle`).
 
-```kotlin
-import com.intellij.openapi.projectRoots.JavaSdk
-import com.intellij.openapi.projectRoots.ProjectJdkTable
-import com.intellij.openapi.projectRoots.ex.JavaSdkUtil
-import com.intellij.openapi.projectRoots.impl.SdkConfigurationUtil
-
-val home = System.getenv("JAVA_HOME") ?: error("set the path of the JDK here")
-
-val type = JavaSdk.getInstance()
-check(type.isValidSdkHome(home)) { "no JDK at $home" }
-val known = ProjectJdkTable.getInstance().getSdksOfType(type).firstOrNull { it.homePath == home }
-withContext(Dispatchers.EDT) {
-    val sdk = known ?: SdkConfigurationUtil.createAndAddSDK(home, type) ?: error("the IDE did not take $home")
-    writeAction { JavaSdkUtil.applyJdkToProject(project, sdk) }
-    println("project SDK: ${sdk.name}")
-}
-awaitConfiguration()
-```
+Else the user must choose the JDK, because it is a setting of the IDE. Find out which version the project needs, and ask the user
+to open File | Project Structure | Project, and to set SDK to it. Then run `awaitConfiguration()`, and check again.

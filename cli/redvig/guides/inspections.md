@@ -10,6 +10,8 @@ does not replace a compiler: an edit can break a file that you did not inspect. 
 ## Inspect some files
 
 ```kotlin
+import com.intellij.codeInspection.ProblemDescriptorUtil
+
 val paths = listOf("src/demo/PoliteGreeter.java", "src/demo/Main.java")
 
 for (path in paths) {
@@ -17,7 +19,10 @@ for (path in paths) {
     val result = runInspectionsDirectly(file)
     val lines = readAction {
         result.flatMap { (inspection, problems) ->
-            problems.map { "$path:${it.lineNumber + 1} [$inspection] ${it.descriptionTemplate}" }
+            problems.map {
+                val message = ProblemDescriptorUtil.renderDescriptionMessage(it, it.psiElement, ProblemDescriptorUtil.TRIM_AT_TREE_END)
+                "$path:${it.lineNumber + 1} [$inspection] $message"
+            }
         }
     }
     println("$path: ${lines.size} problems")
@@ -26,12 +31,12 @@ for (path in paths) {
 }
 ```
 
-"0 problems" counts only when no inspection is in the "did not run" list. A message can contain `#ref`, which stands for the
-code in question.
+"0 problems" counts only when no inspection is in the "did not run" list. Unused imports, methods, and fields are not in the
+result: the editor's analysis finds them, as below.
 
 To inspect a module, take the files from `findProjectFiles("src/main/**/*.java")`, and a few dozen for each run.
 
-## Syntax errors and unresolved names
+## Syntax errors, unresolved names, and unused code
 
 The editor's own analysis finds these. The file must be open for it:
 
@@ -45,10 +50,11 @@ withContext(Dispatchers.EDT) { FileEditorManager.getInstance(project).openFile(f
 check(waitForEditorHighlighting(file)) { "the analysis did not finish; compile instead" }
 val errors = getHighlightsWhenReady(file, HighlightSeverity.ERROR.myVal)
 println("${errors.size} errors")
-errors.forEach { println("offset ${it.startOffset}: ${it.description}") }
+errors.forEach { println("${it.severity} at offset ${it.startOffset}: ${it.description}") }
 ```
 
-It may be late or incomplete when the IDE's window is hidden. A build is the reliable check.
+With `HighlightSeverity.WARNING`, it also lists unused code. It may be late or incomplete when the IDE's window is hidden. For
+errors, a build is the reliable check.
 
 ## The names of the inspections
 

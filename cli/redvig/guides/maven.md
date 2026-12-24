@@ -10,14 +10,12 @@ that, new classes do not resolve in it.
 ## Import
 
 ```kotlin
-import com.intellij.openapi.vfs.LocalFileSystem
 import org.jetbrains.idea.maven.buildtool.MavenSyncSpec
 import org.jetbrains.idea.maven.project.MavenProjectsManager
 
-val pom = LocalFileSystem.getInstance().refreshAndFindFileByPath("${project.basePath}/pom.xml") ?: error("no pom.xml")
 val maven = MavenProjectsManager.getInstance(project)
 if (!maven.isMavenizedProject) {
-    maven.addManagedFilesOrUnignore(listOf(pom))
+    error("the IDE does not know this as a Maven project; ask the user to open pom.xml in it, and to choose Add as Maven Project")
 }
 maven.scheduleUpdateAllMavenProjects(MavenSyncSpec.full("redvig", true))
 awaitConfiguration()

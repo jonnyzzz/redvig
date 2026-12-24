@@ -19,6 +19,7 @@ The source is in [intellij/](../../intellij). Build and test it with Bazel:
 | `//intellij:key_check_test` | The CLI and the plugin of this checkout speak one protocol |
 
 `intellij/smoke/smoke.sh` tests a built redvig and module in a real IDE.
+`redvig ide guide` has the articles for agents, and `//intellij:guides_smoke` tests their code: [guides.md](guides.md).
 
 It is compiled against IntelliJ Platform modules from JetBrains' Maven repository (`INTELLIJ_BUILD` in
 `MODULE.bazel`, locked in `maven_install.json`), not a full 1.5 GB IDE. Those jars are compile-only:
