@@ -1,7 +1,8 @@
 # Symbols
 
 `rg` finds text. An agent also asks: what does this file declare, where is this name declared, who uses it, and
-what is in this package. Five commands answer that from the syntax, for Java, C, Go, Python, JavaScript, and Rust:
+what is in this package. Five commands answer that from the syntax, for Java, C, Go, Python, JavaScript, TypeScript,
+and Rust:
 
 | Command | Answer |
 |---|---|
@@ -25,7 +26,7 @@ tree-sitter knows the syntax and no types. So:
 
 From a place in a file, `def` sorts by this reason:
 
-| Reason | Java | C | Go | Python, JavaScript, Rust |
+| Reason | Java | C | Go | Python, JavaScript, TypeScript, Rust |
 |---|---|---|---|---|
 | `[same file]` | the file itself | the file itself | the file itself | the file itself |
 | `[imported]` | the class is imported by name, or it is a member of such a class | the header is included, or it is the definition of what an included header declares | the directory is imported | the file is imported |
@@ -34,7 +35,7 @@ From a place in a file, `def` sorts by this reason:
 | `[elsewhere]` | | also a header that another header includes | | also what an imported file passes on |
 | `[private there]` | `private` in another file | `static` in another `.c` file | a small first letter, in another directory | |
 
-- Candidates are of the language of the place.
+- Candidates are of the language of the place. JavaScript and TypeScript use each other.
 
 - A place on a parameter or a local variable gives that variable, and the line where its scope ends.
 - For a call, only what can be called is shown, and for a type only types, unless no declaration of the name fits.
@@ -48,7 +49,9 @@ From a place in a file, `def` sorts by this reason:
   - Python: `a.b` is `a/b.py` or `a/b/__init__.py` in any directory. `import a` is only beside the file, at the root of the
     repository, or in a `src`.
   - Rust: `crate` is the `src` around the file, and another crate is a directory of its name, with `-` for `_`.
-  - JavaScript: a name alone, as in `from 'react'`, is a package from elsewhere, also in a repository with many packages.
+  - JavaScript and TypeScript: a name alone, as in `from 'react'`, is a package from elsewhere, also in a repository with
+    many packages, and so is a path that `tsconfig.json` defines. `./shop.js` is also `shop.ts`. In Keycloak, 399 of 400
+    names that are imported by a relative path lead to the right file alone, and one also to a second imported file.
 - At most 20 candidates are shown for a place; the first line has the full number.
 
 ## Packages
@@ -60,7 +63,7 @@ From a place in a file, `def` sorts by this reason:
 | Java | the declared one |
 | Go | the import path, from the nearest `go.mod` above the file or below `vendor`; the directory; the declared name |
 | Python | the dotted name `a.b`, from the chain of directories with an `__init__.py`; the directory |
-| C, JavaScript, Rust | the directory. The names in `package.json` and `Cargo.toml` are not read yet |
+| C, JavaScript, TypeScript, Rust | the directory. The names in `package.json` and `Cargo.toml` are not read yet |
 
 - `package NAME` looks for a directory, an import path, or a dotted name first. Only when there is none is it the declared
   name of Go. When several packages declare it, as with `package v1`, they are listed.
@@ -164,6 +167,7 @@ The captures of a query:
 
 | Capture | Meaning |
 |---|---|
+| `@def.outer` | a declaration that belongs to what is around the innermost one, such as a field in the parameters of a constructor |
 | `@def` | a declaration; the names inside belong to it |
 | `@name.<kind>` | the name of a declaration, and its kind |
 | `@body`, `@annotation` | not part of the signature |
@@ -216,8 +220,9 @@ were added, to within the noise of the measurement.
 | All of these | 5.12 MB | 5.96 MB |
 
 Each further grammar, compiled alone for macOS arm64 with `-Os`: Go 0.21 MB, JavaScript 0.41 MB, Python 0.45 MB,
-Rust 1.11 MB. The first three take the macOS binary from 5.15 to 6.29 MB, and Rust to 7.43 MB. A parser table packs to
-about a tenth in the download.
+Rust 1.11 MB. The first three take the macOS binary from 5.15 to 6.29 MB, and Rust to 7.43 MB.
+TypeScript is two grammars, for `.ts` and `.tsx`: 2.85 MB, and a binary of 10.31 MB. A parser table packs to about a
+tenth in the download.
 The start of redvig and `rg` take the same time with the larger binary.
 
 **Compared with universal-ctags 6.1.0**, 2,000 random files each, by file, name, and line:
@@ -240,6 +245,8 @@ variables.
   IDE. Only redvig: fields without a value.
 - Rust, only ctags: 489 times `fn` as a constant, from `const fn`, and statics in functions. Only redvig: fields of enum
   variants, and declarations in functions.
+- TypeScript (Keycloak, 1,076 files): 5,823 in both. Only ctags: local variables, parameters, imports, and
+  misread words, such as `_000` of `15_000`. Only redvig: fields of types, methods in objects, and constructors.
 - JavaScript, 195 files, was only read through: ctags lists each property of an object, and many of the files are
   minified.
 - C, only ctags: 3,520 "prototypes", in the sample calls of macros like `EXPORT_SYMBOL_GPL(...)`; 306 functions,

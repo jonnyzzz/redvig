@@ -42,7 +42,7 @@ Declarations whose name matches, in the whole Git repository or below PATH:
   -k KIND,...  class interface enum record annotation struct union trait type
                method constructor function macro field constant variable module
   -p PACKAGE   in this package or below it, by any name that package takes
-  -t LANGUAGE  java c go python javascript rust
+  -t LANGUAGE  java c go python javascript rust typescript
 ";
 pub const DEF_HELP: &str = "\
 Usage: def NAME | FILE:LINE:COL | FILE:LINE
@@ -58,7 +58,7 @@ Uses of a name, in the whole Git repository or below PATH:
   PATH:LINE: KIND in DECLARATION: SOURCE LINE
   -k KIND,...  call type inherit import other
   -p PACKAGE   uses in this package or below it, by any name that package takes
-  -t LANGUAGE  java c go python javascript rust
+  -t LANGUAGE  java c go python javascript rust typescript
   -e, --glob, --camel  all names that match, as for symbols; -i ignores case
 Names are matched, not types: another declaration of the same name has its uses here too. Uses inside C macros
 are not found, and local variables are left out.
@@ -71,7 +71,7 @@ import. With a pattern, the packages that match.
   Java              org.keycloak.models
   Go                the import path, the directory, or the name in the source: several packages can have that one
   Python            a.b, from the directories with an __init__.py, or the directory
-  C, JS, Rust       the directory
+  the others        the directory
 In a glob, * stays in one part of the name, and ** does not: 'org.keycloak.**'.
 ";
 
@@ -148,7 +148,7 @@ impl Repository {
 struct Files {
     paths: Vec<Vec<u8>>,
     package: Option<String>,
-    language: Option<usize>,
+    language: Option<&'static str>,
 }
 
 impl Files {
@@ -159,7 +159,7 @@ impl Files {
 
     fn set_language(&mut self, name: OsString) -> Answer<()> {
         let name = text(name)?;
-        self.language = Some(LANGUAGES.iter().position(|l| l.name == name).ok_or_else(|| format!("unknown language {name}"))?);
+        self.language = Some(LANGUAGES.iter().find(|l| l.name == name).ok_or_else(|| format!("unknown language {name}"))?.name);
         Ok(())
     }
 
@@ -167,7 +167,7 @@ impl Files {
         if self.paths.is_empty() && self.package.is_none() && self.language.is_none() {
             return true;
         }
-        if self.language.is_some() && symbols.parts[part].table.file(file).language != self.language {
+        if self.language.is_some() && symbols.parts[part].table.file(file).language.map(|l| LANGUAGES[l].name) != self.language {
             return false;
         }
         if let Some(wanted) = &self.package
@@ -385,7 +385,8 @@ impl Place {
 fn parse(cx: &Context, arg: &str) -> Answer<(PathBuf, usize, Vec<u8>, Parsed)> {
     let path = tree::real_path(&cx.cwd.join(arg)).map_err(|e| format!("{arg}: {}", reason(&e)))?;
     let language = languages::of(&path_bytes(&path)).ok_or_else(|| {
-        let known: Vec<_> = LANGUAGES.iter().map(|l| l.name).collect();
+        let mut known: Vec<_> = LANGUAGES.iter().map(|l| l.name).collect();
+        known.dedup();
         format!("{arg}: not a source file of a known language ({})", known.join(", "))
     })?;
     let text = std::fs::read(&path).map_err(|e| format!("{arg}: {}", reason(&e)))?;
@@ -563,6 +564,11 @@ fn reaches(style: Imports, import: &[u8], from: &[u8], path: &[u8]) -> bool {
         }
         Imports::Modules => {
             let file = path.iter().rposition(|b| *b == b'.').map_or(path, |i| &path[..i]);
+            // TypeScript imports `./shop.js`, which is made from `shop.ts`; `shop.d.ts` tells the types of a module.
+            let typed = [&b".ts"[..], b".tsx", b".mts", b".cts"].iter().any(|e| path.ends_with(e));
+            let file = file.strip_suffix(b".d").filter(|_| typed).unwrap_or(file);
+            let made = [&b".js"[..], b".jsx", b".mjs", b".cjs"].iter().find_map(|e| import.strip_suffix(*e));
+            let import = made.filter(|_| typed).unwrap_or(import);
             let module = [&b"/index"[..], b"/__init__"].iter().find_map(|i| file.strip_suffix(*i)).unwrap_or(file);
             if import.starts_with(b"./") || import.starts_with(b"../") || import == b"." || import == b".." {
                 let wanted = below(import);
@@ -604,7 +610,7 @@ fn candidates(symbols: &Symbols, place: &Place) -> Vec<(usize, Found)> {
     let mut all: Vec<(usize, Found)> =
         declarations(symbols, &place.name())
             .into_iter()
-            .filter(|f| symbols.parts[f.part].table.file(f.file).language == Some(place.language))
+            .filter(|f| symbols.parts[f.part].table.file(f.file).language.is_some_and(|l| LANGUAGES[l].goes_with(&LANGUAGES[place.language])))
             .map(|f| (rank(symbols, place, &f), f))
             .collect();
     // In C, `a->f` and `a.f` are fields, and `f` is none.

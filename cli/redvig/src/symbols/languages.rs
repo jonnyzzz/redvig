@@ -45,13 +45,16 @@ const fn language(
 }
 
 /// The index stores a language by its place here.
-pub static LANGUAGES: [Language; 6] = [
+pub static LANGUAGES: [Language; 8] = [
     language("java", &["java"], Imports::Packages, Naming::Source, tree_sitter_java::LANGUAGE, include_str!("languages/java.scm")),
     language("c", &["c", "h"], Imports::Files, Naming::Directory, tree_sitter_c::LANGUAGE, include_str!("languages/c.scm")),
     language("go", &["go"], Imports::Directories, Naming::GoMod, tree_sitter_go::LANGUAGE, include_str!("languages/go.scm")),
     language("python", &["py", "pyi"], Imports::Modules, Naming::InitFiles, tree_sitter_python::LANGUAGE, include_str!("languages/python.scm")),
     language("javascript", &["js", "jsx", "mjs", "cjs"], Imports::Modules, Naming::Directory, tree_sitter_javascript::LANGUAGE, include_str!("languages/javascript.scm")),
     language("rust", &["rs"], Imports::Modules, Naming::Directory, tree_sitter_rust::LANGUAGE, include_str!("languages/rust.scm")),
+    // Two grammars: `<T>x` is a cast in one, and an element in the other.
+    language("typescript", &["ts", "mts", "cts"], Imports::Modules, Naming::Directory, tree_sitter_typescript::LANGUAGE_TYPESCRIPT, include_str!("languages/typescript.scm")),
+    language("typescript", &["tsx"], Imports::Modules, Naming::Directory, tree_sitter_typescript::LANGUAGE_TSX, include_str!("languages/typescript.scm")),
 ];
 
 /// What a capture of a query means.
@@ -61,6 +64,8 @@ pub enum Capture {
     Def,
     /// A declaration that is never inside of another one, whatever the parser made of an error.
     Top,
+    /// A declaration that belongs to what is around the innermost one, such as a field that a constructor declares.
+    Outer,
     Param,
     /// `true` where a name counts from the beginning of the scope, and not only after its declaration.
     Scope(bool),
@@ -91,7 +96,14 @@ pub struct Compiled {
     pub captures: Vec<Option<Capture>>,
 }
 
+/// Languages that use the declarations of each other.
+const TOGETHER: [&[&str]; 1] = [&["javascript", "typescript"]];
+
 impl Language {
+    pub fn goes_with(&self, other: &Language) -> bool {
+        self.name == other.name || TOGETHER.iter().any(|t| t.contains(&self.name) && t.contains(&other.name))
+    }
+
     /// `None` for a query that does not fit its grammar, which the tests exclude.
     pub fn compiled(&self) -> Option<&Compiled> {
         self.compiled.get_or_init(|| self.compile().ok()).as_ref()
@@ -117,6 +129,7 @@ fn capture(name: &str) -> Option<Capture> {
     Some(match first {
         "def" => Capture::Def,
         "top" => Capture::Top,
+        "def.outer" => Capture::Outer,
         "param" => Capture::Param,
         "skip" => Capture::Skip,
         "body" => Capture::Body,

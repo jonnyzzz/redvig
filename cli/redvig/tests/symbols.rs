@@ -343,6 +343,18 @@ fn def_follows_the_imports_of_each_language() {
     // `react` alone is a package from elsewhere, and no file here.
     assert_eq!(def(main, "useState))"), ["js/src/react.js [same package]"]);
 
+    // TypeScript names the file that is made from `shop.ts`, and uses JavaScript.
+    repo.write("ts/app.tsx", "import { Shop } from './shop.js';\nimport { price } from './old';\nimport type { Tax } from './types';\n\nconst tax: Tax = price(new Shop());\n");
+    repo.write("ts/shop.ts", "export class Shop { constructor(private till: number) {} }\n");
+    repo.write("ts/old.js", "export function price() {}\n");
+    repo.write("ts/types.d.ts", "export type Tax = number;\n");
+    repo.write("ts/other/shop.ts", "export class Shop {}\nexport type Tax = 1;\nfunction price() {}\n");
+    let app = "ts/app.tsx";
+    assert_eq!(def(app, "Shop()"), ["ts/shop.ts [imported]", "ts/other/shop.ts [elsewhere]"]);
+    assert_eq!(def(app, "price(new"), ["ts/old.js [imported]", "ts/other/shop.ts [elsewhere]"]);
+    assert_eq!(def(app, "Tax ="), ["ts/types.d.ts [imported]", "ts/other/shop.ts [elsewhere]"]);
+    assert_eq!(names(&repo.same(&["symbols", "-t", "typescript", "^(till|tax)$"])), ["tax", "Shop.till"]);
+
     repo.write("rs/app/src/main.rs", "use crate::shop::Shop;\nuse big_store::disk::{self, save};\nuse crate::Root;\nuse std::disk::load;\nmod shop;\nstruct Root;\nfn main() { Shop::open(save(Root)); load() }\n");
     repo.write("rs/app/src/shop/mod.rs", "use super::Root;\nuse self::inner::deep;\nmod inner;\npub struct Shop;\nimpl Shop { pub fn open(_: Root) { deep() } }\n");
     repo.write("rs/app/src/shop/inner.rs", "use super::Shop;\npub fn deep() -> Shop { Shop }\n");

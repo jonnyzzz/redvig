@@ -1,0 +1,133 @@
+package None, partial true
+import ./model/item.js
+import ../store
+import fs
+import ./helper
+7-7 variable LIMIT: LIMIT: number = 10
+7-7 variable REST: REST = LIMIT
+10-26 class Shop body: class Shop<T extends Item> extends store.Base<T> implements Closeable, store.Named
+11-11 field Shop.#secret: #secret = 1
+12-12 field Shop.size: static readonly size: number = LIMIT
+13-13 field Shop.name: name?: string
+14-16 constructor Shop.constructor body: constructor(private items: T[], readonly till: Till, count: number, ...more: T[])
+14-14 field Shop.items private: private items: T[]
+14-14 field Shop.till: readonly till: Till
+17-17 method Shop.sell: sell(item: T): void
+18-18 method Shop.sell: sell(item: T, { price }: { price: number }): void
+19-23 method Shop.sell body: async sell(item: T, options?: Options)
+24-24 field Shop.check private: private check = (i: Item): i is T => i.price! > this.#secret
+25-25 method Shop.first body: get first(): T
+28-28 class Base body: abstract class Base
+28-28 method Base.open: abstract open(path: string): Promise<void>
+30-35 interface Closeable body: interface Closeable extends Named, Generic<Item>
+31-31 field Closeable.closed: readonly closed: boolean
+32-32 method Closeable.close: close(shop: Shop<Item>): void
+37-37 type Options: type Options = { price: number; tax?: Tax } & Rest;
+37-37 field Options.price: price: number
+37-37 field Options.tax: tax?: Tax
+38-38 type Handler: type Handler<K> = (event: K) => Promise<Item[]>;
+39-39 type Shape body: type Shape =
+39-39 field Shape.kind: kind: 'round' | 'flat'
+40-40 enum Color body: const enum Color
+40-40 constant Color.Red: Red
+40-40 constant Color.Green: Green = 2
+42-45 module Inner body: namespace Tools.Inner
+43-43 variable Inner.hammer: hammer = 1
+44-44 function Inner.hit body: function hit(what: typeof hammer)
+46-49 module shop-lib body: module 'shop-lib'
+47-47 function shop-lib.sale: function sale(name: string): Color;
+48-48 variable shop-lib.open: open: boolean
+50-50 interface Window body: interface Window
+50-50 field Window.shop: shop: Shop<Item>
+52-54 function close body: close = async (shop: Shop<Item>) =>
+55-55 variable handlers body: handlers =
+55-55 method handlers.start body: start: function (e: Event)
+55-55 method handlers.stop body: stop: () =>
+2 import React in ""
+2 import useState in ""
+2 import Item in ""
+5 other helper in ""
+7 other LIMIT in "REST"
+9 call Component in ""
+9 other selector in ""
+9 other LIMIT in ""
+10 type Item in "Shop"
+10 other store in "Shop"
+10 inherit Base in "Shop"
+10 type T in "Shop"
+10 inherit Closeable in "Shop"
+10 other store in "Shop"
+10 inherit Named in "Shop"
+12 other LIMIT in "Shop.size"
+13 call Input in "Shop.name"
+14 type T in "Shop.items"
+14 type Till in "Shop.till"
+14 type T in "Shop.constructor"
+15 other items in "Shop.constructor"
+17 type T in "Shop.sell"
+18 type T in "Shop.sell"
+18 other price in "Shop.sell"
+19 type T in "Shop.sell"
+19 type Options in "Shop.sell"
+20 other price in "Shop.sell"
+20 other items in "Shop.sell"
+20 other length in "Shop.sell"
+22 other store in "Shop.sell"
+22 call save in "Shop.sell"
+22 type T in "Shop.sell"
+22 call Item in "Shop.sell"
+24 type Item in "Shop.check"
+24 type T in "Shop.check"
+24 other price in "Shop.check"
+24 other #secret in "Shop.check"
+25 type T in "Shop.first"
+25 other items in "Shop.first"
+25 type T in "Shop.first"
+28 type Promise in "Base.open"
+30 inherit Named in "Closeable"
+30 inherit Generic in "Closeable"
+30 type Item in "Closeable"
+32 type Shop in "Closeable.close"
+32 type Item in "Closeable.close"
+37 type Tax in "Options.tax"
+37 type Rest in "Options"
+38 type K in "Handler"
+38 type Promise in "Handler"
+38 type Item in "Handler"
+42 other Tools in "Inner"
+44 other hammer in "Inner.hit"
+47 type Color in "shop-lib.sale"
+50 type Shop in "Window.shop"
+50 type Item in "Window.shop"
+52 type Shop in "close"
+52 type Item in "close"
+53 call close in "close"
+55 type Event in "handlers.start"
+55 call close in "handlers.start"
+55 other REST in "handlers.stop"
+56 other broken in ""
+59 other export in ""
+59 type T in ""
+59 type T in ""
+59 other Color in ""
+59 other Red in ""
+14 local count to 16
+14 local more to 16
+17 local item to 17
+18 local item to 18
+18 local price to 18
+19 local item to 23
+19 local options to 23
+20 local total to 23
+21 local inner to 21
+24 local i to 24
+28 local path to 28
+32 local shop to 32
+33 local call to 33
+38 local event to 38
+44 local what to 44
+47 local name to 47
+52 local shop to 54
+55 local e to 55
+59 local last to 59
+59 local x to 59

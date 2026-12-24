@@ -37,6 +37,7 @@ _CORE_DEPS = [
     "@crates//:tree-sitter-language",
     "@crates//:tree-sitter-python",
     "@crates//:tree-sitter-rust",
+    "@crates//:tree-sitter-typescript",
 ]
 
 _GUIDE_EXAMPLES_SRCS = [

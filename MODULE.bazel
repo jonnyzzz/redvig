@@ -256,7 +256,7 @@ cc_library(
         "//conditions:default": ["-std=c11", "-w", "-fvisibility=hidden"],
     }),
     features = ["static_link_msvcrt"],
-    includes = ["include", "src", "src/wasm"],
+    includes = ["include", "src", "src/wasm", "typescript/src"],
     local_defines = %s,
 )
 """
@@ -294,6 +294,18 @@ crate.annotation(
         "tree-sitter-rust",
     ]
 ]
+
+# Two grammars in one crate, with a scanner in common.
+crate.annotation(
+    additive_build_file_content = _C_LIBRARY % (
+        'glob(["*/src/parser.c", "*/src/scanner.c", "typescript/src/tree_sitter/*.h"])',
+        '["common/scanner.h"]',
+        "[]",
+    ),
+    crate = "tree-sitter-typescript",
+    gen_build_script = "off",
+    link_deps = [":c_code"],
+)
 use_repo(crate, "crates")
 
 # ripgrep, the reference of //cli:search_test. Tests only: nothing of this binary is in redvig.
