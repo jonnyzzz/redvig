@@ -54,6 +54,8 @@ pub struct Io<'a> {
     pub stdin: Option<&'a mut dyn Read>,
     pub out: Out<'a>,
     pub err: &'a mut dyn Write,
+    /// Where an answer can hold images, as in an MCP call: PNG in base64.
+    pub images: Option<&'a mut Vec<String>>,
 }
 
 /// The output: stops the work when the reader is gone or has enough.

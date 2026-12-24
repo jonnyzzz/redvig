@@ -209,10 +209,10 @@ fn call_tool(params: &Value, index_home: Option<PathBuf>, cache: &Cache) -> Resu
         Some(Value::String(s)) if Path::new(s).is_absolute() => PathBuf::from(s),
         Some(_) => return Err("cwd must be an absolute path".into()),
     };
-    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let (mut out, mut err, mut images) = (Vec::new(), Vec::new(), Vec::new());
     let (code, cut) = match Context::new(&cwd, index_home, cache) {
         Ok(cx) => {
-            let mut io = Io { stdin: None, out: Out::new(&mut out, MAX_OUTPUT), err: &mut err };
+            let mut io = Io { stdin: None, out: Out::new(&mut out, MAX_OUTPUT), err: &mut err, images: Some(&mut images) };
             let code = tools::run(tool, &cx, args, &mut io);
             (code, io.out.cut)
         }
@@ -234,7 +234,9 @@ fn call_tool(params: &Value, index_home: Option<PathBuf>, cache: &Cache) -> Resu
     }
     // For a search, 1 means that nothing matched.
     let failed = code > 1 || (code == 1 && !matches!(tool.name, "rg" | "grep"));
-    Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": failed }))
+    let mut content = vec![json!({ "type": "text", "text": text })];
+    content.extend(images.iter().map(|data| json!({ "type": "image", "data": data, "mimeType": "image/png" })));
+    Ok(json!({ "content": content, "isError": failed }))
 }
 
 /// Sends the restart notice: always on stderr, and as an MCP log message

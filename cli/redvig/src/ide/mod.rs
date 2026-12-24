@@ -3,6 +3,7 @@
 //! finding the IDE, wrapping the code, and compiling it happen here.
 
 mod installed;
+mod screen;
 mod script;
 mod wire;
 
@@ -21,12 +22,25 @@ pub const HELP: &str = "\
 Usage: ide [list]
        ide install [IDE_PATH]
        ide run [--project PATH|NAME] [--pid PID] [--timeout SECONDS] -e CODE | FILE | -
+       ide open [--pid PID] [--timeout SECONDS] DIR
+       ide windows [--pid PID]
+       ide screenshot [--window ID | --project PATH|NAME] [--pid PID] [FILE]
+       ide input --window ID [--pid PID] SEQUENCE
   list     the running IDEs with their open projects, and the installed IDEs
   install  put the redvig plugin into the installed IDEs, or into the one at IDE_PATH;
            the IDE loads it at its next start
   run      compile Kotlin and run it inside the IDE, with all of its API
+  open     open a project directory in a running IDE, and wait until it is open, or until
+           the IDE asks the user something, such as whether to trust the project
+  windows  the visible windows with their IDs, dialogs, indexing, and background tasks
+  screenshot  a PNG of a window, and its components with the points to click. Without
+           --window: the modal dialog in front, else the project's window
+  input    send keys and clicks; for what `run` cannot do, as it depends on the screen.
+           Steps, separated by commas or lines; points are those of the screenshot:
+           click:Left@120,200  click:CTRL+Right@120,200  press:CTRL+SHIFT+A  press:ENTER
+           type:text  delay:500 (ms)  stick:ALT (held until the end)
 
-The code is the body of a suspend function on a background thread. In scope:
+The code of `run` is the body of a suspend function on a background thread. In scope:
   project         the open project (chosen by --project, or by the working directory)
   println(value)  prints to the output of this command
 Start with import lines if you need any; com.intellij.openapi.application.*,
@@ -35,7 +49,7 @@ Read the project model and PSI inside readAction { }, change them inside
 writeCommandAction or writeAction { }, and use withContext(Dispatchers.EDT) { } for UI.
 Example:
   ide run -e 'println(readAction { com.intellij.openapi.roots.ProjectRootManager.getInstance(project).contentRoots.toList() })'
-Exit codes: 0 done, 1 the code did not compile or threw, 2 nothing was run.
+Exit codes: 0 done, 1 it failed, or the code did not compile or threw, 2 nothing was run.
 ";
 
 const TIMEOUT: u64 = 600;
@@ -145,6 +159,10 @@ pub fn ide(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String
         "list" if rest.is_empty() => list(&user, io),
         "install" if rest.len() < 2 => install(cx, &user, rest.first(), io),
         "run" => run(cx, &user, rest, io),
+        "open" => screen::open(cx, &user, rest, io),
+        "windows" => screen::windows(cx, &user, rest, io),
+        "screenshot" => screen::screenshot(cx, &user, rest, io),
+        "input" => screen::input(cx, &user, rest, io),
         "list" | "install" => Err("too many arguments; see --help".into()),
         _ => Err(format!("unknown action {action}; see --help")),
     }
@@ -276,7 +294,7 @@ fn run(cx: &Context, user: &Path, args: Vec<OsString>, io: &mut Io) -> Result<i3
 }
 
 /// Prints the events of a run.
-fn stream(events: wire::Events, deadline: Instant, timeout: u64, io: &mut Io) -> Result<i32, String> {
+fn stream(events: impl Iterator<Item = std::io::Result<wire::Event>>, deadline: Instant, timeout: u64, io: &mut Io) -> Result<i32, String> {
     for event in events {
         if Instant::now() >= deadline {
             let _ = writeln!(io.err, "ide: cancelled after {timeout} s; see --timeout");
@@ -294,6 +312,11 @@ fn stream(events: wire::Events, deadline: Instant, timeout: u64, io: &mut Io) ->
             "done" => return Ok(0),
             "error" | "rejected" => {
                 let _ = writeln!(io.err, "{}", event.text.trim_end());
+                return Ok(1);
+            }
+            // An action of redvig itself could not do its work.
+            "failed" => {
+                let _ = writeln!(io.err, "ide: {}", event.text);
                 return Ok(1);
             }
             // Heartbeats, and events of a newer plugin.

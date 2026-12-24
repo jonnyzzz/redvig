@@ -16,6 +16,8 @@ The source is in [intellij/](../../intellij). Build and test it with Bazel:
 | `//intellij:plugin` | The installable plugin, `bazel-bin/intellij/redvig-intellij.zip` (`redvig/lib/redvig.jar`) |
 | `//intellij:module` | What a release ships: the plugin, and `redvig-runtime.jar`, the code that the CLI sends along |
 | `//intellij:tests` | Signature, socket, port file, JSON, and ZIP layout tests. They need no IDE |
+| `//intellij:runtime_tests` | The parts of `redvig-runtime.jar` that work without an IDE: input steps, image size, component list |
+| `//cli:ide_screen_test` | The screen actions of the CLI and MCP against a socket that answers like the plugin |
 | `//intellij:key_check_test` | The CLI and the plugin of this checkout speak one protocol |
 
 `intellij/smoke/smoke.sh` tests a built redvig and module in a real IDE.
@@ -113,7 +115,7 @@ The answer is one JSON object per line, `{"type":"...","text":"..."}`, streamed 
 | `done` | Last event: the code returned |
 | `error` | Last event: the code threw, could not be loaded, or was cancelled. `text` has the stack trace |
 | `rejected` | Last event: nothing ran, because a check failed |
-| any other | The code sent it. Readers ignore types that they do not know |
+| any other | The code sent it: `output` is a line to print, `failed` a message without a stack trace, `image` a PNG in base64. Readers ignore types that they do not know |
 
 - An answer without a last event means that the IDE went away.
 - To cancel the code, close the connection. The next write (at the latest the next heartbeat) fails, and
@@ -152,9 +154,54 @@ the permissions of the socket.
 
 `redvig ide install` copies the plugin into the installed IDEs, and an IDE loads it when it starts next.
 
+## Windows, screenshots, input, and opening projects
+
+These actions are the same in the CLI and in the MCP tool `ide`. Each is a class in `redvig-runtime.jar`
+that redvig calls with arguments, so none needs `kotlinc`. They also work while a modal dialog is open.
+They are for what code cannot do, or to see what the user sees; `ide run` is faster and more exact.
+
+`ide windows` lists the visible windows of every IDE: ID, kind, title, bounds, project, and whether the project
+is still opening or indexing. A `modal dialog` blocks the IDE until somebody answers it. Background tasks follow.
+An ID such as `w-1a2b3c` names the window until it closes; it belongs to one IDE, so add `--pid` when several run.
+
+`ide screenshot` captures `--window`, else the modal dialog in front, else the window of the project.
+
+- It draws the window itself, so other windows do not cover it, and it needs no screen-recording permission.
+- It prints the visible components that have a text or a name, at most 400, each with the point to click:
+  `JButton "Don't Open" @568,168`. It never prints the content of a password field.
+- The image has the logical pixels of the window, and at most 2000 on the longer side. Model providers reject
+  or shrink larger images. The points of the list and of `ide input` are always those of the image.
+- The CLI writes the PNG to `FILE`, or to a new file that only the user can read, and prints its path. MCP returns
+  an image content item, and writes a file only for `FILE`, or when the PNG has more than 5 MB in base64.
+
+`ide input` sends steps to `--window`, separated by lines, or by commas before the next step. `#` starts a comment.
+
+| Step | Meaning |
+|---|---|
+| `click:CTRL+Left@120,200` | Click at a point of the screenshot; `@screen:120,200` is a point of the screen. `Left`, `Middle`, `Right` |
+| `press:CTRL+SHIFT+A` | A key with modifiers (`CTRL`, `SHIFT`, `ALT`, `META`), named as in `KeyEvent.VK_*` |
+| `type:text` | Characters, to what has the focus |
+| `delay:500` | Milliseconds to wait |
+| `stick:ALT` | Holds a key until the end of the sequence |
+
+- All steps are checked before the first one is sent. All keys are released at the end, also after an error.
+- The window gets the focus, unless one of its popups or dialogs has it.
+- A step that opens a modal dialog is not waited for, so later steps can answer the dialog.
+
+`ide open DIR` opens a directory in a new window of a running IDE, as File | Open does, and prints
+`opened: project NAME  PATH` when it is open. The build import and the indexing may still run then.
+It does not start an IDE. When several run, it takes the one that has the project open, or needs `--pid`.
+
+- **Trust.** A trusted project runs its own code in the IDE: build scripts, Gradle and Maven plugins, startup tasks.
+  Whether to trust it is the user's decision. redvig does not answer the IDE's trust question, does not change
+  trust settings, and has no option for that. devrig trusted projects by default; redvig does not.
+- When a dialog waits, for that or another question, the command ends with exit code 1, names the window, and
+  says to ask the user to answer it. The IDE goes on opening the project after the answer.
+
 ## Compared with devrig
 
 devrig (our previous version) ran an MCP server in the IDE, with tool handlers, bundled prompts, an
-in-IDE `kotlinc`, screenshots, dialog handling, and execution storage. redvig keeps only its port-file
-idea and its class loader over all plugins and content modules. The port file moved from
+in-IDE `kotlinc`, screenshots, dialog handling, and execution storage. The redvig plugin keeps only its port-file
+idea and its class loader over all plugins and content modules. Windows, screenshots, input, and opening projects
+are adapted from it into `redvig-runtime.jar`. The port file moved from
 `~/.mcp-steroid/markers/<pid>.mcp-steroid` to `~/.redvig/ide/<pid>.json`.
