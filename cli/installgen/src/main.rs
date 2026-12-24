@@ -274,6 +274,9 @@ fn valid_version_for(platform: &str) -> bool {
     ALL_PLATFORMS.contains(&platform)
 }
 
+/// Our own modules: the core and the IDE plugin. Any other is third-party and names its license.
+const OWN_MODULES: &[&str] = &["redvig", "intellij"];
+
 /// Validate the shape of one row. Returns the validated row or an error message.
 fn validate_row(platform: &str, row: &ModuleRowRaw) -> Result<ValidRow, String> {
     let label = || format!("{platform} module");
@@ -328,13 +331,13 @@ fn validate_row(platform: &str, row: &ModuleRowRaw) -> Result<ValidRow, String> 
             if !is_valid_license_id(&l) {
                 return Err(format!("{platform}/{id}: bad license id '{l}' (must match [a-z][a-z0-9-]*)"));
             }
-            if id == "redvig" && !l.is_empty() {
-                return Err(format!("{platform}/{id}: the core module has no third-party license (got '{l}')"));
+            if OWN_MODULES.contains(&id) {
+                return Err(format!("{platform}/{id}: our own module has no third-party license (got '{l}')"));
             }
             Some(l)
         }
         None => {
-            if id != "redvig" {
+            if !OWN_MODULES.contains(&id) {
                 return Err(format!("{platform}/{id}: a third-party module must carry a license id"));
             }
             None
@@ -736,7 +739,7 @@ fn validate_mode(flags: BTreeMap<String, Vec<String>>) -> Result<(), String> {
             if !entries.iter().any(|e| e == &row.path) {
                 problems.push(format!("{what}: path '{}' not found in '{}' (entries: {})", row.path, archive.display(), entries.join(", ")));
             }
-            if row.id != "redvig" {
+            if !OWN_MODULES.contains(&row.id.as_str()) {
                 let license = row.license.as_deref().unwrap().to_string();
                 let file = licenses_dir.join(format!("{license}.cdx.json"));
                 if !file.is_file() {
@@ -1146,6 +1149,11 @@ mod tests {
         let mut r = row("jdk", "tar.gz", "jdk/java", "1.0", "https://example.com/jdk.tar.gz");
         r.license = Some("mcp-steroid".into());
         assert!(validate_row("linux-x64", &r).is_ok());
+
+        let mut ours = row("intellij", "tar.gz", "redvig/lib/redvig.jar", "1.0", "https://example.com/ide.tar.gz");
+        assert!(validate_row("linux-x64", &ours).is_ok());
+        ours.license = Some("mcp-steroid".into());
+        assert!(validate_row("linux-x64", &ours).unwrap_err().contains("our own module"));
     }
 
     /// A representative template pair: the header and the handoff literal both

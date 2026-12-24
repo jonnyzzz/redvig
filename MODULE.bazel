@@ -1,4 +1,4 @@
-"""redvig: the root build for the whole repository (website, CLI, install scripts, tests)."""
+"""redvig: the root build for the whole repository (website, CLI, IntelliJ plugin, install scripts, tests)."""
 
 module(name = "redvig")
 
@@ -169,6 +169,11 @@ toolchains_musl.config(
 use_repo(toolchains_musl, "musl_toolchains_hub")
 register_toolchains("@musl_toolchains_hub//:all")
 
+# JVM: Kotlin sources, Maven jars locked in maven_install.json.
+bazel_dep(name = "rules_java", version = "9.9.0")
+bazel_dep(name = "rules_kotlin", version = "2.4.21")
+bazel_dep(name = "rules_jvm_external", version = "7.2")
+
 # Pinned Hugo release binaries, one per platform, picked by toolchain resolution.
 hugo = use_extension("//tools/hugo:extensions.bzl", "hugo")
 use_repo(hugo, "hugo_darwin", "hugo_linux_amd64", "hugo_linux_arm64", "hugo_windows_amd64", "hugo_windows_arm64")
@@ -243,3 +248,31 @@ http_archive(
     strip_prefix = "ripgrep-%s-x86_64-pc-windows-msvc" % RIPGREP,
     url = "https://github.com/BurntSushi/ripgrep/releases/download/%s/ripgrep-%s-x86_64-pc-windows-msvc.zip" % (RIPGREP, RIPGREP),
 )
+
+# Kotlin compiles for the oldest IDE the plugin supports (see //tools/kotlin).
+register_toolchains("//tools/kotlin:toolchain")
+
+# IntelliJ Platform modules to compile the plugin against. They are never packaged: the IDE provides
+# them at runtime. Keep INTELLIJ_BUILD in step with since-build in intellij/plugin.xml.
+INTELLIJ_BUILD = "261.27258.169"
+
+maven = use_extension("@rules_jvm_external//:extensions.bzl", "maven")
+maven.install(
+    name = "jvm",
+    artifacts = [
+        "com.jetbrains.intellij.platform:core:" + INTELLIJ_BUILD,
+        "com.jetbrains.intellij.platform:core-impl:" + INTELLIJ_BUILD,
+        "com.jetbrains.intellij.platform:ide-core:" + INTELLIJ_BUILD,
+        "com.jetbrains.intellij.platform:util-class-loader:" + INTELLIJ_BUILD,
+        "org.jetbrains.intellij.deps.kotlinx:kotlinx-coroutines-core-jvm:1.10.2-intellij-1",
+        "junit:junit:4.13.2",
+    ],
+    fail_if_repin_required = True,
+    lock_file = "//:maven_install.json",
+    repositories = [
+        "https://www.jetbrains.com/intellij-repository/releases",
+        "https://cache-redirector.jetbrains.com/intellij-dependencies",
+        "https://repo1.maven.org/maven2",
+    ],
+)
+use_repo(maven, "jvm")

@@ -5,7 +5,11 @@ load("//cli:version.bzl", "effective_version", "release_flag", "version_suffix_f
 
 _CORE_SRCS = glob(["redvig/src/**/*.rs"])
 
-_CORE_DATA = ["VERSION", "//distribution:allowed_signers"]
+_CORE_DATA = [
+    "VERSION",
+    "//distribution:allowed_signers",
+    "//intellij:keys/dev.hex",
+]
 
 _CORE_DEPS = [
     "@crates//:ed25519-dalek",
@@ -37,6 +41,7 @@ version_suffix = version_suffix_flag(
 release = release_flag(
     name = "release",
     build_setting_default = False,
+    visibility = ["//visibility:public"],
 )
 
 # Writes the effective version (effective_version.txt, no trailing newline)
@@ -52,6 +57,24 @@ effective_version(
     visibility = ["//visibility:public"],
 )
 
+# The private key that signs code for the IDE plugin (specs/intellij/plugin.md, § Keys): a file with 64
+# hex characters. A release build passes its own with --//cli:ide_key=//cli:release-ide-key.hex.
+label_flag(
+    name = "ide_key",
+    build_setting_default = "//intellij:keys/dev.hex",
+)
+
+exports_files(glob(
+    ["release-ide-key.hex"],
+    allow_empty = True,
+))
+
+genrule(
+    name = "ide_key_env",
+    srcs = [":ide_key"],
+    outs = ["ide_key.env"],
+    cmd = "echo REDVIG_IDE_KEY=$$(cat $<) > $@",
+)
 
 # installgen - the install-script generator: `render` (pure, what the Bazel
 # install_scripts rule runs), `validate` (release-time), `script-id` (verify
@@ -114,7 +137,10 @@ rust_binary(
     srcs = _CORE_SRCS,
     crate_name = "redvig",
     compile_data = _CORE_DATA,
-    rustc_env_files = [":effective_version.env"],
+    rustc_env_files = [
+        ":effective_version.env",
+        ":ide_key.env",
+    ],
     deps = _CORE_DEPS,
     visibility = ["//visibility:public"],
 )
@@ -129,7 +155,10 @@ rust_binary(
     crate_name = "redvig_update_fixture",
     crate_features = ["update-fixture"],
     compile_data = _CORE_DATA,
-    rustc_env_files = [":effective_version.env"],
+    rustc_env_files = [
+        ":effective_version.env",
+        ":ide_key.env",
+    ],
     deps = _CORE_DEPS,
     visibility = ["//visibility:public"],
 )

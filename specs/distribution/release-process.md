@@ -1,14 +1,20 @@
 # Release process
 
-In short, from a green `main`:
+In short, from a green `main`: `gh workflow run release.yml --ref main`, then approve the signing when GitHub
+asks. The workflow does all the steps below, and lands the publication commit on `main`. If `main` moved
+in the meantime, the push fails: rerun the job `land`. Installed copies update within 8 hours.
 
-```sh
-gh workflow run release.yml --ref main                 # steps 1 and 2: archives on a GitHub release
-python3 tools/release/publish.py <run id>              # steps 3 and 4: check, render, sign, verify
-git switch -c release-<version> && git commit -a       # step 5: the publication commit, as a pull request
-```
+| Job | Private key | What it does |
+|---|---|---|
+| `intellij` | none | Tests and builds the IDE module |
+| `build` | the IDE key, from the environment `release-build` | Step 1: the five cores |
+| `publish` | none | Steps 1, 2, and the render of step 4 |
+| `sign` | the release key, from the environment `release` | The signatures of step 4 (`tools/release/sign.py`) |
+| `land` | none | Steps 3 and 5 (`tools/release/publish.py`, `check.sh`), and starts Pages |
 
-After the merge, Pages checks the release and deploys it. Installed copies update within 8 hours.
+Both environments accept only runs on `main`, and `release` also waits for the approval of the owner. The
+workflow runs only when the owner starts it. No private key is in the repository, except the IDE key of
+development builds ([plugin.md](../intellij/plugin.md), § Keys).
 
 1. **Build** the five Rust archives from the candidate source. CI takes the base major from
    `cli/VERSION` and appends a suffix once per candidate. All targets, archive names, and the
@@ -19,11 +25,10 @@ After the merge, Pages checks the release and deploys it. Installed copies updat
    The candidate module table takes each archive's size and SHA-256 from the CI build outputs,
    recorded before upload, never from the published assets; download every published asset and
    check it against that record before signing or running anything from it.
-3. **Validate** the archived artifacts with `installgen validate`. Its Layer 5 target is
-   `manual` and `requires-network`. Run the checks against the candidate module table and published
-   assets. `tools/release/check.sh` does it.
+3. **Validate** the archives with `installgen validate`: the workflow does it before it publishes them, and
+   `tools/release/check.sh` does it again on the published assets.
 4. **Render** the scripts from the candidate inputs with `./bazelw build //dist/install:install_scripts`
-   and sign those output files as they are, offline, with OpenSSH 10.6p2 or later. `render` already
+   and sign those output files as they are, in a container without network, with OpenSSH 10.6p2 or later. `render` already
    writes the final bytes, line endings included ([signing.md](signing.md)), so no step between
    render and signing may touch them: no editor, no `unix2dos`, no copy through a Git checkout. Use a
    hybrid `mldsa44-ed25519` key, for example
@@ -37,8 +42,8 @@ After the merge, Pages checks the release and deploys it. Installed copies updat
    scripts and their signatures together. Unrelated site builds keep using the recorded release
    version and verify that the rendered scripts still match.
 
-The private keys stay with the release operator. CI verifies signatures. Every release is signed,
-the first one included.
+Every release is signed, the first one included. To sign without CI, run
+`python3 tools/release/sign.py DIR --key ~/.redvig-release/primary` on the rendered scripts.
 
 ## CI check before deploy
 
@@ -60,7 +65,7 @@ and does not deploy when it fails. It checks that:
 
 Require both signatures for every release following the first signed release.
 
-The keys are in `~/.redvig-release/` on the operator's machine. Keep the backup key offline and only there.
+The backup key is never a GitHub secret. Keep it offline and only there.
 
 ## PR check
 

@@ -1,0 +1,10 @@
+load("@rules_kotlin//kotlin:core.bzl", "define_kt_toolchain")
+
+# The IntelliJ plugin runs on the Kotlin stdlib and the JDK that the IDE ships. IntelliJ 2026.1 (261)
+# bundles Kotlin 2.3 and runs on JBR 21 or newer, so we compile against those APIs and no newer.
+define_kt_toolchain(
+    name = "toolchain",
+    api_version = "2.3",
+    jvm_target = "21",
+    language_version = "2.3",
+)

@@ -10,22 +10,31 @@ import os
 import sys
 
 version, archives, out = sys.argv[1:]
-platforms = {}
-for key in ["linux-x64", "linux-arm64", "macos-arm64", "windows-x64", "windows-arm64"]:
-    windows = key.startswith("windows")
-    ext = "zip" if windows else "tar.gz"
-    name = f"redvig-{version}-{key}.{ext}"
+
+
+def row(module, name, ext, path):
     with open(os.path.join(archives, name), "rb") as f:
         data = f.read()
-    platforms[key] = [{
-        "id": "redvig",
+    return {
+        "id": module,
         "version": version,
         "url": f"https://github.com/jonnyzzz/redvig/releases/download/v{version}/{name}",
         "sha256": hashlib.sha256(data).hexdigest(),
         "size": len(data),
         "format": ext,
-        "path": "redvig.exe" if windows else "redvig",
-    }]
+        "path": path,
+    }
+
+
+platforms = {}
+for key in ["linux-x64", "linux-arm64", "macos-arm64", "windows-x64", "windows-arm64"]:
+    windows = key.startswith("windows")
+    ext = "zip" if windows else "tar.gz"
+    platforms[key] = [
+        row("redvig", f"redvig-{version}-{key}.{ext}", ext, "redvig.exe" if windows else "redvig"),
+        # The same on every platform, in the format that its install script unpacks.
+        row("intellij", f"redvig-intellij-{version}.{ext}", ext, "redvig/lib/redvig.jar"),
+    ]
 os.makedirs(out, exist_ok=True)
 with open(os.path.join(out, "modules.json"), "w") as f:
     json.dump({"platforms": platforms}, f, indent=2)

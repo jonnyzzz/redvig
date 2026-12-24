@@ -10,3 +10,5 @@
 #   //cli:docker_install runs the install lane inside stock Linux containers
 #   //licenses:cdx_test checks the CycloneDX 1.6 files under licenses/
 #   //tools:no_docker_mounts_test guards the repo's docker tests against bind-mounts
+#   //intellij:plugin   the IntelliJ plugin ZIP (specs/intellij/plugin.md)
+#   //intellij:tests    plugin tests, no IDE needed

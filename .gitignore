@@ -9,3 +9,6 @@
 # Rust / cargo outputs (Bazel is the build)
 /target
 /cli/target
+
+# The IDE key of a release build, written by the release workflow
+/cli/release-ide-key.hex

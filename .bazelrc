@@ -66,3 +66,12 @@ test:ci-windows --test_tag_filters=-requires-docker,-requires-shellcheck,-requir
 build:release --compilation_mode=opt
 build:release --@rules_rust//rust/settings:lto=fat
 build:release --@rules_rust//rust/settings:codegen_units=1
+
+# Maven Central limits the requests of shared CI runners (429). Google's mirror has the same files, and
+# every download is checked against its pinned hash.
+common --downloader_config=tools/downloader.cfg
+
+# JVM: build and test with a JDK that Bazel downloads, not the machine's JAVA_HOME.
+common --java_runtime_version=remotejdk_21
+common --tool_java_runtime_version=remotejdk_21
+common --java_language_version=21
