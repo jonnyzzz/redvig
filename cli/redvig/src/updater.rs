@@ -403,7 +403,7 @@ fn same_path(a: &Path, b: &Path) -> bool {
 }
 
 /// Random enough for jitter and temporary names; nothing secret uses it.
-fn random() -> u64 {
+pub fn random() -> u64 {
     RandomState::new().build_hasher().finish()
 }
 

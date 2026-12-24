@@ -295,10 +295,14 @@ pub fn places(user: &Path) -> Vec<PathBuf> {
 struct Staging(PathBuf);
 
 impl Staging {
-    fn new(path: PathBuf) -> Result<Self, String> {
-        let staging = Staging(path);
-        // An earlier download may have been killed.
-        staging.clear();
+    fn new(ides: &Path) -> Result<Self, String> {
+        // An earlier download may have been killed. A disk image that macOS
+        // does not let go stays, so every download has a name of its own.
+        let old = fs::read_dir(ides).into_iter().flatten().flatten();
+        for old in old.filter(|e| e.file_name().to_string_lossy().starts_with(".tmp.")) {
+            Staging(old.path()).clear();
+        }
+        let staging = Staging(ides.join(format!(".tmp.{}-{:x}", std::process::id(), updater::random())));
         fs::create_dir(&staging.0).map_err(|e| format!("{}: {e}", staging.0.display()))?;
         Ok(staging)
     }
@@ -369,7 +373,7 @@ fn fetch(user: &Path, product: &Product, source: &Source, io: &mut Io) -> Result
         return Err("another download of an IDE is still running; run this again later".into());
     }
     // Dropped before the lock.
-    let staging = Staging::new(ides.join(".tmp"))?;
+    let staging = Staging::new(&ides)?;
 
     let small = staging.0.join("answer");
     source.get(&format!("{}?code={}&latest=true&type=release", source.feed, product.feed), &small, 1 << 24, &mut |_| ())?;

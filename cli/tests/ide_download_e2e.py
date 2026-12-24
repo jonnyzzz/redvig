@@ -142,7 +142,7 @@ def test_refuses_what_it_cannot_trust():
 
 def test_downloads_once():
     serve()
-    os.makedirs(f"{ides}/.tmp/new")  # a download that was killed
+    os.makedirs(f"{ides}/.tmp.1/new")  # a download that was killed
     done = redvig("download", "RubyMine")
     assert f"RubyMine 2099.1 (build 299.1.2) is in {ide}\n" in done.stdout and "only the user answers" in done.stdout
     order = [done.stderr.index(t) for t in ["GB to download from", "downloaded 100%", "SHA-256 verified"]]
