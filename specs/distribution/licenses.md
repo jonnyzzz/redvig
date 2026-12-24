@@ -43,7 +43,7 @@ earlier private projects, needs no file.
 | `maven_install.json` | One file for the IntelliJ Platform with the libraries under it; one for every other JAR |
 | `.github/workflows/` | Every action. A tag such as `v7` stands for all 7.x.y, and the file names the one it stood for when we checked |
 | `intellij/smoke/ides.txt` | The current IDE |
-| A list in `licenses/inventory.rs` | musl, LLVM, Kotlin, the JDK, OpenSSH, MCP Steroid: nothing in the build names their versions, so check them by hand when the toolchain that brings them changes |
+| A list in `licenses/inventory.rs` | musl, LLVM, Kotlin, the JDK, Zig, OpenSSH, MCP Steroid: nothing in the build names their versions, so check them by hand when the toolchain that brings them changes |
 
 Without a file, because nothing of them is in a distribution: the Bazel modules under our direct ones, the
 Docker images of tests and of the signing, and what the machine or GitHub's runner has, such as Python, tar, the
