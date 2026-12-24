@@ -26,11 +26,15 @@
     <section class="measured wrap" id="measured" aria-labelledby="measured-title">
       <div>
         <h2 id="measured-title">What the index saves.</h2>
-        <p>A rare string gains the most, because redvig reads only the parts of the repository that can contain it.</p>
-        <p>Very frequent words gain only {{ $b.frequent_gain }} times: most of the files have to be read anyway.</p>
-        <p>The index takes disk space: it is about as large as the text of the repository. <code>redvig index clear</code> deletes it.</p>
-        <p>These are our first measurements. We are preparing a benchmark that you can run yourself.</p>
-        <a href="{{ $b.source }}">Search benchmark on GitHub ↗</a>
+        <p>redvig gains most when the text is rare or absent, and less when most files match. Compared with {{ $b.baseline }} in four large repositories:</p>
+        <dl class="command-list ratios">
+          {{- range $b.ratios }}
+          <div><dt>{{ .query }}</dt><dd>{{ .ratio }}{{ with .note }}. {{ . }}{{ end }}</dd></div>
+          {{- end }}
+        </dl>
+        <p>The ratios moved between our runs, so read them as rough sizes. In all {{ $b.queries }} queries for each repository, both tools gave the same output.</p>
+        <p>The first search in a repository builds the index and takes longer than ripgrep would. The index is about as large as the text of the repository; <code>redvig index clear</code> deletes it.</p>
+        <a href="{{ $b.source }}">Run the benchmark yourself ↗</a>
       </div>
       {{ partial "search-times.html" . }}
     </section>

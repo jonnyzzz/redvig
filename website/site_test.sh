@@ -62,7 +62,7 @@ grep -q 'https://redvig.dev/' "$site/index.html" || fail 'index.html does not us
 
 # The homepage shows how to install redvig and how to connect an agent.
 for command in 'curl -fsSL https://redvig.dev/install.sh | sh' 'irm https://redvig.dev/install.ps1 | iex' \
-    '~/.redvig/bin/redvig mcp'; do
+    '~/.redvig/bin/redvig mcp' 'redvig ide install'; do
   grep -qF -- "$command" "$site/index.html" || fail "index.html does not show: $command"
 done
 # Both pages with the measurement render it from data/search_benchmark.toml.

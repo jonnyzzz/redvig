@@ -1,7 +1,7 @@
 {{- $b := hugo.Data.search_benchmark -}}
 <figure class="example times">
-  <div class="example-head"><span>Finding a rare string</span><span>{{ $b.baseline }} and redvig</span></div>
-  <table aria-label="Time to find a rare string with {{ $b.baseline }} and redvig">
+  <div class="example-head"><span>Searching for text that is not there</span><span>{{ $b.baseline }} and {{ $b.redvig }}</span></div>
+  <table aria-label="Time to search for text that is not there, with {{ $b.baseline }} and {{ $b.redvig }}">
     <thead><tr><th scope="col">Repository</th><th scope="col">Search time</th><th scope="col">Index build</th></tr></thead>
     <tbody>
       {{- range $b.repositories }}
@@ -18,5 +18,5 @@
       {{- end }}
     </tbody>
   </table>
-  <figcaption>Our measurement on an {{ $b.machine }}, with the index already built. Bars compare the two tools within one repository, not across repositories.</figcaption>
+  <figcaption>Our measurement on an {{ $b.machine }}, median of {{ $b.runs }} runs, with the index built and the files in the file cache. Bars compare the two tools within one repository, not across repositories.</figcaption>
 </figure>

@@ -2,8 +2,8 @@
     <section class="hero wrap" aria-labelledby="hero-title">
       <div>
         <h1 id="hero-title">Give your<br class="hero-break"> coding agent<br class="hero-break"> a <span class="underlined">real IDE.</span></h1>
-        <p>Use any coding agent with any model provider or subscription you already have. Today redvig gives it fast search and code reading across your whole repository.</p>
-        <p class="hero-next">In development: the project model, typed refactors, inspections, a debugger, and real test runs. <a href="#workflows">What comes next</a></p>
+        <p>Use any coding agent with any model provider or subscription you already have. redvig gives it fast search across your whole repository, and runs the Kotlin that it writes inside your own JetBrains IDE.</p>
+        <p class="hero-next">The IDE part is new and tested only with IntelliJ IDEA on Linux so far. <a href="#workflows">What it does today</a></p>
         <div class="hero-actions">
           <a class="button button-primary" href="#install">Install for free <span aria-hidden="true">↓</span></a>
           <a class="button" href="https://github.com/jonnyzzz/redvig">Open-source core <span aria-hidden="true">↗</span></a>
@@ -49,25 +49,38 @@
       <a class="more" href="{{ "search/" | relURL }}">How search works, and where it gains less ↘</a>
     </section>
     <section class="workflows ide wrap" id="workflows" aria-labelledby="workflow-title">
-      <h2 id="workflow-title">IDE tools come next.</h2>
-      <p class="section-lede">We are building a plugin that connects your agent to JetBrains IDEs. It is in development and not in a release yet.</p>
+      <h2 id="workflow-title">Your own IDE, open to your agent.</h2>
+      <p class="section-lede">redvig connects your agent to the JetBrains IDE you already use. It does not replace it. The agent writes Kotlin, and redvig runs it inside the running IDE, on your open project, with the IDE’s whole API.</p>
       <div class="ide-layout">
+        <div>
+          <dl class="command-list">
+            <div><dt><code>ide install</code></dt><dd>Put the redvig plugin into your installed IDEs. They load it at their next start.</dd></div>
+            <div><dt><code>ide list</code></dt><dd>Show the running IDEs and their open projects.</dd></div>
+            <div><dt><code>ide run</code></dt><dd>Compile Kotlin and run it in the IDE. Agents call it through the <code>ide</code> MCP tool.</dd></div>
+          </dl>
+          <pre><code>redvig ide install
+# Restart the IDE and open a project. Then, in its directory:
+redvig ide run -e 'println("hello " + project.name)'</code></pre>
+          <p>The plugin listens on a local socket, not on a network port, and runs only code that redvig signed. It needs an IDE of version 2026.1 or later. redvig compiles with the Kotlin compiler of an installed IntelliJ IDEA.</p>
+        </div>
         <figure class="example">
-          <div class="example-head"><span>Rename a Java symbol</span><span>In development</span></div>
+          <div class="example-head"><span>Rename a Java symbol</span><span>Example workflow</span></div>
           <div class="sketch"><img src="{{ "assets/rename-sketch.svg" | relURL }}" width="500" height="124" alt=""></div>
           <ol class="trace">
             <li><span>Resolve the declaration</span><code>Order.total()</code></li>
+            <li><span>Find its references</span><code>ReferencesSearch</code></li>
             <li><span>Rename the symbol</span><code>Order.total<span class="changed">Amount</span>()</code></li>
-            <li><span>Verify the change</span><code>Run the affected tests</code></li>
           </ol>
-          <figcaption>The IDE will update the references as part of the rename.</figcaption>
+          <figcaption>The agent writes this as Kotlin. The IDE updates the references as part of the rename.</figcaption>
         </figure>
-        <div class="workflow-grid">
-          <article><h3>Find the right symbol</h3><p>Resolve declarations and follow their references across modules using the IDE’s project model.</p></article>
-          <article><h3>Change code structurally</h3><p>Run typed refactors and use IDE inspections to check the result.</p></article>
-          <article><h3>Check it by running it</h3><p>Use the IDE’s debugger and run configurations to investigate behavior and execute tests.</p></article>
-        </div>
       </div>
+      <div class="workflow-grid">
+        <article><h3>Find the right symbol</h3><p>Resolve declarations and follow their references across modules using the IDE’s project model.</p></article>
+        <article><h3>Change code structurally</h3><p>Run typed refactors through the IDE. Its inspections are part of the same API.</p></article>
+        <article><h3>Check it by running it</h3><p>The API also reaches the IDE’s debugger and run configurations. We have not tested this part yet.</p></article>
+      </div>
+      <p class="ide-status"><strong>Tested so far:</strong> IntelliJ IDEA 2026.1 and 2026.3.2 on Linux, including a rename. Other JetBrains IDEs, macOS, and Windows are not tested yet.</p>
+      <p class="ide-status"><strong>Still in development:</strong> screenshots, guides for agents, and downloading an IDE.</p>
     </section>
     <section class="install-band" id="editions" aria-labelledby="editions-title">
       <div class="wrap install-layout">

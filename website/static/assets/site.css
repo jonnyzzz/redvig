@@ -131,8 +131,8 @@ pre { margin: 0; padding: 12px 14px; border-radius: 5px; background: var(--soft)
 .more { display: inline-block; margin-top: 26px; color: var(--action); font-weight: 700; }
 .section-lede { max-width: 640px; margin-top: 16px; color: var(--muted); font-size: 18px; }
 .ide { padding-top: 32px; }
+.ide .workflow-grid { margin-top: 48px; }
 .ide-layout { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start; gap: clamp(28px, 4vw, 60px); margin-top: 28px; }
-.ide-layout .workflow-grid { grid-template-columns: 1fr; margin-top: 0; }
 .commands, .measured { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: clamp(28px, 5vw, 72px); padding-block: 40px; border-top: 1px solid var(--line); }
 .commands h2, .measured h2 { font-size: clamp(30px, 3.4vw, 48px); letter-spacing: -.02em; line-height: 1.08; }
 .commands p, .measured div > p { margin-top: 14px; color: var(--muted); }
@@ -143,6 +143,12 @@ pre { margin: 0; padding: 12px 14px; border-radius: 5px; background: var(--soft)
 .command-list dt { font-weight: 700; }
 .command-list dt code { margin-right: 8px; }
 .command-list dd { margin: 0; color: var(--muted); }
+.ratios { margin-top: 18px; }
+.ratios > div { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); padding-block: 10px; }
+.ide-layout pre { margin-top: 20px; }
+.ide-layout p { margin-top: 14px; color: var(--muted); }
+.ide-status { max-width: 760px; margin-top: 24px; }
+.ide-status + .ide-status { margin-top: 8px; }
 .evidence p + p { margin-top: 12px; }
 @media (max-width: 890px) { .ide-layout, .commands, .measured { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 480px) { .command-list > div { grid-template-columns: 1fr; } .times th, .times td { padding-left: 12px; } .times th:last-child, .times td:last-child { padding-right: 12px; } }
