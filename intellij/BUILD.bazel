@@ -53,7 +53,7 @@ genrule(
     target_compatible_with = _POSIX,
 )
 
-exports_files(["keys/dev.hex"], visibility = ["//visibility:public"])
+exports_files(["keys/dev.hex", "smoke/ides.txt"], visibility = ["//visibility:public"])
 
 # In each JAR, because `redvig ide install` copies the plugin's JAR alone (specs/distribution/licenses.md).
 genrule(

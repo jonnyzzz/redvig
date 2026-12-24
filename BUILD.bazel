@@ -10,6 +10,7 @@
 #   //cli:docker_install runs the install lane inside stock Linux containers
 #   //benchmarks/search:bench_test keeps the search benchmark working
 #   //licenses:cdx_test checks the CycloneDX 1.6 files under licenses/
+#   //licenses:inventory_test compares them with what the build uses
 #   //tools:no_docker_mounts_test guards the repo's docker tests against bind-mounts
 #   //intellij:plugin   the IntelliJ plugin ZIP (specs/intellij/plugin.md)
 #   //intellij:tests    plugin tests, no IDE needed
@@ -18,4 +19,13 @@
 exports_files([
     "LICENSE",
     "NOTICE",
+])
+
+# //licenses:inventory_test reads the versions of the build tools from them.
+exports_files([
+    ".bazelversion",
+    "MODULE.bazel",
+    "bazelw",
+    "bazelw.cmd",
+    "maven_install.json",
 ])

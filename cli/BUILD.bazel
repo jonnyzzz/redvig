@@ -307,7 +307,7 @@ filegroup(
 )
 
 # The base major, read by //dist/install:render_version.
-exports_files(["VERSION"])
+exports_files(["VERSION", "Cargo.lock"])
 
 # PE import-directory parser unit tests (every OS): the parser in
 # redvig/tests/pe.rs is tested on a tiny hand-made PE byte fixture, so the
