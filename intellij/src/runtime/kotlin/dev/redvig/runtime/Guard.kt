@@ -15,24 +15,23 @@ import kotlin.time.Duration.Companion.seconds
  * the IDE logs are reported (specs/intellij/plugin.md, § Dialogs, logged exceptions, and cancelling).
  */
 internal suspend fun guarded(context: RedvigContext, code: suspend () -> Unit) = reportingExceptions(context) {
-    DialogWatch(context).use { dialogs ->
-        dialogs.before()
-        // Not a child of this coroutine: code that is stuck in a dialog cannot be cancelled, and this must
-        // still be able to end.
-        val run = CoroutineScope(currentCoroutineContext().minusKey(Job)).async { code() }
-        try {
-            while (withTimeoutOrNull(1.seconds) { run.join() } == null) {
-                // A caller that is gone shows only when an event cannot be written.
-                context.send("heartbeat", "")
-                dialogs.stop(run)?.let { throw Stopped(it) }
-            }
-            val left = dialogs.stop(run)
-            run.await()
-            if (left != null) throw Stopped(left)
-        } finally {
-            run.cancel()
-            withContext(NonCancellable) { withTimeoutOrNull(5.seconds) { run.join() } }
+    val dialogs = DialogWatch(context)
+    dialogs.before()
+    // Not a child of this coroutine: code that is stuck in a dialog cannot be cancelled, and this must
+    // still be able to end.
+    val run = CoroutineScope(currentCoroutineContext().minusKey(Job)).async { code() }
+    try {
+        while (withTimeoutOrNull(1.seconds) { run.join() } == null) {
+            // A caller that is gone shows only when an event cannot be written.
+            context.send("heartbeat", "")
+            dialogs.stop(run)?.let { throw Stopped(it) }
         }
+        val left = dialogs.stop(run)
+        run.await()
+        if (left != null) throw Stopped(left)
+    } finally {
+        run.cancel()
+        withContext(NonCancellable) { withTimeoutOrNull(5.seconds) { run.join() } }
     }
 }
 

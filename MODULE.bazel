@@ -275,16 +275,13 @@ maven.install(
         "https://repo1.maven.org/maven2",
     ],
 )
-[
-    # For the runtime: dialogs and the event queue. Alone, because the modules that these need are
-    # hundreds of MB, and compiling against their public classes needs none of them.
-    maven.artifact(
-        name = "jvm",
-        artifact = artifact,
-        exclusions = ["*:*"],
-        group = "com.jetbrains.intellij.platform",
-        version = INTELLIJ_BUILD,
-    )
-    for artifact in ("ide", "ide-impl")
-]
+
+# For the runtime: dialogs. Alone, because compiling against them needs none of the many modules behind it.
+maven.artifact(
+    name = "jvm",
+    artifact = "ide",
+    exclusions = ["*:*"],
+    group = "com.jetbrains.intellij.platform",
+    version = INTELLIJ_BUILD,
+)
 use_repo(maven, "jvm")

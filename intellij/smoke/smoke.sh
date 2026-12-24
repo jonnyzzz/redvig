@@ -120,14 +120,32 @@ expect 'a dialog of the code is cancelled' 1 'modal dialog "Question"
   [Yes] [No]
 ide: stopped' -e "$yes_no"
 case "$out" in *answered*) fail "the code went on after its dialog: $out" ;; esac
-expect 'a dialog stays when a person uses the IDE' 1 'It is still open' -e '
-val frame = com.intellij.openapi.wm.WindowManager.getInstance().getFrame(project)!!
-val key = java.awt.event.KeyEvent(frame, java.awt.event.KeyEvent.KEY_PRESSED, System.currentTimeMillis(), 0, java.awt.event.KeyEvent.VK_SHIFT, java.awt.event.KeyEvent.CHAR_UNDEFINED)
-java.awt.Toolkit.getDefaultToolkit().systemEventQueue.postEvent(key)
-'"$yes_no"
-expect 'nothing runs while a dialog is open' 1 'nothing ran' -e 'println("ran")'
-case "$out" in *'Really delete it?'*) ;; *) fail "the open dialog is not reported: $out" ;; esac
-expect 'open dialogs are closed on request' 0 'ran' --dialogs close -e 'println("ran")'
+# close_dialog TITLE: ends a dialog that redvig left open, as the user would.
+close_dialog() {
+  expect "code may handle the dialog $1" 0 'closed 1' --allow-dialogs -e 'withContext(Dispatchers.EDT + ModalityState.any().asContextElement()) {
+    println("closed " + java.awt.Window.getWindows().filter { it.isShowing && (it as? java.awt.Dialog)?.title == "'"$1"'" }.onEach { it.dispose() }.size)
+}'
+}
+# java.beans calls show(), so no class of the code does: as when the user or the platform opens it.
+expect 'a dialog of others stays open' 1 'It is still open. Ask the user' -e '
+withContext(Dispatchers.EDT) {
+    val dialog = javax.swing.JDialog(com.intellij.openapi.wm.WindowManager.getInstance().getFrame(project), "Theirs", true)
+    dialog.add(javax.swing.JTextField("a secret"))
+    dialog.setSize(300, 200)
+    javax.swing.SwingUtilities.invokeLater(java.beans.EventHandler.create(Runnable::class.java, dialog, "show"))
+}
+delay(100000)'
+case "$out" in *secret*) fail "the report has what is typed: $out" ;; esac
+expect 'nothing runs while a dialog is open' 1 'modal dialog "Theirs"
+ide: nothing ran' -e 'println("ran")'
+close_dialog Theirs
+expect 'a trust dialog stays open' 1 'It is still open. Ask the user' -e '
+class TrustProjectDialog : com.intellij.openapi.ui.DialogWrapper(project) {
+    init { title = "Trust"; init() }
+    override fun createCenterPanel() = javax.swing.JLabel("Trust this project?")
+}
+withContext(Dispatchers.EDT) { TrustProjectDialog().show() }'
+close_dialog Trust
 expect 'modal progress does not stop the code, and logged exceptions are reported' 0 'IllegalStateException: logged boom' -e '
 import com.intellij.platform.ide.progress.runWithModalProgressBlocking
 withContext(Dispatchers.EDT) { runWithModalProgressBlocking(project, "Working") { delay(2500) } }

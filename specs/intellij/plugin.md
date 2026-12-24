@@ -160,30 +160,37 @@ thread while one is open, hangs. `RedvigScript` in `redvig-runtime.jar` runs the
 (`Guard.kt`) that looks for modal dialogs before the code starts, every second while it runs, and once when it
 ends. The plugin knows nothing of this.
 
-A person may work in the same IDE, and closing a dialog loses what they typed into it. So the default closes
-only a dialog that opened during the run while nobody used the IDE:
+redvig answers no dialog for the user. It cancels only a dialog that the running code itself opened, and leaves
+every other one to the user:
 
-| When the dialog is found | Default | `--dialogs close` | `--dialogs allow` |
-|---|---|---|---|
-| Open before the code starts | Reported and left open. Nothing runs | Reported and closed, whoever opened it. Then the code runs | Not looked at |
-| Opened during the run, nobody at the IDE | Reported and closed. The code is cancelled | As the default | Not looked at |
-| Opened during the run, and somebody pressed a key or a mouse button in the IDE in the 5 s before it was found | Reported and left open. The code is cancelled | As the default | Not looked at |
+| When the dialog is found | What happens |
+|---|---|
+| Open before the code starts | Reported and left open. Nothing runs |
+| Opened during the run by the code itself | Reported and cancelled. The code is cancelled |
+| Any other that opened during the run | Reported and left open. The code is cancelled |
+| With `--allow-dialogs` | Not looked at, before or during the run |
 
+- **Opened by the code itself** means that a class of this run's JARs called for it: it is on the stack of the event
+  thread between `Dialog.show` and the event that led there. A dialog that the user opens, or that the
+  platform opens later or in a coroutine of its own because of what the code did, has no such caller and stays
+  open. So does every dialog when several are open.
+- **Agreements, licenses, consents, first-run, and trust-project dialogs** are never cancelled, even if the code caused
+  them. The class names of the dialog and of its callers tell them (`PERSONAL` in `DialogWatch.kt`). If no name tells, one that the code caused directly
+  would be cancelled, but never accepted.
+- **For a dialog that stays open**, the error asks the agent to have the user answer it and then to run the code again.
 - **Which dialogs:** every visible modal window of the IDE, for any project. Progress dialogs do not count,
   because they end on their own. Windows of the operating system, such as a native file chooser, are not seen.
-- **Closing** is the dialog's Cancel, never OK. Input in the dialog is lost. Closing goes on for up to 10
-  dialogs, the topmost first, because one can open the next.
+- **Cancelling a dialog** closes it as its Cancel does, never OK. What was typed into it is lost; it was open for about
+  a second. It can open the next, which is then checked in the same way, up to 10 times.
 - **The report** is a `dialog` event with the title, the texts, and the buttons. It never has what is in an
   input field, which a person may have typed.
-- The code is cancelled before the dialog is closed, but Kotlin cancels only where code suspends: the lines
+- The code is cancelled before its dialog, but Kotlin cancels only where code suspends: the lines
   after `showDialog()` in the same `withContext(Dispatchers.EDT)` block may still run, with the answer Cancel.
 - Code that does not stop within 5 s, for example because its dialog was left open, goes on without redvig, and
   its output is lost.
 - A run that a dialog stopped, or that did not start because of one, ends with `error`, and the CLI with exit code 1.
-- **`--dialogs allow`** is for code that opens a dialog on purpose or handles one that is open. A dialog that it
-  leaves behind stays open.
-- The check for a person errs on their side: if they typed in the editor while the code opened its dialog, the
-  dialog stays open for them to answer. Somebody who opens a dialog during a run stops that run, but keeps the dialog.
+- **`--allow-dialogs`** is for code that opens a dialog on purpose and handles it. A dialog that it leaves behind stays
+  open.
 
 **Logged exceptions.** Each exception that the IDE logs as an error during the run becomes an `exception` event: the
 message, the plugin if it is known, and the first 20 lines of the stack trace. Any part of the IDE may have
@@ -198,6 +205,6 @@ Cancelling does not close a dialog that is open; the next run reports it.
 devrig (our previous version) ran an MCP server in the IDE, with tool handlers, bundled prompts, an
 in-IDE `kotlinc`, screenshots, dialog handling, and execution storage. redvig keeps only its port-file
 idea, its class loader over all plugins and content modules, and, in the runtime JAR, its handling of dialogs
-and logged exceptions. devrig closed every modal dialog before a run, also one that a person had open; redvig
-does that only with `--dialogs close`. The port file moved from
+and logged exceptions. devrig closed every modal dialog, also one that a person had open; redvig cancels
+only those of the running code. The port file moved from
 `~/.mcp-steroid/markers/<pid>.mcp-steroid` to `~/.redvig/ide/<pid>.json`.

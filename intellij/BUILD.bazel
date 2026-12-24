@@ -75,7 +75,6 @@ kt_jvm_library(
     deps = [
         ":lib",
         "@jvm//:com_jetbrains_intellij_platform_ide",
-        "@jvm//:com_jetbrains_intellij_platform_ide_impl",
     ] + INTELLIJ,
 )
 
