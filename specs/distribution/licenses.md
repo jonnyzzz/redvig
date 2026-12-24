@@ -25,9 +25,26 @@ earlier private projects, needs no file.
 - The change that adds, upgrades, or removes a component also adds, updates, or removes its file.
 - Copied or adapted files keep their upstream copyright header and say they were modified.
 - Every release ships `THIRD-PARTY-NOTICES.txt` generated from all `bundled`, `downloaded`, and
-  `derived-source` files.
+  `derived-source` files, by `tools/licenses/notices.py`.
 - CI checks every file against the CycloneDX 1.6 schema, and checks that every third-party module in a
   release has a `license` id with a matching file.
+
+## What each distribution carries
+
+Our own license is [LICENSE](../../LICENSE). [NOTICE](../../NOTICE) names redvig and the code that we adapted, with the
+upstream notice word for word. All of these are readable offline, where redvig is installed.
+
+| Distribution | Files |
+|---|---|
+| The five core archives and the two of the IDE module | `LICENSE`, `NOTICE`, and `THIRD-PARTY-NOTICES.txt` at the root; `~/.redvig/binaries/` keeps them |
+| `redvig.jar` and `redvig-runtime.jar`, so also `redvig-intellij.zip` and what `redvig ide install` copies | `META-INF/LICENSE` and `META-INF/NOTICE`. The JARs hold our code and the adapted code only, and bundle no library |
+| The binaries that the CI workflow uploads | The files of a core archive |
+
+All archives have the same `THIRD-PARTY-NOTICES.txt`: it lists what is in any of them. The artifacts that the jobs of the release
+workflow hand to each other are not distributions.
+
+`tools/release/check_archives.py` checks the archives and the JARs in them, `//intellij:tests` the plugin's ZIP, and
+`//intellij:install_test` an installed plugin.
 
 ## First entries
 

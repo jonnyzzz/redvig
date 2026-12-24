@@ -55,12 +55,28 @@ genrule(
 
 exports_files(["keys/dev.hex"], visibility = ["//visibility:public"])
 
+# In each JAR, because `redvig ide install` copies the plugin's JAR alone (specs/distribution/licenses.md).
+genrule(
+    name = "legal",
+    srcs = [
+        "//:LICENSE",
+        "//:NOTICE",
+    ],
+    outs = [
+        "resources/META-INF/LICENSE",
+        "resources/META-INF/NOTICE",
+    ],
+    cmd = "cp $(SRCS) $(RULEDIR)/resources/META-INF/",
+    target_compatible_with = _POSIX,
+)
+
 kt_jvm_library(
     name = "lib",
     srcs = glob(["src/main/kotlin/**/*.kt"]),
     resource_strip_prefix = "intellij/resources",
     resources = [
         ":keys",
+        ":legal",
         ":plugin_xml",
     ],
     target_compatible_with = _POSIX,
@@ -72,6 +88,8 @@ kt_jvm_library(
 kt_jvm_library(
     name = "runtime",
     srcs = glob(["src/runtime/kotlin/**/*.kt"]),
+    resource_strip_prefix = "intellij/resources",
+    resources = [":legal"],
     target_compatible_with = _POSIX,
     deps = [
         ":lib",
@@ -130,6 +148,8 @@ kt_jvm_test(
         ":module",
         ":plugin",
         ":test_scripts.jar",
+        "//:LICENSE",
+        "//:NOTICE",
         "//cli:effective_version.txt",
     ],
     jvm_flags = [
@@ -178,6 +198,26 @@ sh_test(
     data = [
         ":key_check",
         ":module",
+        "//cli:redvig",
+    ],
+    target_compatible_with = _POSIX,
+)
+
+# `redvig ide install` in a made-up IDE: the installed plugin has its license.
+sh_test(
+    name = "install_test",
+    size = "small",
+    srcs = ["install_test.sh"],
+    args = [
+        "$(rootpath //cli:redvig)",
+        "$(rootpath :module)",
+        "$(rootpath //:LICENSE)",
+        "$(rootpath //:NOTICE)",
+    ],
+    data = [
+        ":module",
+        "//:LICENSE",
+        "//:NOTICE",
         "//cli:redvig",
     ],
     target_compatible_with = _POSIX,

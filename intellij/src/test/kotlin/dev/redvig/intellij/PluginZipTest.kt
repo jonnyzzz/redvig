@@ -29,6 +29,7 @@ class PluginZipTest {
             val version = Path.of(System.getProperty("redvig.test.version")).readText()
             assertTrue(xml, "<version>$version</version>" in xml)
             assertTrue("the description names the socket, not a port", "socket" in xml && "127.0.0.1" !in xml)
+            assertLegal(plugin, files.single())
             val foreign = entries.filter { it.endsWith(".class") && !it.startsWith("dev/redvig/") }
             assertEquals("classes the IDE already provides", emptyList<String>(), foreign)
         }
@@ -41,6 +42,15 @@ class PluginZipTest {
                 setOf("redvig/lib/redvig.jar", "redvig-runtime.jar"),
                 module.entries().asSequence().map { it.name }.toSet(),
             )
+            assertLegal(module, "redvig-runtime.jar")
         }
+    }
+
+    /** Each JAR has our license and notice itself: it can travel without the archive. */
+    private fun assertLegal(zip: ZipFile, name: String) {
+        val found = ZipInputStream(zip.getInputStream(zip.getEntry(name))).use { jar ->
+            generateSequence { jar.nextEntry }.associate { it.name to jar.readBytes().decodeToString() }
+        }
+        for (file in listOf("LICENSE", "NOTICE")) assertEquals(Path.of(file).readText(), found["META-INF/$file"])
     }
 }
