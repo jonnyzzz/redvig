@@ -2,9 +2,11 @@
 //! (specs/intellij/plugin.md). The plugin only runs JARs that redvig signed;
 //! finding the IDE, wrapping the code, and compiling it happen here.
 
+mod download;
 mod installed;
 mod screen;
 mod script;
+mod start;
 mod wire;
 
 use std::ffi::OsString;
@@ -21,6 +23,8 @@ use installed::{Installed, Plugin};
 pub const HELP: &str = "\
 Usage: ide [list]
        ide install [IDE_PATH]
+       ide download [PRODUCT]
+       ide start [IDE] [PROJECT]
        ide run [--project PATH|NAME] [--pid PID] [--timeout SECONDS]
                [--allow-dialogs] -e CODE | FILE | -
        ide open [--pid PID] [--timeout SECONDS] DIR
@@ -31,6 +35,12 @@ Usage: ide [list]
   list     the running IDEs with their open projects, and the installed IDEs
   install  put the redvig plugin into the installed IDEs, or into the one at IDE_PATH;
            the IDE loads it at its next start
+  download get the current release of an IDE from JetBrains, several gigabytes: only when the
+           user wants it. PRODUCT is idea (the default), pycharm, webstorm, goland, rider, clion,
+           phpstorm, rubymine, datagrip, rustrover, or dataspell. It takes minutes: if your
+           MCP client gives up on long calls, run `redvig ide download` in a shell
+  start    start an installed IDE, by product name or path, and open PROJECT in it. The user
+           answers the windows of a first start: redvig accepts nothing and changes no settings
   run      compile Kotlin and run it inside the IDE, with all of its API
   open     open a project directory in a running IDE, and wait until it is open, or until
            the IDE asks the user something, such as whether to trust the project
@@ -174,12 +184,14 @@ pub fn ide(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String
     match action.as_str() {
         "list" if rest.is_empty() => list(&user, io),
         "install" if rest.len() < 2 => install(cx, &user, rest.first(), io),
+        "download" if rest.len() < 2 => download::download(&user, rest.first(), io),
+        "start" if rest.len() < 3 => start::start(cx, &user, &rest, io),
         "run" => run(cx, &user, rest, io),
         "open" => screen::open(cx, &user, rest, io),
         "windows" => screen::windows(cx, &user, rest, io),
         "screenshot" => screen::screenshot(cx, &user, rest, io),
         "input" => screen::input(cx, &user, rest, io),
-        "list" | "install" => Err("too many arguments; see --help".into()),
+        "list" | "install" | "download" | "start" => Err("too many arguments; see --help".into()),
         _ => Err(format!("unknown action {action}; see --help")),
     }
 }
@@ -200,7 +212,7 @@ fn list(user: &Path, io: &mut Io) -> Result<i32, String> {
         io.out.line(format!("  {why}").as_bytes());
     }
     let installed = installed::all(user);
-    io.out.line(if installed.is_empty() { b"installed  no JetBrains IDE found" } else { b"installed" });
+    io.out.line(if installed.is_empty() { b"installed  no JetBrains IDE found; `redvig ide download` gets one" } else { b"installed" });
     for ide in &installed {
         let plugin = match ide.plugin(&module.plugin) {
             _ if !ide.supported => "not supported, needs 2026.1 or later",
@@ -227,7 +239,7 @@ fn install(cx: &Context, user: &Path, path: Option<&OsString>, io: &mut Io) -> R
         None => installed::all(user).into_iter().filter(|i| i.supported).collect(),
     };
     if targets.is_empty() {
-        return Err("no JetBrains IDE 2026.1 or later found; name its directory: ide install IDE_PATH".into());
+        return Err("no JetBrains IDE 2026.1 or later found; name its directory: ide install IDE_PATH, or get one: ide download".into());
     }
     let mut code = 0;
     for ide in targets {
