@@ -17,3 +17,10 @@ constraint_value(
     constraint_setting = ":linker",
     visibility = ["//visibility:public"],
 )
+
+# The macOS link with Zig on Linux (//tools/zig).
+constraint_value(
+    name = "zig",
+    constraint_setting = ":linker",
+    visibility = ["//visibility:public"],
+)

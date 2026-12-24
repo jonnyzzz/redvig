@@ -1,0 +1,53 @@
+{{ define "main" }}
+{{- $b := hugo.Data.search_benchmark }}
+    <section class="pricing-hero wrap" aria-labelledby="search-title">
+      <h1 id="search-title">The commands your agent knows, <span class="underlined">from an index.</span></h1>
+      <p>In a large repository, an agent spends most of its calls on finding and reading code. redvig answers those calls from an index that it keeps for each Git repository or worktree.</p>
+    </section>
+    <section class="commands wrap" aria-labelledby="commands-title">
+      <div>
+        <h2 id="commands-title">Ten commands, two ways to call them.</h2>
+        <p>The command line and the MCP tools run the same code and give the same text. None of the commands changes your files.</p>
+        <p class="code-label">On the command line</p>
+        <pre><code>redvig rg -n foo src</code></pre>
+        <p class="code-label">The arguments of the <code>rg</code> MCP tool</p>
+        <pre><code>{"args": ["-n", "foo", "src"], "cwd": "/repo"}</code></pre>
+        <p>An option that redvig does not support is an error, never ignored. <code>redvig rg --help</code> lists the options of <code>rg</code>, and the other commands do the same.</p>
+      </div>
+      <dl class="command-list">
+        <div><dt><code>rg</code> <code>grep</code></dt><dd>Search file contents. Both use ripgrep’s own libraries for matching and ignore rules.</dd></div>
+        <div><dt><code>find</code> <code>ls</code></dt><dd>Find files and list directories.</dd></div>
+        <div><dt><code>cat</code> <code>head</code> <code>tail</code></dt><dd>Print files, or their first or last lines.</dd></div>
+        <div><dt><code>sed</code></dt><dd>Print chosen lines, such as <code>sed -n '100,150p'</code>. It never edits.</dd></div>
+        <div><dt><code>wc</code></dt><dd>Count lines, words, and bytes.</dd></div>
+        <div><dt><code>index</code></dt><dd>Build, show, or delete the index. Searches build and renew it themselves, so you never have to.</dd></div>
+      </dl>
+    </section>
+    <section class="measured wrap" id="measured" aria-labelledby="measured-title">
+      <div>
+        <h2 id="measured-title">What the index saves.</h2>
+        <p>redvig gains most when the text is rare or absent, and less when most files match. Compared with {{ $b.baseline }} in four large repositories:</p>
+        <dl class="command-list ratios">
+          {{- range $b.ratios }}
+          <div><dt>{{ .query }}</dt><dd>{{ .ratio }}{{ with .note }}. {{ . }}{{ end }}</dd></div>
+          {{- end }}
+        </dl>
+        <p>The ratios moved between our runs, so read them as rough sizes. In all {{ $b.queries }} queries for each repository, both tools gave the same output.</p>
+        <p>The first search in a repository builds the index and takes longer than ripgrep would. The index is about as large as the text of the repository; <code>redvig index clear</code> deletes it.</p>
+        <a href="{{ $b.source }}">Run the benchmark yourself ↗</a>
+      </div>
+      {{ partial "search-times.html" . }}
+    </section>
+    <section class="workflows wrap" aria-labelledby="index-title">
+      <h2 id="index-title">How it stays correct.</h2>
+      <div class="workflow-grid">
+        <article><h3>Checked before every answer</h3><p>Each command first compares the index with the files on the disk, and reads every file that changed from the disk instead. The one gap is an edit that keeps a file’s size and restores its time stamps.</p></article>
+        <article><h3>Mapped into memory</h3><p>The index is memory-mapped. A command loads only the pages it needs, and parallel commands share them. There is no server to keep running.</p></article>
+        <article><h3>Kept on your machine</h3><p>The index holds your sources, so it stays in <code>~/.redvig/index</code>, readable only by you.</p></article>
+      </div>
+    </section>
+    <section class="evidence wrap" id="updates" aria-labelledby="updates-title">
+      <h2 id="updates-title">Signed updates.</h2>
+      <div><p>While your agent runs <code>redvig mcp</code>, redvig looks for a new release every few hours and installs it. It runs an update only after checking its signature against keys built into the version you already have. The signature is a post-quantum hybrid: ML-DSA-44 and Ed25519, and both parts must verify.</p><p>To turn updates off, create the file <code>~/.redvig/no-update</code>.</p><a href="https://github.com/jonnyzzz/redvig/blob/main/specs/distribution/signing.md">How signing works ↗</a></div>
+    </section>
+{{ end }}
