@@ -59,4 +59,5 @@ A modal dialog blocks the IDE. While one is open, `ide run` runs nothing, prints
 - **Your code must open a dialog**, for example to test it: `ide run --allow-dialogs`. Then your code must also close it.
 
 Never answer a question about an agreement, a license, data sharing, or trust, neither with `input` nor with code. It is the user's to
-answer: `ide guide connect`.
+answer: `ide guide connect`. While such a dialog is open, `ide input` sends no steps, to whatever window, and exits with 1. Do not
+look for a way around it: ask the user to answer the dialog in the IDE.

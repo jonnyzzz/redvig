@@ -172,6 +172,30 @@ rust_binary(
     visibility = ["//visibility:public"],
 )
 
+# `ide download` and `ide start` with a small fake IDE, from a local HTTPS server.
+sh_test(
+    name = "ide_download_end_to_end",
+    srcs = ["tests/ide_download_e2e.sh"],
+    args = [
+        "$(location :redvig_update_fixture)",
+        "$(location :redvig)",
+        "$(location tests/ide_download_e2e.py)",
+    ],
+    data = [
+        "tests/ide_download_e2e.py",
+        ":redvig",
+        ":redvig_update_fixture",
+    ],
+    # The disk images of macOS and `open` do not work in a sandbox.
+    local = True,
+    env_inherit = ["PATH"],
+    target_compatible_with = select({
+        "@platforms//os:osx": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
 rust_test(
     name = "unit_tests",
     srcs = _CORE_SRCS,

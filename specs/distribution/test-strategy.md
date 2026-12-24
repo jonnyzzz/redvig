@@ -197,7 +197,8 @@ Files reach containers through `docker cp` or a `docker build` context. The Linu
   `update-fixture`, which reads the base URL, a CA bundle, the trusted keys, and shortened timings
   from `REDVIG_TEST_UPDATE_*` variables and treats the build as update-eligible. No shipped target
   enables the feature; a Layer 1 test checks that the release binary contains none of those variable
-  names. Two trust paths: the updater trusts the signed-script endpoint only through
+  names. The same build reads the server of `redvig ide download` from `REDVIG_TEST_IDE_*`
+  (`//cli:ide_download_end_to_end`, which makes the same check). Two trust paths: the updater trusts the signed-script endpoint only through
   `REDVIG_TEST_UPDATE_CA`; the installer it starts downloads archives with the lane's system trust,
   which carries the fixture CA (the Layer 2 image; on macOS `CURL_CA_BUNDLE`, which the fixture
   build sets in the installer's environment and which needs no keychain or privileges; `LocalMachine\Root` on the Windows CI runner). The
