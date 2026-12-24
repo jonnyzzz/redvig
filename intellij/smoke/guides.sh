@@ -65,14 +65,14 @@ public class GreeterTest {
 }
 J
 echo '# Demo' > "$project/README.md"
-# Prints a library entry for the first JAR in the IDE with one of the names: they differ between versions.
+# Prints a library entry for a JAR of the IDE that has the class. Their names and places differ between versions.
 library() {
-  jar=$(find "$ide" \( -name "$1" -o -name "$2" \) | head -n 1)
-  [ -n "$jar" ] || { find "$ide" -name '*junit*.jar' >&2; fail "the IDE has no $1"; }
+  jar=$(grep -rlF --include='*.jar' "$1" "$ide/lib" "$ide/plugins/junit" "$ide/plugins/java" | head -n 1)
+  [ -n "$jar" ] || fail "the IDE has no $1"
   echo "<orderEntry type=\"module-library\"><library><CLASSES><root url=\"jar://$jar!/\"/></CLASSES></library></orderEntry>"
 }
-junit=$(library intellij.libraries.junit4.jar junit4.jar)
-hamcrest=$(library intellij.libraries.hamcrest.jar 'hamcrest*.jar')
+junit=$(library org/junit/internal/ComparisonCriteria.class)
+hamcrest=$(library org/hamcrest/BaseMatcher.class)
 cat > "$project/demo.iml" <<J
 <module type="JAVA_MODULE" version="4"><component name="NewModuleRootManager" inherit-compiler-output="true">
   <content url="file://\$MODULE_DIR\$">
