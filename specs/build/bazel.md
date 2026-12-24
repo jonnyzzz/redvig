@@ -218,8 +218,9 @@ artifact. The archive contains the binary at its root and `THIRD-PARTY-NOTICES.t
 `/licenses`. The release workflow saves the full version as `dist/install/release/version.txt` in
 the publication commit for subsequent Pages builds.
 
-On Linux, the unpacked binary is also asserted static — `ldd` / `file` on the unpacked binary — before
-it is packaged (this is the `ldd` / `file` check named in [rust.md](../cli/rust.md)).
+CI checks the format of each binary, static on Linux, with `tools/release/binary_format.py`
+([rust.md](../cli/rust.md), § Binary), and runs it with `tools/release/try_core.py`. The release workflow does the same
+with the packed archives ([release-process.md](../distribution/release-process.md)).
 
 ### macOS on Linux
 

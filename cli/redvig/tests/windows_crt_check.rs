@@ -43,6 +43,8 @@ fn binary_path() -> PathBuf {
 fn redvig_exe_does_not_import_redistributable_crt() {
     let bytes = std::fs::read(binary_path()).expect("read the redvig binary");
     let imports = pe::dll_names(&bytes).expect("parse the PE import table of the redvig binary");
+    // Every Windows program imports it: a list without it was read wrongly.
+    assert!(imports.iter().any(|n| n.eq_ignore_ascii_case("kernel32.dll")), "no KERNEL32.dll in {imports:?}");
     let bad: Vec<&str> = imports
         .iter()
         .map(String::as_str)
