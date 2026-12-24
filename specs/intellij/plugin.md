@@ -109,7 +109,7 @@ The answer is one JSON object per line, `{"type":"...","text":"..."}`, streamed 
 
 | Type | Meaning |
 |---|---|
-| `heartbeat` | Every 10 s while the code runs. Ignore it |
+| `heartbeat` | Every 10 s while the code runs, and every second from `RedvigScript`. Ignore it |
 | `done` | Last event: the code returned |
 | `error` | Last event: the code threw, could not be loaded, or was cancelled. `text` has the stack trace |
 | `rejected` | Last event: nothing ran, because a check failed |
@@ -117,7 +117,7 @@ The answer is one JSON object per line, `{"type":"...","text":"..."}`, streamed 
 
 - An answer without a last event means that the IDE went away.
 - To cancel the code, close the connection. The next write (at the latest the next heartbeat) fails, and
-  the plugin cancels the coroutine.
+  the plugin cancels the coroutine. For the agent's code that takes about a second.
 - The class loader stays open after `run` returns, because the code may have registered listeners whose
   classes load later. Saved JARs are deleted when the IDE exits.
 
@@ -149,12 +149,55 @@ the permissions of the socket.
    `REDVIG_KOTLINC` names another compiler. Rider and WebStorm ship none; for them redvig uses the one
    of an installed IntelliJ IDEA.
 5. Sign and send the compiled JAR together with `redvig-runtime.jar`, and stream the `output` events.
+   `dialog` and `exception` events go to stderr.
 
 `redvig ide install` copies the plugin into the installed IDEs, and an IDE loads it when it starts next.
+
+## Dialogs, logged exceptions, and cancelling
+
+A modal dialog blocks the IDE until somebody answers it, so code that opens one, or that needs the event
+thread while one is open, hangs. `RedvigScript` in `redvig-runtime.jar` runs the agent's code under a guard
+(`Guard.kt`) that looks for modal dialogs before the code starts, every second while it runs, and once when it
+ends. The plugin knows nothing of this.
+
+A person may work in the same IDE, and closing a dialog loses what they typed into it. So the default closes
+only a dialog that opened during the run while nobody used the IDE:
+
+| When the dialog is found | Default | `--dialogs close` | `--dialogs allow` |
+|---|---|---|---|
+| Open before the code starts | Reported and left open. Nothing runs | Reported and closed, whoever opened it. Then the code runs | Not looked at |
+| Opened during the run, nobody at the IDE | Reported and closed. The code is cancelled | As the default | Not looked at |
+| Opened during the run, and somebody pressed a key or a mouse button in the IDE in the 5 s before it was found | Reported and left open. The code is cancelled | As the default | Not looked at |
+
+- **Which dialogs:** every visible modal window of the IDE, for any project. Progress dialogs do not count,
+  because they end on their own. Windows of the operating system, such as a native file chooser, are not seen.
+- **Closing** is the dialog's Cancel, never OK. Input in the dialog is lost. Closing goes on for up to 10
+  dialogs, the topmost first, because one can open the next.
+- **The report** is a `dialog` event with the title, the texts, and the buttons. It never has what is in an
+  input field, which a person may have typed.
+- The code is cancelled before the dialog is closed, but Kotlin cancels only where code suspends: the lines
+  after `showDialog()` in the same `withContext(Dispatchers.EDT)` block may still run, with the answer Cancel.
+- Code that does not stop within 5 s, for example because its dialog was left open, goes on without redvig, and
+  its output is lost.
+- A run that a dialog stopped, or that did not start because of one, ends with `error`, and the CLI with exit code 1.
+- **`--dialogs allow`** is for code that opens a dialog on purpose or handles one that is open. A dialog that it
+  leaves behind stays open.
+- The check for a person errs on their side: if they typed in the editor while the code opened its dialog, the
+  dialog stays open for them to answer. Somebody who opens a dialog during a run stops that run, but keeps the dialog.
+
+**Logged exceptions.** Each exception that the IDE logs as an error during the run becomes an `exception` event: the
+message, the plugin if it is known, and the first 20 lines of the stack trace. Any part of the IDE may have
+logged it, so it does not fail the run. After three, only the number of further ones is reported; `idea.log` has all.
+
+**Cancelling.** The code is cancelled when the connection closes: after `--timeout`, when the CLI ends or is killed,
+and when an MCP client sends `notifications/cancelled` for the call ([README.md](../cli/README.md) § `redvig mcp`).
+Cancelling does not close a dialog that is open; the next run reports it.
 
 ## Compared with devrig
 
 devrig (our previous version) ran an MCP server in the IDE, with tool handlers, bundled prompts, an
 in-IDE `kotlinc`, screenshots, dialog handling, and execution storage. redvig keeps only its port-file
-idea and its class loader over all plugins and content modules. The port file moved from
+idea, its class loader over all plugins and content modules, and, in the runtime JAR, its handling of dialogs
+and logged exceptions. devrig closed every modal dialog before a run, also one that a person had open; redvig
+does that only with `--dialogs close`. The port file moved from
 `~/.mcp-steroid/markers/<pid>.mcp-steroid` to `~/.redvig/ide/<pid>.json`.

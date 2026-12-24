@@ -72,7 +72,11 @@ kt_jvm_library(
     name = "runtime",
     srcs = glob(["src/runtime/kotlin/**/*.kt"]),
     target_compatible_with = _POSIX,
-    deps = [":lib"] + INTELLIJ,
+    deps = [
+        ":lib",
+        "@jvm//:com_jetbrains_intellij_platform_ide",
+        "@jvm//:com_jetbrains_intellij_platform_ide_impl",
+    ] + INTELLIJ,
 )
 
 # IntelliJ's plugin layout: <plugin>/lib/*.jar. Only our own classes and resources go in.
