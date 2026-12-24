@@ -57,7 +57,8 @@ finish() {
   [ -z "$ide_pid" ] || kill "$ide_pid" 2>/dev/null || true
   kill "$launcher" 2>/dev/null || true
   wait "$launcher" 2>/dev/null || true
-  rm -rf "$work"
+  # Again if needed: the browser processes of the IDE may still write their cache.
+  rm -rf "$work" 2>/dev/null || { sleep 5; rm -rf "$work"; } || echo "left behind: $work" >&2
 }
 trap finish EXIT
 
