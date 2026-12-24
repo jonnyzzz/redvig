@@ -9,6 +9,8 @@ It is not configurable; tests change `HOME` / `USERPROFILE` instead.
 ├── binaries/                                                   written by the install scripts
 │   ├── <module>-<os>-<cpu>-<version>-<sha12>/   one module, unpacked as is
 │   └── .tmp.*                        download and unpack staging
+├── ides/<code>-<build>/             an IDE from `redvig ide download`       written by the binary
+│   └── .lock, .tmp/                 one download at a time, and its staging
 ├── update/                           update lock, private downloads        written by the binary
 ├── index/                           repository indexes (../cli/search.md)  written by the binary
 ├── logs/                             update logs                            written by the binary
@@ -24,5 +26,9 @@ It is not configurable; tests change `HOME` / `USERPROFILE` instead.
   module table.
 - Install scripts delete `binaries/.tmp.*` entries older than 24 h. Module directories are never
   deleted in v1. The updater cleans up its own files in `update/` and `logs/` ([updates.md](updates.md)).
+- `ides/<code>-<build>`, such as `ides/IU-263.9005.84`, holds what JetBrains' archive holds: the application
+  bundle on macOS, one directory on Linux, and the files of the IDE on Windows. It gets its name by the same
+  rename, from `ides/.tmp`. Whoever holds the lock on `ides/.lock` owns `.tmp` and first deletes an old one.
+  redvig never changes or deletes an IDE there; the IDE updates itself, so its build can be newer than the name.
 - `ide/` is the IntelliJ plugin's: a port file and a socket per IDE process ([plugin.md](../intellij/plugin.md)).
 - The product may add its own directories under the home, using names other than these.

@@ -49,27 +49,40 @@ J
 
 # No first-run dialogs: they would wait for a user. Java takes the home from the user database, not HOME.
 export JAVA_TOOL_OPTIONS="-Duser.home='$HOME' "'-Djb.privacy.policy.text=<!--999.999--> -Djb.consents.confirmation.enabled=false -Didea.trust.all.projects=true -Dide.show.tips.on.startup.default.value=false -Didea.initially.ask.config=never'
-xvfb-run -a "$ide/bin/idea" "$project" > "$work/ide.out" 2>&1 &
-launcher=$!
-unset JAVA_TOOL_OPTIONS
+Xvfb :99 -nolisten tcp > "$work/xvfb.out" 2>&1 &
+display=$!
 ide_pid=
 finish() {
   [ -z "$ide_pid" ] || kill "$ide_pid" 2>/dev/null || true
-  kill "$launcher" 2>/dev/null || true
-  wait "$launcher" 2>/dev/null || true
+  # An IDE that never wrote its port file ends with the display.
+  kill "$display" 2>/dev/null || true
+  wait "$display" 2>/dev/null || true
   rm -rf "$work"
 }
 trap finish EXIT
 
+# mcp ARGS_JSON: calls the tool `ide` over MCP, from a server that ends with the call.
+mcp() {
+  request='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ide","arguments":{"args":['$1'],"cwd":"'$project'"}}}'
+  printf '%s\n' "$request" | REDVIG_NO_UPDATE=1 "$redvig" mcp
+}
+
+while [ ! -e /tmp/.X11-unix/X99 ]; do kill -0 "$display" || fail 'no display'; sleep 0.1; done
+answer=$(DISPLAY=:99 mcp '"start","'"$ide"'","."')
+unset JAVA_TOOL_OPTIONS
+case "$answer" in *'is starting from'*'"isError":false'*) ;; *) fail "start: $answer" ;; esac
+
 started=$(date +%s)
 until "$redvig" ide 2>/dev/null | grep -q 'project demo'; do
-  [ $(($(date +%s) - started)) -lt 300 ] || { cat "$work/ide.out" >&2; fail 'the IDE did not open the project in 300 s'; }
+  [ $(($(date +%s) - started)) -lt 300 ] || fail 'the IDE did not open the project in 300 s'
   sleep 2
 done
 echo "the project is open after $(($(date +%s) - started)) s"
 "$redvig" ide
 port=$(ls "$HOME"/.redvig/ide/*.json)
 ide_pid=$(basename "$port" .json)
+echo 'OK: an IDE that `ide start` started over MCP outlives the server'
+"$redvig" ide start "$ide" | grep -q "already runs, pid $ide_pid\$" || fail 'ide start does not see the running IDE'
 [ "$(stat -c %a "$HOME/.redvig/ide")" = 700 ] || fail 'others can reach the socket'
 
 # expect NAME CODE TEXT ARG...: `ide run` exits with CODE, and its output has TEXT.
@@ -107,8 +120,7 @@ expect 'a rename refactoring' 0 'usages: 1' "$work/rename.kt"
 grep -q 'new Greeter().welcome()' "$project/src/demo/Main.java" || fail 'the rename did not change the caller'
 
 # The same command over MCP.
-request='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ide","arguments":{"args":["run","-e","println(6 * 7)"],"cwd":"'$project'"}}}'
-answer=$(printf '%s\n' "$request" | REDVIG_NO_UPDATE=1 "$redvig" mcp)
+answer=$(mcp '"run","-e","println(6 * 7)"')
 case "$answer" in *'"isError":false'*) ;; *) fail "MCP: $answer" ;; esac
 case "$answer" in *'"text":"42\n"'*) echo 'OK: MCP' ;; *) fail "MCP: $answer" ;; esac
 

@@ -31,7 +31,8 @@ sha2 = { version = "=0.11.3", default-features = false }
 
 [features]
 # Test-only: the updater reads its URL, keys, and timings from
-# REDVIG_TEST_UPDATE_* (specs/distribution/test-strategy.md). Never shipped.
+# REDVIG_TEST_UPDATE_*, and `ide download` its server from REDVIG_TEST_IDE_*
+# (specs/distribution/test-strategy.md). Never shipped.
 update-fixture = []
 
 [dev-dependencies]

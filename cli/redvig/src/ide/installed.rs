@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use super::download;
+
 /// The oldest build the plugin supports: `since-build` in its plugin.xml.
 const SINCE_BUILD: u32 = 261;
 /// The jar inside the plugin directory, as in the plugin's archive.
@@ -15,9 +17,17 @@ const JAR: &str = "redvig/lib/redvig.jar";
 pub struct Installed {
     pub name: String,
     pub version: String,
+    /// Without the product code, as in JetBrains' release feed.
+    pub build: String,
+    /// The product code, such as `IU`.
+    pub code: String,
     /// The directory that holds `plugins/`; the plugin calls it `ide.home`.
     pub home: PathBuf,
     pub supported: bool,
+    /// The program that starts the IDE.
+    pub launcher: Option<PathBuf>,
+    /// Where a running IDE keeps its lock file.
+    pub config: PathBuf,
     /// Where this IDE keeps the plugins of this user.
     plugins: PathBuf,
 }
@@ -49,13 +59,24 @@ impl Installed {
         // Gateway and the remote client open no projects of their own.
         let ide = !data.contains("Gateway") && !data.contains("Client");
         let dir = info.parent()?;
+        let launcher = json.pointer("/launch/0/launcherPath").and_then(Value::as_str).map(|l| dir.join(l));
         Some(Installed {
             name: text(&json, "name")?,
             version: text(&json, "version")?,
             home: if dir.ends_with("Resources") { dir.parent()?.into() } else { dir.into() },
             supported: ide && major >= SINCE_BUILD,
+            code: text(&json, "productCode").unwrap_or_default(),
+            build,
+            launcher,
+            config: config_dir(user, &vendor, &data),
             plugins: plugins_dir(user, &vendor, &data),
         })
+    }
+
+    /// The path that a user knows: the application bundle on macOS.
+    pub fn root(&self) -> &Path {
+        let bundle = self.home.parent().filter(|_| self.home.ends_with("Contents"));
+        bundle.unwrap_or(&self.home)
     }
 
     pub fn plugin(&self, ours: &Path) -> Plugin {
@@ -80,20 +101,30 @@ impl Installed {
     }
 }
 
+/// The IDE's default: `idea.config.path` can change it, which we do not read.
+fn config_dir(user: &Path, vendor: &str, data: &str) -> PathBuf {
+    let parent = if cfg!(target_os = "macos") {
+        user.join("Library/Application Support")
+    } else if cfg!(windows) {
+        std::env::var_os("APPDATA").map_or_else(|| user.join("AppData/Roaming"), PathBuf::from)
+    } else {
+        let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
+        config.unwrap_or_else(|| user.join(".config"))
+    };
+    parent.join(vendor).join(data)
+}
+
 /// The IDE's default: `idea.plugins.path` can change it, which we do not read.
 fn plugins_dir(user: &Path, vendor: &str, data: &str) -> PathBuf {
-    if cfg!(target_os = "macos") {
-        user.join("Library/Application Support").join(vendor).join(data).join("plugins")
-    } else if cfg!(windows) {
-        let roaming = std::env::var_os("APPDATA").map_or_else(|| user.join("AppData/Roaming"), PathBuf::from);
-        roaming.join(vendor).join(data).join("plugins")
+    if cfg!(any(target_os = "macos", windows)) {
+        config_dir(user, vendor, data).join("plugins")
     } else {
         let share = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
         share.unwrap_or_else(|| user.join(".local/share")).join(vendor).join(data)
     }
 }
 
-/// The IDEs in the places where installers, the Toolbox App, and Snap put them.
+/// The IDEs in the places where installers, the Toolbox App, Snap, and `ide download` put them.
 pub fn all(user: &Path) -> Vec<Installed> {
     let mut parents: Vec<PathBuf> = vec![];
     if cfg!(target_os = "macos") {
@@ -112,6 +143,7 @@ pub fn all(user: &Path) -> Vec<Installed> {
         let snaps = fs::read_dir("/snap").into_iter().flatten().flatten();
         paths.extend(snaps.map(|e| e.path().join("current")));
     }
+    paths.extend(download::places(user));
     let mut found: Vec<Installed> = paths.iter().filter_map(|p| Installed::at(p, user)).collect();
     found.sort_by(|a, b| (&a.name, &a.home).cmp(&(&b.name, &b.home)));
     found

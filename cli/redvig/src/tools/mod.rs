@@ -9,6 +9,8 @@ mod search;
 mod tree;
 mod view;
 
+pub use tree::real_path;
+
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
