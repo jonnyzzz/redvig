@@ -1,0 +1,94 @@
+# The plugin and `redvig ide` in a real IntelliJ IDEA (specs/intellij/plugin.md, § Tests in a real IDE).
+# A change is tested with the IDEs in intellij/smoke/ides.txt. Each week, and when started by hand, the newest
+# release is tested, so that an IDE that breaks the plugin is noticed.
+name: IDE
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - intellij/**
+      - cli/redvig/src/ide/**
+      - tools/kotlin/**
+      - maven_install.json
+      - .github/workflows/ide.yml
+  pull_request:
+    paths: *paths
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: ide-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: ${{ matrix.ide }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        ide: ${{ fromJSON(contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) && '["newest"]' || '["oldest", "current"]') }}
+    outputs:
+      version: ${{ steps.ide.outputs.version }}
+    env:
+      ARCHIVE: ${{ runner.temp }}/idea.tar.gz
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: ide
+        name: Choose the IDE
+        run: |
+          intellij/smoke/ide.sh ${{ matrix.ide }} > "$RUNNER_TEMP/ide"
+          tee -a "$GITHUB_OUTPUT" < "$RUNNER_TEMP/ide"
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-cache: true
+          disk-cache: ide
+          repository-cache: true
+      - name: Build redvig and the IDE module
+        run: ./bazelw build --config=ci //cli:redvig //intellij:module
+      - uses: actions/cache@v6
+        id: cache
+        if: matrix.ide != 'newest'
+        with:
+          path: ${{ runner.temp }}/idea.tar.gz
+          key: idea-${{ steps.ide.outputs.sha256 }}
+      - name: Download the IDE
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          URL: ${{ steps.ide.outputs.url }}
+        run: curl -fsSL --retry 5 -o "$ARCHIVE" "$URL"
+      - name: Unpack the IDE
+        env:
+          SHA256: ${{ steps.ide.outputs.sha256 }}
+        run: |
+          echo "$SHA256  $ARCHIVE" | sha256sum -c
+          mkdir "$RUNNER_TEMP/idea"
+          tar xzf "$ARCHIVE" -C "$RUNNER_TEMP/idea" --strip-components=1
+      - name: Test in the IDE
+        run: intellij/smoke/smoke.sh "$RUNNER_TEMP/idea" bazel-bin/cli/redvig bazel-bin/intellij/redvig-intellij-module.zip
+
+  report:
+    needs: smoke
+    # Not failure(): a run that reached its time limit counts as cancelled.
+    if: always() && github.event_name == 'schedule' && needs.smoke.result != 'success'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Open an issue, or comment on the open one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IDE_VERSION: ${{ needs.smoke.outputs.version }}
+        run: intellij/smoke/report.sh "$IDE_VERSION" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
