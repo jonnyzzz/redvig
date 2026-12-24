@@ -307,12 +307,14 @@ fn def_follows_the_imports_of_each_language() {
     let repo = Repo::new("imports");
     repo.write("go/pkg/store/store.go", "package store\n\ntype Base struct{ size int }\n\nfunc Open() *Base { return nil }\nfunc (b *Base) Close() {}\nfunc helper() {}\n");
     repo.write("go/other/store.go", "package other\n\nfunc Open() {}\nfunc helper() {}\nfunc (o Other) Close() {}\n");
-    repo.write("go/shop/shop.go", "package shop\n\nimport s \"example.org/go/pkg/store\"\n\nfunc Sell() {\n\ts.Open().Close()\n\thelper()\n\tlater()\n}\n");
+    repo.write("go/shop/shop.go", "package shop\n\nimport (\n\ts \"example.org/go/pkg/store\"\n\t\"errors\"\n)\n\nfunc Sell() {\n\ts.Open().Close()\n\terrors.New()\n\thelper()\n\tlater()\n}\n");
+    repo.write("go/lib/errors/errors.go", "package errors\n\nfunc New() {}\n");
     repo.write("go/shop/later.go", "package shop\n\nfunc later() {}\n");
-    repo.write("py/shop/__init__.py", "from .model import Item\nfrom ..base import Base\nfrom lib.tools import tool\n\nitem = Item(Base, tool())\n");
+    repo.write("py/shop/__init__.py", "from .model import Item\nfrom ..base import Base\nfrom lib.tools import tool\nfrom os import getcwd\n\nitem = Item(Base, tool(), getcwd())\n");
     repo.write("py/shop/model.py", "class Item: pass\n");
     repo.write("py/base.py", "class Base: pass\n");
     repo.write("py/src/lib/tools.py", "def tool(): pass\n");
+    repo.write("py/fake/os.py", "def getcwd(): pass\n");
     repo.write("py/src/other/tools.py", "def tool(): pass\nclass Item: pass\n");
     repo.write("js/src/main.js", "import { open } from './shop/index.js';\nimport { close } from '../lib';\nimport { useState } from 'react';\n\nopen(close(useState));\nnew Till().ring();\n");
     repo.write("js/src/shop/index.js", "export function open() {}\n");
@@ -327,11 +329,14 @@ fn def_follows_the_imports_of_each_language() {
     assert_eq!(def(shop, "Open()"), ["go/pkg/store/store.go [imported]", "go/other/store.go [elsewhere]"]);
     assert_eq!(def(shop, "Close()"), ["go/pkg/store/store.go [imported]", "go/other/store.go [elsewhere]"]);
     assert_eq!(def(shop, "helper()"), ["go/other/store.go [private there]", "go/pkg/store/store.go [private there]"]);
+    // The standard library is not here, and a directory of the same name is not it.
+    assert_eq!(def(shop, "New()"), ["go/lib/errors/errors.go [elsewhere]"]);
     assert_eq!(def(shop, "later()"), ["go/shop/later.go [same package]"]);
     let init = "py/shop/__init__.py";
     assert_eq!(def(init, "Item("), ["py/shop/model.py [imported]", "py/src/other/tools.py [elsewhere]"]);
     assert_eq!(def(init, "Base,"), ["py/base.py [imported]"]);
     assert_eq!(def(init, "tool()"), ["py/src/lib/tools.py [imported]", "py/src/other/tools.py [elsewhere]"]);
+    assert_eq!(def(init, "getcwd()"), ["py/fake/os.py [elsewhere]"]);
     let main = "js/src/main.js";
     assert_eq!(def(main, "open(close"), ["js/src/shop/index.js [imported]", "js/src/react.js [same package]"]);
     assert_eq!(def(main, "close(use"), ["js/lib/index.js [imported]"]);
@@ -347,7 +352,7 @@ fn def_follows_the_imports_of_each_language() {
         assert!(repo.same(&["def", name]).contains("js/src/till.js:1: method Till.#bell"), "{name}");
     }
     assert_eq!(repo.same(&["refs", "#bell"]).lines().count(), 2);
-    assert_eq!(repo.same(&["package", "-t", "go"]), "go/other: 1 file\ngo/pkg/store: 1 file\ngo/shop: 2 files\n");
+    assert_eq!(repo.same(&["package", "-t", "go"]), "go/lib/errors: 1 file\ngo/other: 1 file\ngo/pkg/store: 1 file\ngo/shop: 2 files\n");
 }
 
 #[test]

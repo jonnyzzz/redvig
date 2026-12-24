@@ -40,7 +40,15 @@ From a place in a file, `def` sorts by this reason:
 - For a call, only what can be called is shown, and for a type only types, unless no declaration of the name fits.
   In C, `a->f` is a field, and `f` alone is none.
 - An `#include`, a Go import, and a Python or JavaScript import that is not relative match the end of a path, since the
-  setup of the build is not known. In JavaScript, a name alone, as in `from 'react'`, is a package from elsewhere.
+  setup of the build is not known: `go.mod`, `package.json`, `tsconfig.json`, and the path of Python are not read.
+  - Go: `example.org/shop/pkg/store` is the directory `pkg/store`, and `vendor/example.org/shop/pkg/store`. An import
+    without a domain, such as `errors`, is only the directory of exactly that name. The root of a module, and a
+    version inside of a path (`/v3/`) that is no directory, are not found: such candidates are `[elsewhere]`.
+    Checked in Kubernetes: all 75,825 imports of a directory that is there are found, and for 363 of them another
+    directory matches as well; 6 of 39,953 imports of the standard library match a directory.
+  - Python: `a.b` is `a/b.py` or `a/b/__init__.py` in any directory. `import a` is only beside the file, at the root of the
+    repository, or in a `src`.
+  - JavaScript: a name alone, as in `from 'react'`, is a package from elsewhere, also in a repository with many packages.
 - At most 20 candidates are shown for a place; the first line has the full number.
 
 ## Patterns
@@ -172,7 +180,7 @@ Release build, Apple M-series with 18 cores, other work running; medians of 11 r
 | `symbols` after the edit of one file | 24 ms | 89 ms |
 | `symbols` after a renewal for 300 new files | 0.24 s | 0.24 s |
 
-Kubernetes, 18,390 Go files: 487,054 declarations and 4,855,416 references; the symbols are built in 1.2 s and take
+Kubernetes, 18,390 Go files: 487,054 declarations and 4,855,416 references; the symbols are built in 1.3 s and take
 64 MB, next to a text index of 303 MB; `def`, `symbols`, and `package` take 18 ms, and `refs` with 30,000 uses 29 ms.
 
 Most of each time is the check of the disk. The text index is built and searched as fast as before the symbols
