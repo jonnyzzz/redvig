@@ -220,7 +220,9 @@ fn def_ranks_the_candidates() {
 
     // By name: all, also qualified. By the line that an answer shows.
     assert_eq!(repo.same(&["def", "Store"]).lines().count(), 3);
-    assert_eq!(repo.same(&["def", "Store.open"]), repo.same(&["def", "shop.store.Store.open"]));
+    for name in ["open", "Store.open", "shop.store.Store.open"] {
+        assert!(repo.same(&["def", name]).ends_with("java/shop/store/Store.java:2: method shop.store.Store.open: Store open(shop.model.Item item);\n"));
+    }
     assert!(repo.same(&["def", "list_add"]).lines().nth(1).unwrap().starts_with("c/lib/list.c:2: function list_add: int list_add("));
     assert!(repo.same(&["def", "java/shop/Shop.java:6"]).contains("[same file]"));
     for (args, code) in [
