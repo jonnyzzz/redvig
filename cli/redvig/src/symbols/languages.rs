@@ -48,7 +48,7 @@ const fn language(
 }
 
 /// The index stores a language by its place here.
-pub static LANGUAGES: [Language; 9] = [
+pub static LANGUAGES: [Language; 10] = [
     language("java", &["java"], Imports::Packages, Naming::Source, tree_sitter_java::LANGUAGE, include_str!("languages/java.scm")),
     language("c", &["c", "h"], Imports::Files, Naming::Directory, tree_sitter_c::LANGUAGE, include_str!("languages/c.scm")),
     language("go", &["go"], Imports::Directories, Naming::GoMod, tree_sitter_go::LANGUAGE, include_str!("languages/go.scm")),
@@ -59,6 +59,7 @@ pub static LANGUAGES: [Language; 9] = [
     language("typescript", &["ts", "mts", "cts"], Imports::Modules, Naming::Directory, tree_sitter_typescript::LANGUAGE_TYPESCRIPT, include_str!("languages/typescript.scm")),
     language("typescript", &["tsx"], Imports::Modules, Naming::Directory, tree_sitter_typescript::LANGUAGE_TSX, include_str!("languages/typescript.scm")),
     language("cpp", &["cpp", "cc", "cxx", "c++", "hpp", "hh", "hxx", "h++", "inl", "ipp", "tpp"], Imports::Files, Naming::Directory, tree_sitter_cpp::LANGUAGE, include_str!("languages/cpp.scm")),
+    language("kotlin", &["kt", "kts"], Imports::Packages, Naming::Source, tree_sitter_kotlin_ng::LANGUAGE, include_str!("languages/kotlin.scm")),
 ];
 
 /// A line that only C++ has. Without one, as with macros alone, a header is read as C.
@@ -123,7 +124,7 @@ static CPP_MACROS: LazyLock<Vec<RegexMatcher>> = LazyLock::new(|| {
 });
 
 /// Languages that use the declarations of each other.
-const TOGETHER: [&[&str]; 2] = [&["javascript", "typescript"], &["c", "cpp"]];
+const TOGETHER: [&[&str]; 3] = [&["java", "kotlin"], &["javascript", "typescript"], &["c", "cpp"]];
 
 impl Language {
     pub fn goes_with(&self, other: &Language) -> bool {

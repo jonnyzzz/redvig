@@ -1,0 +1,125 @@
+package Some("shop.till"), partial true
+import shop.model.Item
+import shop.model.Price
+import shop.store all
+import java.util.UUID.randomUUID
+10-10 variable LIMIT: const val LIMIT = 10
+11-11 variable names private: private val names = listOf("a", "b")
+12-12 variable total body: val Item.total: Int get()
+13-14 variable count body: var count: Int = 0 set(value)
+16-16 type Handler: typealias Handler = (event: Item, Int) -> Unit
+18-18 annotation Fast: annotation class Fast(val level: Int)
+18-18 field Fast.level: val level: Int
+20-20 interface Closeable body: interface Closeable
+20-20 field Closeable.open: val open: Boolean
+20-20 method Closeable.close body: fun close()
+22-50 class Shop body: open class Shop<T : Item>(private val items: List<T>, size: Int = LIMIT) : Base(size), Closeable, Named by items
+23-23 field Shop.items private: private val items: List<T>
+24-24 field Shop.open: override var open: Boolean = size > 0
+25-25 field Shop.till private: private lateinit var till: Till
+28-28 constructor Shop.constructor body: constructor(item: T) : this(listOf(item))
+30-39 method Shop.sell body: fun <R> sell(item: T, block: (T) -> R): R?
+41-41 method Shop.close body: override fun close()
+44-44 field Shop.SIZE: const val SIZE = 3
+45-45 method Shop.create body: fun create(): Shop<Item>
+48-48 class Shop.Drawer body: inner class Drawer
+48-48 method Shop.Drawer.pull body: fun pull()
+49-49 class Shop.Empty: object Empty : Drawer()
+52-52 class Point: data class Point(val x: Int, var y: Int)
+52-52 field Point.x: val x: Int
+52-52 field Point.y: var y: Int
+53-53 interface State: sealed interface State
+54-54 class Color: enum class Color(val rgb: Int)
+54-54 field Color.rgb: val rgb: Int
+55-55 constant RED: RED(1)
+56-58 constant GREEN body: GREEN(2)
+57-57 method GREEN.mix body: override fun mix()
+2 type Suppress in ""
+5 import Item in ""
+6 import Price in ""
+8 import randomUUID in ""
+11 call listOf in "names"
+12 type Item in "total"
+12 type Int in "total"
+12 other price in "total"
+12 other LIMIT in "total"
+13 type Int in "count"
+14 other field in "count"
+16 type Item in "Handler"
+16 type Int in "Handler"
+16 type Unit in "Handler"
+18 type Int in "Fast.level"
+20 type Boolean in "Closeable.open"
+22 type Fast in "Shop"
+22 other level in "Shop"
+23 type Item in "Shop"
+23 type List in "Shop.items"
+23 type T in "Shop.items"
+23 type Int in "Shop"
+23 other LIMIT in "Shop"
+23 inherit Base in "Shop"
+23 inherit Closeable in "Shop"
+23 inherit Named in "Shop"
+23 other items in "Shop"
+24 type Boolean in "Shop.open"
+25 type Till in "Shop.till"
+26 other items in "Shop"
+26 other count in "Shop"
+26 other price in "Shop"
+28 type T in "Shop.constructor"
+28 call listOf in "Shop.constructor"
+28 other till in "Shop.constructor"
+28 call Till in "Shop.constructor"
+30 type Synchronized in "Shop.sell"
+31 type T in "Shop.sell"
+31 type T in "Shop.sell"
+31 type R in "Shop.sell"
+31 type R in "Shop.sell"
+32 call cost in "Shop.sell"
+33 call until in "Shop.sell"
+33 other count in "Shop.sell"
+33 call println in "Shop.sell"
+33 other name in "Shop.sell"
+34 other till in "Shop.sell"
+34 call ring in "Shop.sell"
+34 type IllegalStateException in "Shop.sell"
+34 call log in "Shop.sell"
+35 type Int in "Shop.sell"
+36 other till in "Shop.sell"
+36 other state in "Shop.sell"
+36 type Open in "Shop.sell"
+36 call go in "Shop.sell"
+37 other items in "Shop.sell"
+37 call map in "Shop.sell"
+37 other price in "Shop.sell"
+37 call filter in "Shop.sell"
+37 other isGood in "Shop.sell"
+37 call forEach in "Shop.sell"
+41 other till in "Shop.close"
+41 call close in "Shop.close"
+45 type Shop in "Shop.create"
+45 type Item in "Shop.create"
+45 call Shop in "Shop.create"
+45 call emptyList in "Shop.create"
+48 call close in "Shop.Drawer.pull"
+49 inherit Drawer in "Shop.Empty"
+52 type Int in "Point.x"
+52 type Int in "Point.y"
+54 type Int in "Color.rgb"
+57 other RED in "GREEN.mix"
+60 other rgb in ""
+14 local value to 14
+23 local size to 50
+26 local first to 26
+28 local item to 28
+31 local item to 39
+31 local block to 39
+32 local price to 39
+32 local tax to 39
+33 local i to 33
+34 local e to 34
+35 local add to 39
+35 local extra to 35
+36 local state to 36
+37 local p to 37
+60 local dark to 76

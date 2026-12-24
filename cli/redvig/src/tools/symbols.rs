@@ -42,7 +42,7 @@ Declarations whose name matches, in the whole Git repository or below PATH:
   -k KIND,...  class interface enum record annotation struct union trait type
                method constructor function macro field constant variable module
   -p PACKAGE   in this package or below it, by any name that package takes
-  -t LANGUAGE  java c go python javascript rust typescript cpp
+  -t LANGUAGE  java c go python javascript rust typescript cpp kotlin
 ";
 pub const DEF_HELP: &str = "\
 Usage: def NAME | FILE:LINE:COL | FILE:LINE
@@ -58,7 +58,7 @@ Uses of a name, in the whole Git repository or below PATH:
   PATH:LINE: KIND in DECLARATION: SOURCE LINE
   -k KIND,...  call type inherit import other
   -p PACKAGE   uses in this package or below it, by any name that package takes
-  -t LANGUAGE  java c go python javascript rust typescript cpp
+  -t LANGUAGE  java c go python javascript rust typescript cpp kotlin
   -e, --glob, --camel  all names that match, as for symbols; -i ignores case
 Names are matched, not types: another declaration of the same name has its uses here too. Uses inside C macros
 are not found, and local variables are left out.
@@ -68,7 +68,7 @@ Usage: package [-t LANGUAGE] [NAME]
        package [-t LANGUAGE] [-i] -e REGEX | --glob GLOB
 Without NAME, all packages with their number of source files. With it, the files of the package, and what they
 import. With a pattern, the packages that match.
-  Java              org.keycloak.models
+  Java, Kotlin      org.keycloak.models
   Go                the import path, the directory, or the name in the source: several packages can have that one
   Python            a.b, from the directories with an __init__.py, or the directory
   the others        the directory

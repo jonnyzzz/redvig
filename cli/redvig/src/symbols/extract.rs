@@ -379,6 +379,7 @@ mod tests {
             sample!("typescript", "ts"),
             sample!("typescript-tsx", "tsx"),
             sample!("cpp", "cc"),
+            sample!("kotlin", "kt"),
         ];
         assert!(samples.iter().map(|s| s.0.split('-').next().unwrap()).eq(LANGUAGES.iter().map(|l| l.name)));
         let mut wrong = String::new();

@@ -291,6 +291,7 @@ crate.annotation(
         "tree-sitter-go",
         "tree-sitter-java",
         "tree-sitter-javascript",
+        "tree-sitter-kotlin-ng",
         "tree-sitter-python",
         "tree-sitter-rust",
     ]
