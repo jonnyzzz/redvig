@@ -8,7 +8,7 @@
 #   setup_work      - mkdir the work dir, detect the host platform, build the
 #                     fixture archive (host binary), generate the test CA/cert
 #   start_server    - start the fixture HTTPS server (prints the port line via
-#                     the port file)
+#                     the port file; requests.log gets the path of each request)
 #   render_fixtures - write the fixture modules.json + render install.sh/.ps1
 #   teardown        - kill the server and clean the work dir (via the caller's
 #                     trap: this file registers no trap itself)
@@ -65,15 +65,15 @@ setup_work() {
   chmod 0755 "$WORK_DIR/redvig"
   mkdir -p "$WORK_DIR/fixtures"
   fixture_filename="redvig-$version-$PLATFORM.tar.gz"
-  # BSD tar (macOS) stores xattr extended headers (e.g. com.apple.provenance)
-  # that Linux tar warns about; ask for a clean POSIX archive when supported.
-  if tar --version 2>&1 | grep -q 'bsdtar'; then
-    tar -czf "$WORK_DIR/fixtures/$fixture_filename" -C "$WORK_DIR" --no-xattrs --no-mac-metadata redvig
-  else
-    tar -czf "$WORK_DIR/fixtures/$fixture_filename" -C "$WORK_DIR" redvig
-  fi
+  pack "$WORK_DIR/fixtures/$fixture_filename" "$WORK_DIR" redvig
   FIXTURE_SHA=$(sha_of "$WORK_DIR/fixtures/$fixture_filename")
   FIXTURE_SIZE=$(wc -c < "$WORK_DIR/fixtures/$fixture_filename" | tr -d ' ')
+
+  # The second module of a release: the same layout, with placeholders for the JARs.
+  mkdir -p "$WORK_DIR/ide/redvig/lib"
+  echo plugin > "$WORK_DIR/ide/redvig/lib/redvig.jar"
+  echo runtime > "$WORK_DIR/ide/redvig-runtime.jar"
+  pack "$WORK_DIR/fixtures/redvig-intellij-$version.tar.gz" "$WORK_DIR/ide" redvig/lib/redvig.jar redvig-runtime.jar
 
   # The side-car name is deterministic from the test PID, so it can be baked
   # into the server cert's SAN even though the container starts later.
@@ -86,6 +86,19 @@ setup_work() {
     -CAcreateserial -out "$WORK_DIR/server.crt" -days 1 -extensions san -extfile "$WORK_DIR/server.ext" >/dev/null 2>&1
 
   CA_FILE="$WORK_DIR/ca.crt"
+}
+
+# pack ARCHIVE DIR ENTRY...
+# BSD tar (macOS) stores xattr extended headers (e.g. com.apple.provenance)
+# that Linux tar warns about; ask for a clean POSIX archive when supported.
+pack() {
+  archive=$1 dir=$2
+  shift 2
+  if tar --version 2>&1 | grep -q 'bsdtar'; then
+    tar -czf "$archive" -C "$dir" --no-xattrs --no-mac-metadata "$@"
+  else
+    tar -czf "$archive" -C "$dir" "$@"
+  fi
 }
 
 sha_of() {
@@ -112,7 +125,8 @@ port_file = os.path.join(workdir, "port")
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args):
-        pass
+        with open(os.path.join(workdir, "requests.log"), "a") as f:
+            f.write(self.path + "\n")
 
 
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -154,6 +168,7 @@ render_fixtures() {
   export SERVER_HOST
   export SERVER_PORT
   python3 - "$WORK_DIR" <<'PY'
+import hashlib
 import json
 import os
 import sys
@@ -198,7 +213,17 @@ for key, spec in platforms.items():
             "format": "zip" if ext == "zip" else "tar.gz",
             "path": spec["path"],
         }
-    rows[key] = [row]
+    name = "redvig-intellij-%s.%s" % (version, ext)
+    ide = open(f"{workdir}/fixtures/{name}", "rb").read() if ext == "tar.gz" else b""
+    rows[key] = [row, {
+        "id": "intellij",
+        "version": version,
+        "url": "https://%s:%s/%s" % (host, port, name),
+        "sha256": hashlib.sha256(ide).hexdigest(),
+        "size": len(ide),
+        "format": ext,
+        "path": "redvig/lib/redvig.jar",
+    }]
 
 if os.environ.get("TAMPER_SHA"):
     rows[platform][0]["sha256"] = "0" * 64

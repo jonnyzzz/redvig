@@ -73,7 +73,8 @@ class ScriptSocketTest {
 
     @Test
     fun `runs nothing without a trusted signature`() {
-        val answer = events(Signer().request("$SCRIPTS.Hello", jar))
+        // Larger than the socket's buffer: the caller is still sending when it is rejected.
+        val answer = events(Signer().request("$SCRIPTS.Hello", jar + ByteArray(4_000_000)))
         assertEquals("""{"type":"rejected","text":"the signature is not from a trusted key"}""", answer.single())
     }
 
