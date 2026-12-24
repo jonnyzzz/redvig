@@ -296,10 +296,10 @@ crate.annotation(
     ]
 ]
 
-# Two grammars in one crate, with a scanner in common.
+# Two grammars in one crate, with a scanner in common. MSVC takes the headers beside each parser.
 crate.annotation(
     additive_build_file_content = _C_LIBRARY % (
-        'glob(["*/src/parser.c", "*/src/scanner.c", "typescript/src/tree_sitter/*.h"])',
+        'glob(["*/src/parser.c", "*/src/scanner.c", "*/src/tree_sitter/*.h"])',
         '["common/scanner.h"]',
         "[]",
     ),
