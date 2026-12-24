@@ -173,6 +173,14 @@ if ($Inner) {
   $versionOut = $proc.StandardOutput.ReadToEnd().Trim()
   if ($versionOut -ne $Version) { Fail "launcher --version = '$versionOut', expected '$Version'" }
 
+  # -- the launcher passes on both modules: `ide` fails when it does not find the plugin's --
+  $psi.Arguments = '/d /s /c ""' + $launcher + '" ide"'
+  $proc = [System.Diagnostics.Process]::Start($psi)
+  $proc.StandardInput.Close()
+  $ideOut = $proc.StandardOutput.ReadToEnd()
+  $proc.WaitForExit()
+  if ($proc.ExitCode -ne 0 -or -not $ideOut.Contains("no IDE with the redvig plugin")) { Fail "launcher ide exited with $($proc.ExitCode): $ideOut" }
+
   # ---- idempotent re-run (same home) ----------------------------------------
   Step "re-run"
   $env:USERPROFILE = $laneHome
@@ -498,6 +506,16 @@ try {
   Compress-Archive -Path (Join-Path $zipDir "redvig.exe") -DestinationPath $archivePath -CompressionLevel Optimal -ErrorAction Stop
   $hash = (Get-FileHash -Algorithm SHA256 -Path $archivePath).Hash.ToLowerInvariant()
   $size = (Get-Item -LiteralPath $archivePath).Length
+
+  # The second module of a release: the same layout, with placeholders for the JARs.
+  $ideDir = Join-Path $workDir "ide"
+  New-Item -ItemType Directory -Path (Join-Path $ideDir "redvig\lib") -Force | Out-Null
+  Set-Content -LiteralPath (Join-Path $ideDir "redvig\lib\redvig.jar") -Value "plugin"
+  Set-Content -LiteralPath (Join-Path $ideDir "redvig-runtime.jar") -Value "runtime"
+  $ideArchive = Join-Path $fixtures "redvig-intellij-$version.zip"
+  Compress-Archive -Path (Join-Path $ideDir "*") -DestinationPath $ideArchive -ErrorAction Stop
+  $ideHash = (Get-FileHash -Algorithm SHA256 -Path $ideArchive).Hash.ToLowerInvariant()
+  $ideSize = (Get-Item -LiteralPath $ideArchive).Length
   Step "fixture archive: $fixtureName ($size bytes)"
 
   # 2. test CA + server cert via openssl (identical to the POSIX fixture lanes),
@@ -596,6 +614,7 @@ listener.serve_forever()
     } else {
       $rows[$key] = @(@{ id = 'redvig'; version = $version; url = $url; sha256 = ('0' * 64); size = 0; format = $ext; path = $extFor[$key].path })
     }
+    $rows[$key] += @{ id = 'intellij'; version = $version; url = "https://127.0.0.1:$port/redvig-intellij-$version.$ext"; sha256 = $ideHash; size = $ideSize; format = $ext; path = 'redvig/lib/redvig.jar' }
   }
   $modulesJson = Join-Path $workDir "modules.json"
   @{ platforms = $rows } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $modulesJson -Encoding ascii
