@@ -65,14 +65,9 @@ public class GreeterTest {
 }
 J
 echo '# Demo' > "$project/README.md"
-# Prints a library entry for a JAR of the IDE that has the class. Their names and places differ between versions.
-library() {
-  jar=$(grep -rlF --include='*.jar' "$1" "$ide/lib" "$ide/plugins/junit" "$ide/plugins/java" | head -n 1)
-  [ -n "$jar" ] || fail "the IDE has no $1"
-  echo "<orderEntry type=\"module-library\"><library><CLASSES><root url=\"jar://$jar!/\"/></CLASSES></library></orderEntry>"
-}
-junit=$(library org/junit/internal/ComparisonCriteria.class)
-hamcrest=$(library org/hamcrest/BaseMatcher.class)
+# JUnit for the project, from the end of this script: not every version of the IDE has it.
+awk '/^#--- The examples ---$/ { exit } on { print } /^#--- JUnit ---$/ { on = 1 }' "$0" | base64 -d | tar xf - -C "$work"
+library() { echo "<orderEntry type=\"module-library\"><library><CLASSES><root url=\"jar://$1!/\"/></CLASSES></library></orderEntry>"; }
 cat > "$project/demo.iml" <<J
 <module type="JAVA_MODULE" version="4"><component name="NewModuleRootManager" inherit-compiler-output="true">
   <content url="file://\$MODULE_DIR\$">
@@ -80,8 +75,8 @@ cat > "$project/demo.iml" <<J
     <sourceFolder url="file://\$MODULE_DIR\$/test" isTestSource="true"/>
   </content>
   <orderEntry type="inheritedJdk"/><orderEntry type="sourceFolder" forTests="false"/>
-  $junit
-  $hamcrest
+  $(library "$work/junit.jar")
+  $(library "$work/hamcrest.jar")
 </component></module>
 J
 cat > "$project/.idea/misc.xml" <<'J'
