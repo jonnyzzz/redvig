@@ -69,10 +69,16 @@ jobs:
         run: |
           ./bazelw build //cli:redvig --config=ci --config=release --platforms=//platforms:macos_aarch64_zig
           python3 tools/release/binary_format.py macos-arm64 bazel-bin/cli/redvig
+      # People can download it, so it has the files of a release archive.
+      - name: Add the licenses to the binary
+        run: |
+          mkdir out
+          cp bazel-bin/cli/redvig LICENSE NOTICE out/
+          python3 tools/licenses/notices.py licenses out/THIRD-PARTY-NOTICES.txt
       - uses: actions/upload-artifact@v7
         with:
           name: redvig-macos-on-linux
-          path: bazel-bin/cli/redvig
+          path: out/
           retention-days: 7
 
   cli:
