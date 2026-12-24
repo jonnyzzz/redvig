@@ -45,6 +45,9 @@
   so it changes without a new plugin.
 - Private keys never go into the repository. The only exception is `intellij/keys/dev.hex`, which release plugins
   do not trust.
+- redvig connects the user's own IDE to an agent; it does not compete with the IDE. It may download an IDE from
+  JetBrains' official CDN and start it, and nothing more: it does not change IDE settings, accept agreements, or
+  answer first-run and trust dialogs. Give the agent and the user instructions instead.
 - It bundles no libraries; JSON is a small writer. IntelliJ jars are compile-only. `//intellij:tests` checks
   that the ZIP holds only our classes.
 - It supports IntelliJ 2026.1 (build 261) and later. Keep `since-build` in `plugin.xml` and

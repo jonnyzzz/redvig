@@ -19,7 +19,7 @@ The source is in [intellij/](../../intellij). Build and test it with Bazel:
 | `//intellij:runtime_tests` | The script helpers that need no IDE |
 | `//intellij:key_check_test` | The CLI and the plugin of this checkout speak one protocol |
 
-`intellij/smoke/smoke.sh` tests a built redvig and module in a real IDE.
+`intellij/smoke/smoke.sh` tests a built redvig and module in a real IDE ([below](#tests-in-a-real-ide)).
 
 It is compiled against IntelliJ Platform modules from JetBrains' Maven repository (`INTELLIJ_BUILD` in
 `MODULE.bazel`, locked in `maven_install.json`), not a full 1.5 GB IDE. Those jars are compile-only:
@@ -155,6 +155,20 @@ the permissions of the socket.
 5. Sign and send the compiled JAR together with `redvig-runtime.jar`, and stream the `output` events.
 
 `redvig ide install` copies the plugin into the installed IDEs, and an IDE loads it when it starts next.
+
+## Tests in a real IDE
+
+`.github/workflows/ide.yml` runs `intellij/smoke/smoke.sh` in IntelliJ IDEA under Xvfb, on Linux x64:
+
+| When | IDE |
+|---|---|
+| A pull request or a push to `main` that changes `intellij/`, `cli/redvig/src/ide/`, `tools/kotlin/`, or `maven_install.json` | `oldest` and `current` in `intellij/smoke/ides.txt` |
+| Every Monday, and when started by hand | The newest release in [JetBrains' feed](https://data.services.jetbrains.com/products/releases?code=IIU&latest=true&type=release) |
+
+- `intellij/smoke/ides.txt` is the one place with the URLs and SHA-256 hashes. `oldest` is the first release that
+  `since-build` allows; change both together.
+- When the Monday run fails, `intellij/smoke/report.sh` opens an issue with the IDE version and a link to the run, or
+  comments on the one that is still open.
 
 ## Compared with devrig
 
