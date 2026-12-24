@@ -278,4 +278,13 @@ maven.install(
         "https://repo1.maven.org/maven2",
     ],
 )
+
+# For the runtime: dialogs. Alone, because compiling against them needs none of the many modules behind it.
+maven.artifact(
+    name = "jvm",
+    artifact = "ide",
+    exclusions = ["*:*"],
+    group = "com.jetbrains.intellij.platform",
+    version = INTELLIJ_BUILD,
+)
 use_repo(maven, "jvm")
