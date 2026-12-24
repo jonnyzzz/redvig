@@ -5,11 +5,14 @@ load("//cli:version.bzl", "effective_version", "release_flag", "version_suffix_f
 
 _CORE_SRCS = glob(["redvig/src/**/*.rs"])
 
+# The articles of `redvig ide guide` (specs/intellij/guides.md).
+_GUIDES = glob(["redvig/guides/*.md"])
+
 _CORE_DATA = [
     "VERSION",
     "//distribution:allowed_signers",
     "//intellij:keys/dev.hex",
-]
+] + _GUIDES
 
 _CORE_DEPS = [
     "@crates//:ed25519-dalek",
@@ -26,6 +29,12 @@ _CORE_DEPS = [
     "@crates//:regex-syntax",
     "@crates//:serde_json",
     "@crates//:sha2",
+]
+
+_GUIDE_EXAMPLES_SRCS = [
+    "redvig/src/ide/guide.rs",
+    "redvig/src/ide/script.rs",
+    "redvig/tests/guide_examples.rs",
 ]
 
 # The two build flags from specs/cli/rust.md (issue #8):
@@ -214,6 +223,27 @@ rust_test(
         "REDVIG_BIN": "$(rlocationpath :redvig)",
         "REDVIG_VERSION_FILE": "$(rlocationpath :effective_version.txt)",
     },
+)
+
+# The Kotlin examples of the guides, for the compile check in a real IDE (//intellij:guides_smoke).
+rust_binary(
+    name = "guide_examples",
+    testonly = True,
+    srcs = _GUIDE_EXAMPLES_SRCS,
+    crate_name = "guide_examples",
+    crate_root = "redvig/tests/guide_examples.rs",
+    compile_data = _GUIDES,
+    visibility = ["//intellij:__pkg__"],
+)
+
+rust_test(
+    name = "guide_test",
+    size = "small",
+    srcs = _GUIDE_EXAMPLES_SRCS,
+    crate_name = "guide_test",
+    crate_root = "redvig/tests/guide_examples.rs",
+    compile_data = _GUIDES,
+    data = _GUIDES,
 )
 
 # The search commands against the pinned ripgrep, the system's own tools, and
