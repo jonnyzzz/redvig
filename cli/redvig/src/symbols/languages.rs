@@ -59,7 +59,7 @@ pub static LANGUAGES: [Language; 10] = [
     language("typescript", &["ts", "mts", "cts"], Imports::Modules, Naming::Npm, tree_sitter_typescript::LANGUAGE_TYPESCRIPT, include_str!("languages/typescript.scm")),
     language("typescript", &["tsx"], Imports::Modules, Naming::Npm, tree_sitter_typescript::LANGUAGE_TSX, include_str!("languages/typescript.scm")),
     language("cpp", &["cpp", "cc", "cxx", "c++", "hpp", "hh", "hxx", "h++", "inl", "ipp", "tpp"], Imports::Files, Naming::Directory, tree_sitter_cpp::LANGUAGE, include_str!("languages/cpp.scm")),
-    language("kotlin", &["kt", "kts"], Imports::Packages, Naming::Source, tree_sitter_kotlin_ng::LANGUAGE, include_str!("languages/kotlin.scm")),
+    language("kotlin", &["kt", "kts"], Imports::Packages, Naming::Source, tree_sitter_kt::LANGUAGE, include_str!("languages/kotlin.scm")),
 ];
 
 /// A line that only C++ has. Without one, as with macros alone, a header is read as C.

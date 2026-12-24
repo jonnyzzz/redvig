@@ -69,6 +69,13 @@ fun main() {
     Shop.create().sell(Item(), block = Shop.Companion::create)
 }
 
+context(till: Till, _: Session)
+fun `ring it`(state: State) = when (state) {
+    is Open if state.good -> till.`when`($$"""$${LIMIT} ${not}""")
+    else -> `ring it`(Shop::till)
+}
+private inline fun <reified T : Item> T.check(vararg all: T, run: context(Till) () -> Unit = {}) where T : Closeable { run() }
+
 fun broken( {
 }
 
