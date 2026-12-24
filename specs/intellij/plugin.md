@@ -18,7 +18,7 @@ The source is in [intellij/](../../intellij). Build and test it with Bazel:
 | `//intellij:tests` | Signature, socket, port file, JSON, and ZIP layout tests. They need no IDE |
 | `//intellij:key_check_test` | The CLI and the plugin of this checkout speak one protocol |
 
-`intellij/smoke/smoke.sh` tests a built redvig and module in a real IDE.
+`intellij/smoke/smoke.sh` tests a built redvig and module in a real IDE ([below](#tests-in-a-real-ide)).
 
 It is compiled against IntelliJ Platform modules from JetBrains' Maven repository (`INTELLIJ_BUILD` in
 `MODULE.bazel`, locked in `maven_install.json`), not a full 1.5 GB IDE. Those jars are compile-only:
@@ -175,8 +175,8 @@ every other one to the user:
   platform opens later or in a coroutine of its own because of what the code did, has no such caller and stays
   open. So does every dialog when several are open.
 - **Agreements, licenses, consents, first-run, and trust-project dialogs** are never cancelled, even if the code caused
-  them. The class names of the dialog and of its callers tell them (`PERSONAL` in `DialogWatch.kt`). If no name tells, one that the code caused directly
-  would be cancelled, but never accepted.
+  them. The class names of the dialog and of its callers tell them (`PERSONAL` in `DialogWatch.kt`). If no name
+  tells, one that the code caused directly would be cancelled, but never accepted.
 - **For a dialog that stays open**, the error asks the agent to have the user answer it and then to run the code again.
 - **Which dialogs:** every visible modal window of the IDE, for any project. Progress dialogs do not count,
   because they end on their own. Windows of the operating system, such as a native file chooser, are not seen.
@@ -199,6 +199,20 @@ logged it, so it does not fail the run. After three, only the number of further 
 **Cancelling.** The code is cancelled when the connection closes: after `--timeout`, when the CLI ends or is killed,
 and when an MCP client sends `notifications/cancelled` for the call ([README.md](../cli/README.md) § `redvig mcp`).
 Cancelling does not close a dialog that is open; the next run reports it.
+
+## Tests in a real IDE
+
+`.github/workflows/ide.yml` runs `intellij/smoke/smoke.sh` in IntelliJ IDEA under Xvfb, on Linux x64:
+
+| When | IDE |
+|---|---|
+| A pull request or a push to `main` that changes `intellij/`, `cli/redvig/src/ide/`, `tools/kotlin/`, or `maven_install.json` | `oldest` and `current` in `intellij/smoke/ides.txt` |
+| Every Monday, and when started by hand | The newest release in [JetBrains' feed](https://data.services.jetbrains.com/products/releases?code=IIU&latest=true&type=release) |
+
+- `intellij/smoke/ides.txt` is the one place with the URLs and SHA-256 hashes. `oldest` is the first release that
+  `since-build` allows; change both together.
+- When the Monday run fails, `intellij/smoke/report.sh` opens an issue with the IDE version and a link to the run, or
+  comments on the one that is still open.
 
 ## Compared with devrig
 
