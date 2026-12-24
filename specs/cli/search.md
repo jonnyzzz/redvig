@@ -33,7 +33,9 @@ commands it already knows, answered from an index: `rg`, `grep`, `find`, `ls`, `
 ## MCP
 
 - Every tool takes `args`, a list of strings without shell quoting, and `cwd`, an absolute directory.
-- The result is stdout followed by stderr. It is cut at 60,000 bytes, on a line, and says so.
+- The result is stdout followed by stderr, at most 60,000 bytes together. What is cut is cut on a line, and the
+  result says so. Of many errors, the first and the last ones stay.
+- `index` and `ide` are not marked read-only.
 - `isError` is set when the command failed. A search without a match is not an error.
 - There is no standard input: `cat` without a file is an error.
 
@@ -64,7 +66,8 @@ renewal after no process has them open.
 Known limit: an edit that keeps the size and restores all time stamps is not seen. On Windows, where the
 creation time stands in for the change time, that is an edit that keeps the size and the modification time.
 
-**Size.** The index is about as large as the text of the repository. `redvig index clear` deletes it. The index
+**Size.** The index is about as large as the text of the repository. `redvig index clear` deletes it, after a
+build that runs has ended; the lock file stays. The index
 of a repository that no longer exists is deleted when the next new index is built. A damaged index is built
 again. When an index cannot be written, commands read the disk.
 
