@@ -229,7 +229,8 @@ An ID such as `w-1a2b3c` names the window until it closes; it belongs to one IDE
 - The image has the logical pixels of the window, and at most 2000 on the longer side. Model providers reject
   or shrink larger images. The points of the list and of `ide input` are always those of the image.
 - The CLI writes the PNG to `FILE`, or to a new file that only the user can read, and prints its path. MCP returns
-  an image content item, which the limit of the text does not cut, and writes a file only for `FILE`, or when the PNG has more than 5 MB in base64.
+  an image content item, which the limit of the text does not cut, and writes a file only for `FILE`, or when the
+  PNG has more than 5 MB in base64.
 
 `ide input` sends steps to `--window`, separated by lines, or by commas before the next step. `#` starts a comment.
 

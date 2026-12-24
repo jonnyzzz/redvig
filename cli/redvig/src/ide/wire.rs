@@ -245,6 +245,8 @@ mod tests {
         let events = send(&path, &request, Some(deadline)).unwrap();
         std::fs::remove_file(&path).unwrap();
         let mut plugin = server.accept().unwrap().0;
+        // Linux drops the answer when a socket closes with something unread.
+        assert!(std::io::Read::read(&mut plugin, &mut [0; 4096]).unwrap() > 0);
         plugin.write_all(b"{\"type\":\"output\"}\n{\"type\":\"done\"}\n").unwrap();
         drop(plugin);
         let kinds: Vec<String> = events.map(|e| e.unwrap().kind).collect();
