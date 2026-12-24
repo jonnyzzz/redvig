@@ -13,3 +13,9 @@
 #   //tools:no_docker_mounts_test guards the repo's docker tests against bind-mounts
 #   //intellij:plugin   the IntelliJ plugin ZIP (specs/intellij/plugin.md)
 #   //intellij:tests    plugin tests, no IDE needed
+
+# They go into every distribution (specs/distribution/licenses.md).
+exports_files([
+    "LICENSE",
+    "NOTICE",
+])

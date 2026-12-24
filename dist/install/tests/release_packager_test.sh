@@ -1,6 +1,6 @@
 #!/bin/sh
 # Self-test for the release packager: builds 5 dummy binaries in a sandbox,
-# packs them, and asserts the 5 core archives carry the binary + THIRD-PARTY-NOTICES.txt,
+# packs them, and asserts the 5 core archives carry the binary, LICENSE, NOTICE, and THIRD-PARTY-NOTICES.txt,
 # the rendered scripts land next to the archives, and THIRD-PARTY-NOTICES.txt
 # mentions the bundled and derived-source components (and not build-tool ones).
 #
@@ -67,19 +67,19 @@ for key in linux-x64 linux-arm64 macos-arm64; do
   archive="$out_dir/redvig-$version-$key.tar.gz"
   [ -f "$archive" ] || { echo "FAIL: missing archive $archive" >&2; exit 1; }
   entries=$(tar -tzf "$archive" | sort)
-  expected=$(printf 'THIRD-PARTY-NOTICES.txt\nredvig' | sort)
-  [ "$entries" = "$expected" ] || { echo "FAIL: $archive must contain 'redvig' and 'THIRD-PARTY-NOTICES.txt', got: $entries" >&2; exit 1; }
+  expected=$(printf 'LICENSE\nNOTICE\nTHIRD-PARTY-NOTICES.txt\nredvig' | sort)
+  [ "$entries" = "$expected" ] || { echo "FAIL: $archive must contain 'redvig' and the license files, got: $entries" >&2; exit 1; }
 done
 
 for key in windows-x64 windows-arm64; do
   archive="$out_dir/redvig-$version-$key.zip"
   [ -f "$archive" ] || { echo "FAIL: missing archive $archive" >&2; exit 1; }
   entries=$(python3 -c "import zipfile,sys; print('\n'.join(zipfile.ZipFile(sys.argv[1]).namelist()))" "$archive" | sort)
-  expected=$(printf 'THIRD-PARTY-NOTICES.txt\nredvig.exe' | sort)
-  [ "$entries" = "$expected" ] || { echo "FAIL: $archive must contain 'redvig.exe' and 'THIRD-PARTY-NOTICES.txt', got: $entries" >&2; exit 1; }
+  expected=$(printf 'LICENSE\nNOTICE\nTHIRD-PARTY-NOTICES.txt\nredvig.exe' | sort)
+  [ "$entries" = "$expected" ] || { echo "FAIL: $archive must contain 'redvig.exe' and the license files, got: $entries" >&2; exit 1; }
 done
 
-expected=$(printf 'THIRD-PARTY-NOTICES.txt\nredvig-runtime.jar\nredvig/lib/redvig.jar' | sort)
+expected=$(printf 'LICENSE\nNOTICE\nTHIRD-PARTY-NOTICES.txt\nredvig-runtime.jar\nredvig/lib/redvig.jar' | sort)
 entries=$(tar -tzf "$out_dir/redvig-intellij-$version.tar.gz" | sort)
 [ "$entries" = "$expected" ] || { echo "FAIL: the IDE module .tar.gz has: $entries" >&2; exit 1; }
 entries=$(python3 -c "import zipfile,sys; print('\n'.join(zipfile.ZipFile(sys.argv[1]).namelist()))" "$out_dir/redvig-intellij-$version.zip" | sort)

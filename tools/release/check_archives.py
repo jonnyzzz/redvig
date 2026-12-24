@@ -5,7 +5,9 @@ Usage: python3 tools/release/check_archives.py VERSION ARCHIVES_DIR
 It reads the archives and runs nothing from them, so one machine checks all platforms.
 """
 
+import glob
 import io
+import json
 import os
 import stat
 import sys
@@ -14,8 +16,40 @@ import zipfile
 
 import binary_format
 
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 NOTICES = "THIRD-PARTY-NOTICES.txt"
+LEGAL = ["LICENSE", "NOTICE"]
 JARS = ["redvig/lib/redvig.jar", "redvig-runtime.jar"]
+
+
+def read(name):
+    with open(os.path.join(ROOT, name), "rb") as f:
+        return f.read()
+
+
+def missing_notices(notices):
+    """The shipped components (specs/distribution/licenses.md) whose texts are not in the notices."""
+    for path in sorted(glob.glob(f"{ROOT}/licenses/*.cdx.json")):
+        with open(path, encoding="utf-8") as f:
+            component = json.load(f)["metadata"]["component"]
+        values = {(p["name"], p["value"]) for p in component["properties"]}
+        if not values & {("redvig:usage", usage) for usage in ("bundled", "downloaded", "derived-source")}:
+            continue
+        texts = [entry["license"]["text"]["content"] for entry in component["licenses"]]
+        texts += [value for name, value in values if name == "redvig:notice"]
+        title = f"{component['name']} {component['version']}"
+        if f"\n{title}\n" not in notices or any(text.rstrip("\n") not in notices for text in texts):
+            yield title
+
+
+def check_jar(data):
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as jar:
+            entries = {name: jar.read(name) for name in jar.namelist() if name.startswith("META-INF/")}
+    except zipfile.BadZipFile:
+        return ["is not a JAR"]
+    # `redvig ide install` copies a JAR without the files around it.
+    return [f"has no META-INF/{name} of redvig" for name in LEGAL if entries.get(f"META-INF/{name}") != read(name)]
 
 
 def entries(path):
@@ -34,7 +68,7 @@ def entries(path):
 def check(path, platform):
     """The problems of one archive: a core's, or the IDE module's when platform is None."""
     core = "redvig.exe" if platform and platform.startswith("windows") else "redvig"
-    expected = [core, NOTICES] if platform else [*JARS, NOTICES]
+    expected = [*([core] if platform else JARS), *LEGAL, NOTICES]
     try:
         found = list(entries(path))
     except (OSError, EOFError, tarfile.TarError, zipfile.BadZipFile) as e:
@@ -54,8 +88,12 @@ def check(path, platform):
             problems.append(f"{name} has the mode {mode:o}")
         if name == core:
             problems += [f"{name} {problem}" for problem in binary_format.check(platform, data)]
-        elif name in JARS and not zipfile.is_zipfile(io.BytesIO(data)):
-            problems.append(f"{name} is not a JAR")
+        elif name in JARS:
+            problems += [f"{name} {problem}" for problem in check_jar(data)]
+        elif name in LEGAL and data != read(name):
+            problems.append(f"{name} is not the one of redvig")
+        elif name == NOTICES:
+            problems += [f"{name} has no entry for {title}" for title in missing_notices(data.decode())]
     return problems
 
 

@@ -78,7 +78,7 @@ the archive check reads the PE import table and fails on `vcruntime*.dll`, `msvc
 
 No Intel macOS. The OS/arch pairs are exactly the platform ids in [../distribution/modules.md](../distribution/modules.md).
 
-Each archive holds the binary (`redvig` / `redvig.exe`, at the archive root) and
+Each archive holds the binary (`redvig` / `redvig.exe`, at the archive root), `LICENSE`, `NOTICE`, and
 `THIRD-PARTY-NOTICES.txt` (generated from `licenses/`, [../distribution/release-process.md](../distribution/release-process.md)).
 Archives are unpacked as they are, so the module `path` is the binary's relative name.
 

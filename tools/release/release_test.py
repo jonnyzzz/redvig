@@ -3,6 +3,7 @@
 Usage: release_test.py PACKAGER LICENSE_FILE RELEASE_YML
 """
 
+import glob
 import hashlib
 import http.server
 import io
@@ -14,6 +15,7 @@ import ssl
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import unittest
@@ -145,7 +147,8 @@ class Release(unittest.TestCase):
         cls.addClassCleanup(shutil.rmtree, cls.tmp)
         jar = io.BytesIO()
         with zipfile.ZipFile(jar, "w") as z:
-            z.writestr("a", "a")
+            for name in check_archives.LEGAL:
+                z.writestr(f"META-INF/{name}", check_archives.read(name))
         with zipfile.ZipFile(f"{cls.tmp}/module.zip", "w") as z:
             for name in check_archives.JARS:
                 info = zipfile.ZipInfo(name)
@@ -196,21 +199,49 @@ class Release(unittest.TestCase):
         self.assertIn(f"redvig-{VERSION}-linux-x64.tar.gz: cannot be read", errors)
 
     def test_modes_and_notices(self):
-        good = f"redvig-{VERSION}-linux-x64.tar.gz"
-        for name, mode, notices, why in [("mode", 0o644, "text", "redvig has the mode 644"),
-                                         ("notices", 0o755, "", "THIRD-PARTY-NOTICES.txt is empty")]:
+        archive = f"redvig-{VERSION}-linux-x64.tar.gz"
+        files = {"redvig": GOOD["linux-x64"], **{name: check_archives.read(name) for name in check_archives.LEGAL}}
+        with open(f"{self.tmp}/good/THIRD-PARTY-NOTICES.txt", "rb") as f:
+            files["THIRD-PARTY-NOTICES.txt"] = f.read()
+        for name, mode, changes, why in [
+            ("mode", 0o644, {}, "redvig has the mode 644"),
+            ("empty", 0o755, {"THIRD-PARTY-NOTICES.txt": b""}, "THIRD-PARTY-NOTICES.txt is empty"),
+            ("component", 0o755, {"THIRD-PARTY-NOTICES.txt": files["THIRD-PARTY-NOTICES.txt"].replace(b"\nmusl ", b"\n")},
+             "no entry for musl 1.2.3"),
+            ("license", 0o755, {"LICENSE": b"MIT"}, "LICENSE is not the one of redvig"),
+            ("notice", 0o755, {"NOTICE": None}, "holds redvig, LICENSE, THIRD-PARTY-NOTICES.txt; expected"),
+        ]:
             work = self.copy(name)
-            with open(f"{work}/redvig", "wb") as f:
-                f.write(GOOD["linux-x64"])
-            os.chmod(f"{work}/redvig", mode)
-            with open(f"{work}/THIRD-PARTY-NOTICES.txt", "w") as f:
-                f.write(notices)
-            subprocess.run(["tar", "-czf", good, "redvig", "THIRD-PARTY-NOTICES.txt"], cwd=work, check=True,
-                           env={**os.environ, "COPYFILE_DISABLE": "1"})
-            os.remove(f"{work}/redvig")
+            with tarfile.open(f"{work}/{archive}", "w:gz") as t:
+                for file, data in {**files, **changes}.items():
+                    if data is not None:
+                        info = tarfile.TarInfo(file)
+                        info.size, info.mode = len(data), mode if file == "redvig" else 0o644
+                        t.addfile(info, io.BytesIO(data))
             code, errors = self.check(name)
-            self.assertEqual(code, 1)
+            self.assertEqual((code, errors.count("FAIL")), (1, 1), errors)
             self.assertIn(why, errors)
+
+    def test_a_jar_without_our_license(self):
+        self.assertEqual(check_archives.check_jar(b"plugin"), ["is not a JAR"])
+        jar = io.BytesIO()
+        with zipfile.ZipFile(jar, "w") as z:
+            z.writestr("META-INF/LICENSE", check_archives.read("LICENSE"))
+        self.assertEqual(check_archives.check_jar(jar.getvalue()), ["has no META-INF/NOTICE of redvig"])
+
+    def test_our_notice_has_the_notices_of_adapted_code(self):
+        ours = check_archives.read("NOTICE").decode()
+        found = 0
+        for path in glob.glob(f"{check_archives.ROOT}/licenses/*.cdx.json"):
+            with open(path, encoding="utf-8") as f:
+                component = json.load(f)["metadata"]["component"]
+            values = [(p["name"], p["value"]) for p in component["properties"]]
+            if ("redvig:usage", "derived-source") in values:
+                found += 1
+                self.assertIn(component["version"], ours)
+                for name, value in values:
+                    self.assertTrue(name != "redvig:notice" or value in ours, path)
+        self.assertGreater(found, 0)
 
     def test_published_assets(self):
         tmp = self.tmp

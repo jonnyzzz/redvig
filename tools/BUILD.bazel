@@ -23,6 +23,8 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+exports_files(["licenses/notices.py"])
+
 sh_test(
     name = "no_docker_mounts_test",
     srcs = ["no_docker_mounts.sh"],
@@ -49,6 +51,8 @@ sh_test(
     ],
     data = glob(["release/*.py"]) + [
         "//.github/workflows:release.yml",
+        "//:LICENSE",
+        "//:NOTICE",
         "//dist/install:release_archives",
         "//licenses",
         "//licenses:mcp-steroid.cdx.json",
