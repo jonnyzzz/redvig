@@ -10,6 +10,7 @@ It is not configurable; tests change `HOME` / `USERPROFILE` instead.
 │   ├── <module>-<os>-<cpu>-<version>-<sha12>/   one module, unpacked as is
 │   └── .tmp.*                        download and unpack staging
 ├── update/                           update lock, private downloads        written by the binary
+├── index/                           repository indexes (../cli/search.md)  written by the binary
 ├── logs/                             update logs                            written by the binary
 └── no-update                         optional: if present, auto-update is off
 ```

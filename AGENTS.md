@@ -47,6 +47,9 @@
 
 ## CLI and releases
 
+- The search and viewing commands (`rg`, `grep`, `find`, ...) are the same functions in the CLI and in MCP:
+  add one in `cli/redvig/src/tools/`, and both have it. [specs/cli/search.md](specs/cli/search.md) is the
+  contract: a command only reads, an unsupported option is an error, and the index never changes an answer.
 - The core is Rust, in `cli/redvig`; [specs/cli/README.md](specs/cli/README.md) is its command surface.
 - A new crate needs its `licenses/<id>.cdx.json` in the same change: `python3 tools/licenses/crate_cdx.py CARGO`
   drafts the missing ones.

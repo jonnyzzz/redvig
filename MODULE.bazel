@@ -198,3 +198,48 @@ crate.from_cargo(
     ],
 )
 use_repo(crate, "crates")
+
+# ripgrep, the reference of //cli:search_test. Tests only: nothing of this binary is in redvig.
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+RIPGREP = "16.0.0"
+
+http_archive(
+    name = "ripgrep_linux_arm64",
+    build_file_content = 'exports_files(["rg"])',
+    sha256 = "374f1886be881e8e8683d7107278f7af1b6017fda75eb97de71f5783f42b0110",
+    strip_prefix = "ripgrep-%s-aarch64-unknown-linux-musl" % RIPGREP,
+    url = "https://github.com/BurntSushi/ripgrep/releases/download/%s/ripgrep-%s-aarch64-unknown-linux-musl.tar.gz" % (RIPGREP, RIPGREP),
+)
+
+http_archive(
+    name = "ripgrep_linux_x64",
+    build_file_content = 'exports_files(["rg"])',
+    sha256 = "54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0",
+    strip_prefix = "ripgrep-%s-x86_64-unknown-linux-musl" % RIPGREP,
+    url = "https://github.com/BurntSushi/ripgrep/releases/download/%s/ripgrep-%s-x86_64-unknown-linux-musl.tar.gz" % (RIPGREP, RIPGREP),
+)
+
+http_archive(
+    name = "ripgrep_macos_arm64",
+    build_file_content = 'exports_files(["rg"])',
+    sha256 = "5a145656d5067144001bfce6648767fd3254599aa736f1ffdb7fb907760b8ca1",
+    strip_prefix = "ripgrep-%s-aarch64-apple-darwin" % RIPGREP,
+    url = "https://github.com/BurntSushi/ripgrep/releases/download/%s/ripgrep-%s-aarch64-apple-darwin.tar.gz" % (RIPGREP, RIPGREP),
+)
+
+http_archive(
+    name = "ripgrep_windows_arm64",
+    build_file_content = 'exports_files(["rg.exe"])',
+    sha256 = "3302ede09745d33ca2b287bf3c6434c54cb35c3b408a7d3a265939961add5a1a",
+    strip_prefix = "ripgrep-%s-aarch64-pc-windows-msvc" % RIPGREP,
+    url = "https://github.com/BurntSushi/ripgrep/releases/download/%s/ripgrep-%s-aarch64-pc-windows-msvc.zip" % (RIPGREP, RIPGREP),
+)
+
+http_archive(
+    name = "ripgrep_windows_x64",
+    build_file_content = 'exports_files(["rg.exe"])',
+    sha256 = "f418ae83e63046a94a7b5f3a44bf3a169f66e689164856ecee02547131c73931",
+    strip_prefix = "ripgrep-%s-x86_64-pc-windows-msvc" % RIPGREP,
+    url = "https://github.com/BurntSushi/ripgrep/releases/download/%s/ripgrep-%s-x86_64-pc-windows-msvc.zip" % (RIPGREP, RIPGREP),
+)

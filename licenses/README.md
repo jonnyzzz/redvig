@@ -48,6 +48,38 @@ component in `metadata.component` and carries the full license text. The format 
 | [subtle.cdx.json](subtle.cdx.json) | subtle 2.6.1 (Pure-Rust traits and utilities for constant-time cryptographic implementations) | BSD-3-Clause | `bundled` |
 | [syn-2.cdx.json](syn-2.cdx.json) | syn 2.0.119 (Parser for Rust source code) | MIT OR Apache-2.0 | `build-tool` |
 | [typenum.cdx.json](typenum.cdx.json) | typenum 1.20.1 (Typenum is a Rust library for type-level numbers evaluated at compile time) | MIT OR Apache-2.0 | `bundled` |
+| [aho-corasick.cdx.json](aho-corasick.cdx.json) | aho-corasick 1.1.5 (Fast multiple substring searching.) | Unlicense OR MIT | `bundled` |
+| [bstr.cdx.json](bstr.cdx.json) | bstr 1.14.0 (A string type that is not required to be valid UTF-8.) | MIT OR Apache-2.0 | `bundled` |
+| [core_detect.cdx.json](core_detect.cdx.json) | core_detect 1.0.0 (A `no_std` version of the `std::is_x86_feature_detected!` macro.) | MIT OR Apache-2.0 | `bundled` |
+| [crossbeam-deque.cdx.json](crossbeam-deque.cdx.json) | crossbeam-deque 0.8.8 (Concurrent work-stealing deque) | MIT OR Apache-2.0 | `bundled` |
+| [crossbeam-epoch.cdx.json](crossbeam-epoch.cdx.json) | crossbeam-epoch 0.9.21 (Epoch-based garbage collection) | MIT OR Apache-2.0 | `bundled` |
+| [crossbeam-utils.cdx.json](crossbeam-utils.cdx.json) | crossbeam-utils 0.8.23 (Utilities for concurrent programming) | MIT OR Apache-2.0 | `bundled` |
+| [either.cdx.json](either.cdx.json) | either 1.19.0 (The enum `Either` with variants `Left` and `Right` is a general purpose sum type with…) | MIT OR Apache-2.0 | `bundled` |
+| [encoding_rs.cdx.json](encoding_rs.cdx.json) | encoding_rs 0.8.44 (A Gecko-oriented implementation of the Encoding Standard) | (Apache-2.0 OR MIT) AND BSD-3-Clause | `bundled` |
+| [encoding_rs_io.cdx.json](encoding_rs_io.cdx.json) | encoding_rs_io 0.1.8 (Streaming transcoding for encoding_rs) | MIT OR Apache-2.0 | `bundled` |
+| [globset.cdx.json](globset.cdx.json) | globset 0.4.22 (Cross platform single glob and glob set matching. Glob set matching is the process of…) | Unlicense OR MIT | `bundled` |
+| [grep-matcher.cdx.json](grep-matcher.cdx.json) | grep-matcher 0.1.10 (A trait for regular expressions, with a focus on line oriented search.) | Unlicense OR MIT | `bundled` |
+| [grep-printer.cdx.json](grep-printer.cdx.json) | grep-printer 0.3.2 (An implementation of the grep crate's Sink trait that provides standard printing of…) | Unlicense OR MIT | `bundled` |
+| [grep-regex.cdx.json](grep-regex.cdx.json) | grep-regex 0.1.15 (Use Rust's regex library with the 'grep' crate.) | Unlicense OR MIT | `bundled` |
+| [grep-searcher.cdx.json](grep-searcher.cdx.json) | grep-searcher 0.1.18 (Fast line oriented regex searching as a library.) | Unlicense OR MIT | `bundled` |
+| [ignore.cdx.json](ignore.cdx.json) | ignore 0.4.35 (A fast library for efficiently matching ignore files such as `.gitignore` against file…) | Unlicense OR MIT | `bundled` |
+| [lexopt.cdx.json](lexopt.cdx.json) | lexopt 0.3.2 (Minimalist pedantic command line parser) | MIT | `bundled` |
+| [log.cdx.json](log.cdx.json) | log 0.4.35 (A lightweight logging facade for Rust) | MIT OR Apache-2.0 | `bundled` |
+| [memmap2.cdx.json](memmap2.cdx.json) | memmap2 0.9.12 (Cross-platform Rust API for memory-mapped file IO) | MIT OR Apache-2.0 | `bundled` |
+| [multiversion_no_op.cdx.json](multiversion_no_op.cdx.json) | multiversion_no_op 1.0.0 (Provides a pass-through function attribute called multiversion for optimizing build times) | Apache-2.0 OR MIT | `build-tool` |
+| [rayon-core.cdx.json](rayon-core.cdx.json) | rayon-core 1.13.0 (Core APIs for Rayon) | MIT OR Apache-2.0 | `bundled` |
+| [rayon.cdx.json](rayon.cdx.json) | rayon 1.12.0 (Simple work-stealing parallelism for Rust) | MIT OR Apache-2.0 | `bundled` |
+| [regex-automata.cdx.json](regex-automata.cdx.json) | regex-automata 0.4.19 (Automata construction and matching using regular expressions.) | MIT OR Apache-2.0 | `bundled` |
+| [regex-syntax.cdx.json](regex-syntax.cdx.json) | regex-syntax 0.8.12 (A regular expression parser.) | MIT OR Apache-2.0 | `bundled` |
+| [rustversion.cdx.json](rustversion.cdx.json) | rustversion 1.0.23 (Conditional compilation according to rustc compiler version) | MIT OR Apache-2.0 | `build-tool` |
+| [same-file.cdx.json](same-file.cdx.json) | same-file 1.0.6 (A simple crate for determining whether two file paths point to the same file.) | Unlicense OR MIT | `bundled` |
+| [scopeguard.cdx.json](scopeguard.cdx.json) | scopeguard 1.2.0 (A RAII scope guard that will run a given closure when it goes out of scope, even if the…) | MIT OR Apache-2.0 | `bundled` |
+| [simdutf8.cdx.json](simdutf8.cdx.json) | simdutf8 0.1.5 (SIMD-accelerated UTF-8 validation.) | MIT OR Apache-2.0 | `bundled` |
+| [termcolor.cdx.json](termcolor.cdx.json) | termcolor 1.4.1 (A simple cross platform library for writing colored text to a terminal.) | Unlicense OR MIT | `bundled` |
+| [walkdir.cdx.json](walkdir.cdx.json) | walkdir 2.5.1 (Recursively walk a directory.) | Unlicense OR MIT | `bundled` |
+| [winapi-util.cdx.json](winapi-util.cdx.json) | winapi-util 0.1.11 (A dumping ground for high level safe wrappers over windows-sys.) | Unlicense OR MIT | `bundled` |
+| [windows-link.cdx.json](windows-link.cdx.json) | windows-link 0.2.1 (Linking for Windows) | MIT OR Apache-2.0 | `bundled` |
+| [windows-sys.cdx.json](windows-sys.cdx.json) | windows-sys 0.61.2 (Rust for Windows) | MIT OR Apache-2.0 | `bundled` |
 | [rust.cdx.json](rust.cdx.json) | Rust 1.99.1 (pinned via rules_rust 0.75.0), the toolchain that builds the redvig CLI | MIT OR Apache-2.0 | `bundled`, `build-tool` |
 | [rules_rust.cdx.json](rules_rust.cdx.json) | rules_rust 0.75.0 (Bazel rules for Rust) | Apache-2.0 | `build-tool` |
 | [runfiles.cdx.json](runfiles.cdx.json) | runfiles 0.3.0 (runfiles lookup for Rust tests), the CLI integration test's binary resolution | Apache-2.0 | `build-tool` |
@@ -55,6 +87,7 @@ component in `metadata.component` and carries the full license text. The format 
 | [toolchains_musl.cdx.json](toolchains_musl.cdx.json) | toolchains_musl 0.2.0 (Bazel rules for static musl toolchains), the Linux static-binary build | Apache-2.0 | `build-tool` |
 | [musl.cdx.json](musl.cdx.json) | musl 1.2.3 (the libc statically linked into the Linux redvig binary) | MIT | `bundled` |
 | [llvm.cdx.json](llvm.cdx.json) | LLVM 23.1.1 (compiler-rt builtins and libunwind, bundled by the pinned Rust toolchain) | Apache-2.0 with LLVM exception | `bundled`, `build-tool` |
+| [ripgrep.cdx.json](ripgrep.cdx.json) | ripgrep 16.0.0 (the pinned release binary that the search tests compare with) | Unlicense OR MIT | `build-tool` |
 | [rules_shell.cdx.json](rules_shell.cdx.json) | rules_shell 0.10.0 (Bazel rules for POSIX sh scripts: `sh_test` etc.), the shell tests | Apache-2.0 | `build-tool` |
 | [bazelisk.cdx.json](bazelisk.cdx.json) | Bazelisk 1.31.0 (the Bazel launcher downloaded by `bazelw`) | Apache-2.0 | `build-tool` |
 | [bazel.cdx.json](bazel.cdx.json) | Bazel 9.3.3 (the pinned build system in `.bazelversion`) | Apache-2.0 | `build-tool` |
