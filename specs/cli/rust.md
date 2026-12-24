@@ -92,7 +92,7 @@ Archives are unpacked as they are, so the module `path` is the binary's relative
 | | Allowed | Refused |
 |---|---|---|
 | ELF | Static, or static-pie with `.dynsym`, which it relocates itself with | `.symtab`, `.debug*`, a dynamic loader, any shared library |
-| Mach-O | The undefined symbols that the loader binds, and `__mh_execute_header`; `libSystem`, `libiconv`, `libc++`; a valid ad-hoc signature | Any other symbol, `__DWARF`, another library, a signature that does not match the bytes |
+| Mach-O | The undefined symbols that the loader binds, `__mh_execute_header`, and `_rust_eh_personality`, which Zig's linker exports; `libSystem`, `libiconv`, `libc++`; a valid ad-hoc signature | Any other symbol, `__DWARF`, another library, a signature that does not match the bytes |
 | PE | The name of the `.pdb` file; the system DLLs in the script | A COFF symbol table, `.debug*`, another DLL, such as the C runtime |
 - A build's `--version` output and archive name use the same effective version input; a test asserts
   they agree.

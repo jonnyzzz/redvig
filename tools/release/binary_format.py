@@ -11,6 +11,9 @@ import sys
 
 # Per platform: the format, its CPU number, and the system libraries that the core may load.
 MACOS = {"/usr/lib/libSystem.B.dylib", "/usr/lib/libiconv.2.dylib", "/usr/lib/libc++.1.dylib"}
+# What a stripped Mach-O file still defines: the linker adds the first, and Zig's linker keeps the second,
+# a routine of Rust's standard library, as an export.
+MACOS_SYMBOLS = {"__mh_execute_header", "_rust_eh_personality"}
 WINDOWS = {"kernel32.dll", "ntdll.dll", "ws2_32.dll", "userenv.dll", "bcryptprimitives.dll",
            "api-ms-win-core-synch-l1-2-0.dll"}
 PLATFORMS = {
@@ -74,11 +77,10 @@ def macho(data):
             problems.append("has debug information: __DWARF")
         elif command == 0x2:
             symoff, nsyms, stroff, _ = struct.unpack_from("<4I", data, at + 8)
-            # Undefined symbols are the functions of the system libraries: the loader needs them. The linker
-            # always defines __mh_execute_header.
+            # Undefined symbols are the functions of the system libraries: the loader needs them.
             for i in range(nsyms):
                 name, kind = struct.unpack_from("<IB", data, symoff + i * 16)
-                if kind & 0xE0 or (kind & 0x0E and text(data, stroff + name) != "__mh_execute_header"):
+                if kind & 0xE0 or (kind & 0x0E and text(data, stroff + name) not in MACOS_SYMBOLS):
                     problems.append(f"has a symbol table with {text(data, stroff + name) or 'debug entries'}")
                     break
         elif command == 0x1D:

@@ -104,6 +104,7 @@ class Formats(unittest.TestCase):
     def test_accepts_what_we_ship(self):
         for platform, data in GOOD.items():
             self.assertEqual(binary_format.check(platform, data), [], platform)
+        self.assertEqual(binary_format.check("macos-arm64", macho(symbols=[("_rust_eh_personality", 0x0F)])), [])
         # A static-pie file keeps its dynamic symbols.
         self.assertEqual(binary_format.check("linux-x64", elf(sections=[(".dynsym", 11)])), [])
 
