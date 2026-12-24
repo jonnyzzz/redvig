@@ -547,7 +547,9 @@ fn reaches(style: Imports, import: &[u8], from: &[u8], path: &[u8]) -> bool {
         // `example.org/module/pkg/shop` is `pkg/shop`, and also `vendor/example.org/module/pkg/shop`.
         Imports::Directories => {
             let of = path.iter().rposition(|b| *b == b'/').map_or(&b""[..], |i| &path[..i]);
-            ends(of, import) || ends(import, of)
+            // Without a domain it is of the standard library, such as `errors`, or of a module with a short name.
+            let domain = import.split(|b| *b == b'/').next().is_some_and(|first| first.contains(&b'.'));
+            of == import || (domain && ends(of, import)) || ends(import, of)
         }
         Imports::Modules => {
             let file = path.iter().rposition(|b| *b == b'.').map_or(path, |i| &path[..i]);
@@ -567,7 +569,9 @@ fn reaches(style: Imports, import: &[u8], from: &[u8], path: &[u8]) -> bool {
             }
             if path.ends_with(b".py") || path.ends_with(b".pyi") {
                 let wanted: Vec<u8> = import.iter().map(|b| if *b == b'.' { b'/' } else { *b }).collect();
-                return ends(module, &wanted);
+                // `import os` is nearly never some `os.py`: one name alone is a file beside this one, or at a root.
+                let alone = !wanted.contains(&b'/');
+                return if alone { module == below(&wanted) || module == wanted || ends(module, &[b"src/", &wanted[..]].concat()) } else { ends(module, &wanted) };
             }
             // A name alone is a package from elsewhere.
             import.contains(&b'/') && (ends(module, import) || ends(path, import))
