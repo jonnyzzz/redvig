@@ -74,6 +74,7 @@ Signatures cover exact bytes, so a change to the templates, the module table, or
 between releases would break the published signatures. Pull requests catch that, not the deploy:
 `//dist/install:release_match_test` (Layer 1, every OS, every PR) compares the IDs of the rendered
 scripts with `dist/install/release/script-ids.txt`, and fails with a message that names this section
-when they differ. A change that alters the rendered scripts therefore lands in a publication commit.
+when they differ. It also fails when a signature is missing or does not verify. A change that alters
+the rendered scripts therefore lands in a publication commit.
 Before the first published release, the file does not exist and the test checks only that no
 signature is committed without it.
