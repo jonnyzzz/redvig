@@ -38,8 +38,8 @@ install_scripts(
 
 # PR check for the release artifacts (specs/distribution/release-process.md
 # § PR check): if dist/install/release/script-ids.txt exists, the rendered
-# scripts' IDs must equal it; if it does not exist, no *.sig may be committed
-# in the release dir. Written as a rust_test (not an sh_test) so it also runs
+# scripts' IDs must equal it and both signatures must be there and verify;
+# before the first release, no *.sig may be committed. Written as a rust_test (not an sh_test) so it also runs
 # on Windows runners.
 rust_test(
     name = "release_match_test",
@@ -50,6 +50,7 @@ rust_test(
     data = [
         ":install_scripts",
         "//cli:installgen",
+        "//cli:redvig",
     ] + glob(
         ["release/**"],
         # The release files only exist in publication commits.
@@ -57,6 +58,7 @@ rust_test(
     ),
     env = {
         "RELEASE_MATCH_INSTALLGEN": "$(rlocationpath //cli:installgen)",
+        "RELEASE_MATCH_REDVIG": "$(rlocationpath //cli:redvig)",
         "RELEASE_MATCH_SCRIPTS": "$(rlocationpaths :install_scripts)",
     },
     visibility = ["//visibility:public"],
@@ -122,7 +124,8 @@ sh_test(
 )
 
 # Failure cases: bad checksum (nothing installed, temp cleaned), unsupported
-# platform (one error line, exit 1, nothing installed).
+# platform (one error line, exit 1, nothing installed), missing tar (no request),
+# and an install without unzip.
 sh_test(
     name = "failure_test",
     srcs = ["tests/failure_test.sh"],
@@ -206,8 +209,8 @@ sh_test(
 )
 
 # macOS native lane: fresh installs from sh/bash/zsh + the PATH scenarios from
-# the distribution test strategy (layer 3). Skips elsewhere (the host e2e
-# covers the POSIX flow on Linux already).
+# the distribution test strategy (layer 3). Excluded by the default tag filter;
+# CI runs it with --config=ci-macos. The host e2e covers the POSIX flow elsewhere.
 sh_test(
     name = "macos_native",
     srcs = ["tests/macos_native.sh"],
@@ -229,6 +232,7 @@ sh_test(
     local = True,
     env_inherit = ["PATH"],
     timeout = "long",
+    tags = ["requires-macos"],
     target_compatible_with = ["@platforms//os:osx"],
 )
 

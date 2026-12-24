@@ -59,7 +59,6 @@ cli/
   `cli/VERSION`) while that file does not exist. A release writes the file before rendering ([release-process.md](../distribution/release-process.md)),
   so the release, Pages, and `//dist/install:release_match_test` render the same bytes from the same
   commit, whatever flags a local build or CI passes.
-  CI stamping is tracked in [#8](https://github.com/jonnyzzz/redvig/issues/8).
 
 ## Targets
 
