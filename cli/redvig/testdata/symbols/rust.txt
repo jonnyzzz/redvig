@@ -1,0 +1,119 @@
+package None, partial true
+import std::collections
+import hash_map::Entry
+import crate::store
+import super::base all
+7-7 constant LIMIT: pub const LIMIT: usize = 10;
+8-8 variable COUNT: static mut COUNT: u32 = LIMIT as u32;
+9-9 type Items: pub type Items<'a> = Vec<&'a Item>;
+12-15 struct Item body: pub struct Item
+13-13 field Item.name: pub name: String
+14-14 field Item.next: next: Option<Box<Item>>
+16-16 struct Id body: struct Id
+17-17 union Bits body: union Bits
+17-17 field Bits.a: a: u32
+17-17 field Bits.b: b: f32
+19-23 enum Color body: pub enum Color
+20-20 constant Color.Red: Red
+21-21 constant Color.Named: Named(String)
+22-22 constant Color.Mixed: Mixed { parts: Vec<Color> }
+22-22 field Color.Mixed.parts: parts: Vec<Color>
+25-30 trait Priced body: pub trait Priced: Named + store::Base
+26-26 type Priced.Unit: type Unit;
+27-27 constant Priced.FREE: const FREE: bool = false;
+28-28 method Priced.price: fn price(&self, tax: u32) -> u32;
+29-29 method Priced.label body: fn label(&self) -> String
+33-48 method Item.new body: pub fn new(name: &str, (a, b): (u32, u32)) -> Result<Self, Error>
+52-52 type List.Unit: type Unit = T;
+53-53 method List.price body: fn price(&self, tax: u32) -> u32
+56-58 macro shop body: macro_rules! shop {
+60-62 module inner body: mod inner
+61-61 function inner.deep body: pub fn deep()
+64-65 function broken body: fn broken(
+67-67 function last body: pub(crate) async fn last() -> impl Priced
+2 other std in ""
+2 other collections in ""
+2 import BTreeMap in ""
+2 import HashMap in ""
+2 other hash_map in ""
+2 import Entry in ""
+3 other store in ""
+3 import Store in ""
+4 other base in ""
+5 import serde in ""
+8 other LIMIT in "COUNT"
+9 type Vec in "Items"
+9 type Item in "Items"
+11 other derive in ""
+11 other Clone in ""
+11 other Debug in ""
+13 type String in "Item.name"
+14 type Option in "Item.next"
+14 type Box in "Item.next"
+14 type Item in "Item.next"
+21 type String in "Color.Named"
+22 type Vec in "Color.Mixed.parts"
+22 type Color in "Color.Mixed.parts"
+25 inherit Named in "Priced"
+25 other store in "Priced"
+25 inherit Base in "Priced"
+29 type String in "Priced.label"
+29 call format in "Priced.label"
+29 other price in "Priced.label"
+29 other LIMIT in "Priced.label"
+32 type Item in ""
+33 type Result in "Item.new"
+33 type Self in "Item.new"
+33 type Error in "Item.new"
+35 other LIMIT in "Item.new"
+38 other Some in "Item.new"
+38 call find in "Item.new"
+39 call Ok in "Item.new"
+39 type Item in "Item.new"
+39 other name in "Item.new"
+39 other name in "Item.new"
+39 other next in "Item.new"
+39 other None in "Item.new"
+42 other color in "Item.new"
+43 other Color in "Item.new"
+43 other Red in "Item.new"
+43 other OTHER in "Item.new"
+43 other store in "Item.new"
+43 call open in "Item.new"
+44 other Color in "Item.new"
+44 other Named in "Item.new"
+44 call is_empty in "Item.new"
+44 call Err in "Item.new"
+45 other Color in "Item.new"
+45 type Mixed in "Item.new"
+45 call iter in "Item.new"
+45 call map in "Item.new"
+45 other Item in "Item.new"
+45 other price in "Item.new"
+45 call collect in "Item.new"
+45 type Vec in "Item.new"
+51 type Copy in ""
+51 inherit Priced in ""
+51 type List in ""
+51 type T in ""
+52 type T in "List.Unit"
+53 call size in "List.price"
+61 other Item in "inner.deep"
+61 call new in "inner.deep"
+61 call shop in "inner.deep"
+61 other LIMIT in "inner.deep"
+67 type Priced in "last"
+67 call todo in "last"
+28 local tax to 28
+33 local name to 48
+33 local a to 48
+33 local b to 48
+34 local total to 48
+35 local i to 37
+38 local next to 40
+41 local add to 48
+41 local x to 41
+44 local text to 44
+45 local parts to 45
+46 local other to 46
+53 local tax to 53

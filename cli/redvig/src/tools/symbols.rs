@@ -38,10 +38,10 @@ Declarations whose name matches, in the whole Git repository or below PATH:
   --camel      PATTERN has the beginnings of words: UsProv finds UserProvider, wUP wake_up_process
   --qualified  match a regex against the qualified name
   -i           ignore case
-  -k KIND,...  class interface enum record annotation struct union type
-               method constructor function macro field constant variable
+  -k KIND,...  class interface enum record annotation struct union trait type
+               method constructor function macro field constant variable module
   -p PACKAGE   in this package or below it; for languages other than Java, a directory
-  -t LANGUAGE  java c go python javascript
+  -t LANGUAGE  java c go python javascript rust
 ";
 pub const DEF_HELP: &str = "\
 Usage: def NAME | FILE:LINE:COL | FILE:LINE
@@ -57,7 +57,7 @@ Uses of a name, in the whole Git repository or below PATH:
   PATH:LINE: KIND in DECLARATION: SOURCE LINE
   -k KIND,...  call type inherit import other
   -p PACKAGE   uses in this package or below it; for languages other than Java, a directory
-  -t LANGUAGE  java c go python javascript
+  -t LANGUAGE  java c go python javascript rust
   -e, --glob, --camel  all names that match, as for symbols; -i ignores case
 Names are matched, not types: another declaration of the same name has its uses here too. Uses inside C macros
 are not found, and local variables are left out.
@@ -473,7 +473,7 @@ fn rank(symbols: &Symbols, place: &Place, found: &Found) -> usize {
         return 5;
     }
     if style != Imports::Packages {
-        let imported = imports.map(|i| text(&i.path)).any(|import| reaches(style, import, dir, &path));
+        let imported = imports.map(|i| text(&i.path)).any(|import| reaches(style, import, &place.path, &path));
         return if imported { 1 } else if same_dir { 2 } else { 4 };
     }
     // The type that stands in its own file, and what an import can name in it.
@@ -492,9 +492,48 @@ fn rank(symbols: &Symbols, place: &Place, found: &Found) -> usize {
     }
 }
 
-/// Whether an import, as it is written in a file of `dir`, can mean the file `path`.
+/// `use a::b::C`: the module `a::b`, or `a::b::C` itself. The name of the crate and `src` are not known,
+/// so the end of the path counts.
+fn reaches_rust(import: &[u8], from: &[u8], path: &[u8]) -> bool {
+    let module = |path: &[u8]| {
+        let file = path.strip_suffix(b".rs").unwrap_or(path);
+        let end = [&b"/mod"[..], b"/lib", b"/main"].iter().find_map(|i| file.strip_suffix(*i));
+        end.unwrap_or(file).to_vec()
+    };
+    let text = String::from_utf8_lossy(import);
+    let mut names: Vec<&str> = text.split("::").map(str::trim).collect();
+    let wanted = module(path);
+    let ups = names.iter().take_while(|n| **n == "super").count();
+    let base = if ups > 0 || names[0] == "self" {
+        names.drain(..ups.max(1));
+        let mut base = module(from);
+        for _ in 0..ups {
+            base.truncate(base.iter().rposition(|b| *b == b'/').unwrap_or(0));
+        }
+        Some(base)
+    } else {
+        // `crate`, or the name of a crate.
+        names.remove(0);
+        None
+    };
+    // With the last name as a module, and as an item of the module before.
+    (0..2).any(|less| {
+        let Some(names) = names.len().checked_sub(less).map(|n| names[..n].join("/")) else { return false };
+        match &base {
+            Some(base) if names.is_empty() => wanted == *base,
+            Some(base) => wanted == [base, &b"/"[..], names.as_bytes()].concat(),
+            None if names.is_empty() => {
+                (path.ends_with(b"/lib.rs") || path.ends_with(b"/main.rs")) && import.starts_with(b"crate") && from.starts_with(&wanted)
+            }
+            None => wanted.strip_suffix(names.as_bytes()).is_some_and(|rest| rest.is_empty() || rest.ends_with(b"/")),
+        }
+    })
+}
+
+/// Whether an import, as it is written in the file `from`, can mean the file `path`.
 /// Where the build looks for what is not relative is not known, so then the end of a path counts.
-fn reaches(style: Imports, import: &[u8], dir: &[u8], path: &[u8]) -> bool {
+fn reaches(style: Imports, import: &[u8], from: &[u8], path: &[u8]) -> bool {
+    let dir = &from[..from.iter().rposition(|b| *b == b'/').map_or(0, |i| i + 1)];
     let ends = |long: &[u8], short: &[u8]| {
         !short.is_empty() && long.strip_suffix(short).is_some_and(|rest| rest.is_empty() || rest.ends_with(b"/"))
     };
@@ -522,6 +561,9 @@ fn reaches(style: Imports, import: &[u8], dir: &[u8], path: &[u8]) -> bool {
             if dots > 0 {
                 let rest: Vec<u8> = import[dots..].iter().map(|b| if *b == b'.' { b'/' } else { *b }).collect();
                 return below(&[b"../".repeat(dots - 1), rest].concat()) == module;
+            }
+            if path.ends_with(b".rs") {
+                return reaches_rust(import, from, path);
             }
             if path.ends_with(b".py") || path.ends_with(b".pyi") {
                 let wanted: Vec<u8> = import.iter().map(|b| if *b == b'.' { b'/' } else { *b }).collect();
