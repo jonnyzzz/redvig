@@ -54,15 +54,15 @@ def wait(what, condition, seconds=20):
     raise AssertionError(f"timeout: {what}")
 
 
-def render(label):
+def render(label, path="", sha=None):
     """A real release script. The label only changes its version, and so its ID."""
     rows = {}
     for p in ["linux-x64", "linux-arm64", "macos-arm64", "windows-x64", "windows-arm64"]:
         win = p.startswith("windows")
         real = p == platform
         rows[p] = [{
-            "id": "redvig", "version": label, "url": f"{base}/{archive}" if real else f"https://example.com/{p}",
-            "sha256": hashlib.sha256(served[archive]).hexdigest() if real else "0" * 64,
+            "id": "redvig", "version": label, "url": f"{base}/{path}{archive}" if real else f"https://example.com/{p}",
+            "sha256": sha or hashlib.sha256(served[archive]).hexdigest() if real else "0" * 64,
             "size": len(served[archive]) if real else 0,
             "format": "zip" if win else "tar.gz", "path": "redvig.exe" if win else "redvig",
         }]
@@ -202,6 +202,19 @@ def test_installs_a_signed_update_once():
     serve(a)
     mcp = Mcp(home)
     wait("the rollback", lambda: home.active() == script_id(a))
+    mcp.close()
+
+
+def test_same_label_with_new_content():
+    home = Home(a)
+    serve(render("1.a", sha="1" * 64))
+    mcp = Mcp(home)
+    wait("the failed install", lambda: "update check failed" in mcp.stderr())
+    assert home.active() == script_id(a), "a failed install must keep the old launcher"
+    fixed = render("1.a", path="moved/")
+    assert script_id(fixed) != script_id(a)
+    serve(fixed)
+    wait("the update", lambda: home.active() == script_id(fixed))
     mcp.close()
 
 
