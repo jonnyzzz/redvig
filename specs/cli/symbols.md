@@ -44,13 +44,18 @@ From a place in a file, `def` sorts by this reason:
   of a package that is in the repository leads to its directory and to no other, and none of the 39,953 imports of the
   standard library leads to one. `replace` in a `go.mod` is not read. Without a `go.mod`, the end of a path counts,
   as in the next point.
+- A Rust `use` is compared with the names of modules: `crate`, `self`, and `super` from the module of the place, and
+  others from a module below it or a crate. What a crate passes on with `pub use`, and dependencies that `Cargo.toml`
+  renames, are `[elsewhere]`. In intellij-community, the 1,237 modules are named as Cargo names them, and 299 of 300
+  imported names lead to the right file alone.
 - An `#include`, and an import of the others that is not relative match the end of a path, since the setup of
-  the build is not known: `package.json`, `tsconfig.json`, `Cargo.toml`, and the path of Python are not read.
+  the build is not known: `tsconfig.json` and the path of Python are not read.
   - Python: `a.b` is `a/b.py` or `a/b/__init__.py` in any directory. `import a` is only beside the file, at the root of the
     repository, or in a `src`.
-  - Rust: `crate` is the `src` around the file, and another crate is a directory of its name, with `-` for `_`.
-  - JavaScript and TypeScript: a name alone, as in `from 'react'`, is a package from elsewhere, also in a repository with
-    many packages, and so is a path that `tsconfig.json` defines. `./shop.js` is also `shop.ts`. In Keycloak, 399 of 400
+  - JavaScript and TypeScript: a name such as `react` or `@scope/name` is the package whose `package.json` has it, and each file in it is
+    `[imported]`: the list of what a package exports names built files. `@scope/name/lib/shop` is `src/shop.ts` there. The paths
+    that `tsconfig.json` defines are not read. In Keycloak, 299 of 300 names that are imported from a package of the
+    repository lead only to files that declare them for export. `./shop.js` is also `shop.ts`. In Keycloak, 399 of 400
     names that are imported by a relative path lead to the right file alone, and one also to a second imported file.
 - At most 20 candidates are shown for a place; the first line has the full number.
 
@@ -63,14 +68,19 @@ From a place in a file, `def` sorts by this reason:
 | Java | the declared one |
 | Go | the import path, from the nearest `go.mod` above the file or below `vendor`; the directory; the declared name |
 | Python | the dotted name `a.b`, from the chain of directories with an `__init__.py`; the directory |
-| C, JavaScript, TypeScript, Rust | the directory. The names in `package.json` and `Cargo.toml` are not read yet |
+| Rust | the module `tokio::sync::mutex`: the crate from the nearest `Cargo.toml`, the rest from the path; the directory |
+| JavaScript, TypeScript | `@scope/name/src/shop`: the name in the nearest `package.json` that has one, and the directory below it; the directory |
+| C | the directory |
 
 - `package NAME` looks for a directory, an import path, or a dotted name first. Only when there is none is it the declared
-  name of Go. When several packages declare it, as with `package v1`, they are listed.
+  name of Go. When several packages declare it, as with `package v1`, they are listed. When NAME has no files itself, the packages below it are listed.
 - Tests in `package shop_test` are a package of their own, `example.org/shop_test`. The directory has both.
 - `outline` begins with the package: `package scheduler (k8s.io/kubernetes/pkg/scheduler)`. It has no such line where
   the directory is the only name.
-- The index has only what the file itself says. `go.mod` and `__init__.py` are read from the disk by each query that
+- A Rust file is a module of its own. The crate is the name in `[lib]`, or else in `[package]`, with `_` for `-`. Each file in
+  `src/bin`, `tests`, `examples`, and `benches` is a crate. Where `[lib]` has another path than `src/lib.rs`, and for files
+  outside of these directories, only the directory is known. An inline `mod x { }` is a declaration, and no package.
+- The index has only what the file itself says. `go.mod`, `Cargo.toml`, `package.json`, and `__init__.py` are read from the disk by each query that
   needs them, so an edit of one counts at once.
 
 ## Patterns
@@ -220,8 +230,8 @@ were added, to within the noise of the measurement.
 | All of these | 5.12 MB | 5.96 MB |
 
 Each further grammar, compiled alone for macOS arm64 with `-Os`: Go 0.21 MB, JavaScript 0.41 MB, Python 0.45 MB,
-Rust 1.11 MB. The first three take the macOS binary from 5.15 to 6.29 MB, and Rust to 7.43 MB.
-TypeScript is two grammars, for `.ts` and `.tsx`: 2.85 MB, and a binary of 10.31 MB. A parser table packs to about a
+Rust 1.11 MB. The first three take the macOS binary from 5.15 to 6.29 MB, and Rust to 7.45 MB.
+TypeScript is two grammars, for `.ts` and `.tsx`: 2.85 MB, and a binary of 10.32 MB. A parser table packs to about a
 tenth in the download.
 The start of redvig and `rg` take the same time with the larger binary.
 

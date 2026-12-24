@@ -212,6 +212,16 @@ impl Symbols {
         Some(self.packages.of(naming, &path, part.table.package(&record)))
     }
 
+    /// The package of a file by its path, where the file itself does not name it.
+    pub fn package_at(&self, language: usize, path: &[u8]) -> Package {
+        self.packages.of(LANGUAGES[language].naming, path, None)
+    }
+
+    /// The npm package of a file, and the path of the file in it.
+    pub fn npm(&self, path: &[u8]) -> Option<(String, Vec<u8>)> {
+        self.packages.npm(path)
+    }
+
     /// Whether a file of a part is as it is on the disk.
     pub fn counts(&self, part: usize, file: usize) -> bool {
         match &self.parts[part].source {

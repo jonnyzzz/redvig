@@ -13,7 +13,7 @@ use super::languages::{Capture, LANGUAGES};
 use super::table::{Kind, NONE, RefKind};
 
 /// Raise it when this file reads the same source in another way.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 /// Larger files are generated tables: 59 of the 65 489 C files of Linux, with a
 /// quarter of all its bytes.
@@ -236,7 +236,8 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
                 if let Some(i) = out.imports.last_mut() {
                     i.wildcard = true;
                     // The last part of its path is a package.
-                    refs.pop_if(|r| r.0.kind == RefKind::Import);
+                    let path = i.path.clone();
+                    refs.pop_if(|r| r.0.kind == RefKind::Import && path.contains(&r.0.name.start));
                 }
             }
             Capture::Ref(kind, member) => {
