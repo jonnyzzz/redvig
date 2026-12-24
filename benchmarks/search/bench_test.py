@@ -1,0 +1,76 @@
+"""Runs the benchmark on a tiny generated repository, so that it keeps working.
+
+Usage: bench_test.py REDVIG RIPGREP
+"""
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+import bench
+
+REDVIG, RIPGREP = (str(Path(p).resolve()) for p in sys.argv[1:3])
+
+
+class BenchTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.base = Path(temp.name).resolve()
+        self.repo = self.base / "tiny"
+        (self.repo / "src").mkdir(parents=True)
+        (self.repo / "README.md").write_text("install, then return\n")
+        for i in range(20):
+            (self.repo / f"src/f{i}.c").write_text(f"// TODO {i}\nstruct mutex m;\nint f() {{\n  return {i};\n}}\n")
+        bench.git("init", "-q", cwd=self.repo)
+        bench.git("add", ".", cwd=self.repo)
+        bench.git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "t", cwd=self.repo)
+        self.commit = bench.git("rev-parse", "HEAD", cwd=self.repo).decode().strip()
+        (self.base / "home").mkdir()
+
+    def tools(self, redvig):
+        return bench.Tools(redvig, RIPGREP, self.base / "home")
+
+    def test_equal_output_gets_times(self):
+        r = bench.measure(self.tools(REDVIG), "tiny", self.repo, 2)
+        self.assertEqual([], r["different"])
+        self.assertEqual(21, r["files"])
+        self.assertGreater(r["index"]["bytes"], 0)
+        self.assertEqual(len(bench.TIMED), len(r["queries"]))
+        self.assertTrue(all(len(q["ripgrep_ms"]) == len(q["redvig_ms"]) == 2 for q in r["queries"]))
+        self.assertEqual(20, next(q["lines"] for q in r["queries"] if q["args"] == ["-n", "TODO"]))
+
+    def test_different_output_gets_no_time(self):
+        fake = self.base / "fake"
+        # Loses the first line of each search.
+        fake.write_text(f"#!/bin/sh\n[ \"$1\" = rg ] || exec '{REDVIG}' \"$@\"\n"
+                        f"out=$('{REDVIG}' \"$@\"); code=$?\nprintf '%s\\n' \"$out\" | sed 1d\nexit $code\n")
+        fake.chmod(0o755)
+        r = bench.measure(self.tools(fake), "tiny", self.repo, 1)
+        self.assertIn(["-n", "TODO"], r["different"])
+        self.assertNotIn(["-n", "TODO"], [q["args"] for q in r["queries"]])
+
+    def test_only_the_clean_commit_is_measured(self):
+        self.assertEqual(0, bench.check_tree(self.repo, self.commit))
+        with self.assertRaises(SystemExit):
+            bench.check_tree(self.repo, "0" * 40)
+        (self.repo / "new.txt").write_text("not committed\n")
+        with self.assertRaises(SystemExit):
+            bench.check_tree(self.repo, self.commit)
+
+    def test_fetch_gets_the_commit(self):
+        clone = self.base / "clones/tiny"
+        bench.fetch(clone, self.repo.as_uri(), self.commit)
+        self.assertEqual(0, bench.check_tree(clone, self.commit))
+
+    def test_readme_shows_the_committed_results(self):
+        readme = (bench.HERE / "README.md").read_text("utf-8")
+        data = json.loads((bench.HERE / "results.json").read_text("utf-8"))
+        self.assertEqual(bench.render(readme, data), readme, "run bench.py --render results.json")
+
+
+if __name__ == "__main__":
+    unittest.main(argv=sys.argv[:1])
