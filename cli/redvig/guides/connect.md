@@ -1,3 +1,5 @@
+<!-- Adapted for redvig from MCP Steroid 0.102 (https://github.com/JetBrains/mcp-steroid), prompts/src/main/prompts,
+     and modified. Copyright 2025-2026 Eugene Petrenko; Copyright 2025-2026 JetBrains. Apache License 2.0. -->
 # Get an IDE, and connect it
 
 What to do when `redvig ide` does not list your project, and what only the user can do.
@@ -9,7 +11,7 @@ What to do when `redvig ide` does not list your project, and what only the user 
 | No IDE at all | Ask the user which JetBrains IDE they want. Then `redvig ide download`, which gets it from JetBrains |
 | An installed IDE without the plugin | `redvig ide install`. If the IDE runs, ask the user to restart it |
 | An installed IDE with the plugin, not running | `redvig ide start`, or ask the user to start it |
-| A running IDE without your project | Ask the user to open the project in it, or start the IDE with the project |
+| A running IDE without your project | `redvig ide open DIR`. The user answers what the IDE asks, such as whether to trust the project |
 | Your project | You are connected: `ide guide start` |
 
 `redvig help ide` has the arguments. The plugin needs an IDE of version 2026.1 or later.
@@ -43,5 +45,5 @@ println("ready: " + readAction { ModuleManager.getInstance(project).modules.map 
 
 - No answer from `redvig ide`, while the IDE is on the screen: the plugin is not loaded. Was the IDE restarted after
   `redvig ide install`? Is the plugin enabled in Settings | Plugins?
-- A run that hangs: a dialog may be open in the IDE. Ask the user to look.
+- A run that does not start: a dialog may be open in the IDE. See `ide guide screen`.
 - On a machine without a screen, the user must set up the display and answer the first dialogs there.

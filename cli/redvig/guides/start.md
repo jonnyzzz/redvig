@@ -79,6 +79,7 @@ Print little. Cut long lists with `take(50)`, and print the full count next to t
 | `Read access is allowed from inside read-action only` | Put the read into `readAction { }` |
 | `Access is allowed from Event Dispatch Thread (EDT) only` | Put the call into `withContext(Dispatchers.EDT) { }` |
 | `IndexNotReadyException` | Use `smartReadAction { }` |
+| It names an open dialog | `ide guide screen` |
 | `cancelled after` | Set a longer `--timeout`, or start the work in one run and read the result in the next |
 
 The line in a compile error is the line of your code. Fix it and run again. Do not fall back to text search

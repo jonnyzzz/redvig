@@ -26,7 +26,7 @@ pub const TOPICS: &[(&str, &[Guide])] = &[
     ),
     ("Run and test", guides!["run" "tests" "test-results" "maven" "gradle"]),
     ("Debug", guides!["debug" "breakpoints" "debug-values" "debug-attach"]),
-    ("Other IDEs", guides!["other-ides"]),
+    ("The IDE itself", guides!["screen" "other-ides"]),
 ];
 
 impl Guide {

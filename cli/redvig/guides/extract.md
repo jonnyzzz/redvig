@@ -80,31 +80,38 @@ The new variable comes right before the statement. That is wrong for an expressi
 
 ## Interface
 
+Create the interface, let the class implement it, and pull the public methods up as abstract ones:
+
 ```kotlin
+import com.intellij.openapi.command.writeCommandAction
+import com.intellij.psi.JavaDirectoryService
 import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.PsiModifier
-import com.intellij.refactoring.extractInterface.ExtractInterfaceProcessor
+import com.intellij.refactoring.memberPullUp.PullUpProcessor
 import com.intellij.refactoring.util.DocCommentPolicy
 import com.intellij.refactoring.util.classMembers.MemberInfo
 
 val interfaceName = "Welcome"
-val processor = smartReadAction {
-    val type = JavaPsiFacade.getInstance(project).findClass("demo.PoliteGreeter", projectScope()) ?: error("no such class")
-    val members = type.methods
+val facade = JavaPsiFacade.getInstance(project)
+val (type, members) = smartReadAction {
+    val type = facade.findClass("demo.PoliteGreeter", projectScope()) ?: error("no such class")
+    type to type.methods
         .filter { !it.isConstructor && it.hasModifierProperty(PsiModifier.PUBLIC) && !it.hasModifierProperty(PsiModifier.STATIC) }
+        .filter { it.findSuperMethods().isEmpty() }
         .map { method -> MemberInfo(method).apply { isChecked = true; isToAbstract = true } }
-    check(members.isNotEmpty()) { "no public methods" }
-    val directory = type.containingFile.containingDirectory
-    ExtractInterfaceProcessor(
-        project, false, directory, interfaceName, type, members.toTypedArray(), DocCommentPolicy(DocCommentPolicy.COPY),
-    )
+}
+check(members.isNotEmpty()) { "no public methods of its own" }
+val extracted = writeCommandAction(project, "Extract Interface") {
+    val created = JavaDirectoryService.getInstance().createInterface(type.containingFile.containingDirectory, interfaceName)
+    type.implementsList!!.add(facade.elementFactory.createClassReferenceElement(created))
+    created
 }
 withContext(Dispatchers.EDT) {
-    processor.setPreviewUsages(false)
-    processor.run()
+    PullUpProcessor(type, extracted, members.toTypedArray(), DocCommentPolicy(DocCommentPolicy.COPY)).run()
 }
 syncDocuments()
-println("extracted $interfaceName")
+println(readAction { extracted.text })
 ```
 
-The class now implements the interface. The callers still use the class; change the types where you need it.
+The callers still use the class; change the types where you need it. `ExtractInterfaceProcessor` of the IDE does something else: it
+gives the class the new name, and the interface the old one.
