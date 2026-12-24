@@ -25,7 +25,7 @@ import com.intellij.openapi.application.smartReadAction as platformSmartReadActi
 abstract class RedvigScript : RedvigEntry {
     abstract suspend fun ScriptContext.script()
 
-    final override suspend fun run(context: RedvigContext) {
+    final override suspend fun run(context: RedvigContext) = guarded(context) {
         val disposable = Disposer.newDisposable("redvig script")
         try {
             ScriptContext(context, disposable).script()

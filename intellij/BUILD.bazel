@@ -78,6 +78,9 @@ kt_jvm_library(
         "@jvm//:com_jetbrains_intellij_platform_analysis",
         "@jvm//:com_jetbrains_intellij_platform_analysis_impl",
         "@jvm//:com_jetbrains_intellij_platform_backend_observation",
+        "@jvm//:com_jetbrains_intellij_platform_ide",
+        "@jvm//:com_jetbrains_intellij_platform_project_model_impl",
+        "@jvm//:com_jetbrains_intellij_platform_vcs_core",
         "@jvm//:com_jetbrains_intellij_platform_vcs_impl",
     ] + INTELLIJ,
 )

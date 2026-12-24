@@ -260,13 +260,10 @@ maven = use_extension("@rules_jvm_external//:extensions.bzl", "maven")
 maven.install(
     name = "jvm",
     artifacts = [
-        "com.jetbrains.intellij.platform:analysis-impl:" + INTELLIJ_BUILD,
-        "com.jetbrains.intellij.platform:backend-observation:" + INTELLIJ_BUILD,
         "com.jetbrains.intellij.platform:core:" + INTELLIJ_BUILD,
         "com.jetbrains.intellij.platform:core-impl:" + INTELLIJ_BUILD,
         "com.jetbrains.intellij.platform:ide-core:" + INTELLIJ_BUILD,
         "com.jetbrains.intellij.platform:util-class-loader:" + INTELLIJ_BUILD,
-        "com.jetbrains.intellij.platform:vcs-impl:" + INTELLIJ_BUILD,
         "org.jetbrains.intellij.deps.kotlinx:kotlinx-coroutines-core-jvm:1.10.2-intellij-1",
         "junit:junit:4.13.2",
     ],
@@ -278,4 +275,24 @@ maven.install(
         "https://repo1.maven.org/maven2",
     ],
 )
+
+# For the runtime: inspections, waiting, dialogs, and patches. Alone, because compiling against them needs
+# none of the many modules behind them.
+[
+    maven.artifact(
+        name = "jvm",
+        artifact = module,
+        exclusions = ["*:*"],
+        group = "com.jetbrains.intellij.platform",
+        version = INTELLIJ_BUILD,
+    )
+    for module in [
+        "analysis-impl",
+        "backend-observation",
+        "ide",
+        "project-model-impl",
+        "vcs-core",
+        "vcs-impl",
+    ]
+]
 use_repo(maven, "jvm")
