@@ -1,7 +1,7 @@
 # Symbols
 
 `rg` finds text. An agent also asks: what does this file declare, where is this name declared, who uses it, and
-what is in this package. Five commands answer that from the syntax, for Java, C, Go, Python, and JavaScript:
+what is in this package. Five commands answer that from the syntax, for Java, C, Go, Python, JavaScript, and Rust:
 
 | Command | Answer |
 |---|---|
@@ -25,7 +25,7 @@ tree-sitter knows the syntax and no types. So:
 
 From a place in a file, `def` sorts by this reason:
 
-| Reason | Java | C | Go | Python, JavaScript |
+| Reason | Java | C | Go | Python, JavaScript, Rust |
 |---|---|---|---|---|
 | `[same file]` | the file itself | the file itself | the file itself | the file itself |
 | `[imported]` | the class is imported by name, or it is a member of such a class | the header is included, or it is the definition of what an included header declares | the directory is imported | the file is imported |
@@ -39,8 +39,8 @@ From a place in a file, `def` sorts by this reason:
 - A place on a parameter or a local variable gives that variable, and the line where its scope ends.
 - For a call, only what can be called is shown, and for a type only types, unless no declaration of the name fits.
   In C, `a->f` is a field, and `f` alone is none.
-- An `#include`, a Go import, and a Python or JavaScript import that is not relative match the end of a path, since the
-  setup of the build is not known: `go.mod`, `package.json`, `tsconfig.json`, and the path of Python are not read.
+- An `#include`, a Go import, and an import of the others that is not relative match the end of a path, since the
+  setup of the build is not known: `go.mod`, `package.json`, `tsconfig.json`, `Cargo.toml`, and the path of Python are not read.
   - Go: `example.org/shop/pkg/store` is the directory `pkg/store`, and `vendor/example.org/shop/pkg/store`. An import
     without a domain, such as `errors`, is only the directory of exactly that name. The root of a module, and a
     version inside of a path (`/v3/`) that is no directory, are not found: such candidates are `[elsewhere]`.
@@ -48,6 +48,7 @@ From a place in a file, `def` sorts by this reason:
     directory matches as well; 6 of 39,953 imports of the standard library match a directory.
   - Python: `a.b` is `a/b.py` or `a/b/__init__.py` in any directory. `import a` is only beside the file, at the root of the
     repository, or in a `src`.
+  - Rust: `crate` is the `src` around the file, and another crate is a directory of its name, with `-` for `_`.
   - JavaScript: a name alone, as in `from 'react'`, is a package from elsewhere, also in a repository with many packages.
 - At most 20 candidates are shown for a place; the first line has the full number.
 
@@ -73,6 +74,7 @@ last part are taken first. A regex for qualified names looks at each declaration
 - Uses inside the body of a C macro, and declarations that a macro makes, such as `SYSCALL_DEFINE3(...)` or
   `DEVICE_ATTR_RO(...)`. For the parser these are calls.
 - Python fields that only `self.name = ...` declares; JavaScript properties that are no functions. Their uses are found.
+- The names in a Rust format string, as in `"{name}"`.
 - Go files with `new(expression)`: the grammar does not know it yet and skips a part. In Kubernetes that is 257 of
   18,390 files.
 - What the parser skips in a file with an error. Half of the C files of Linux have one, nearly always a macro that is
@@ -99,7 +101,7 @@ by number, little-endian `u32`:
 | header | magic, fingerprint, and the number of records of each section |
 | files | package, end of its declarations, end of its imports, flags (language, has errors, left out) |
 | names | text offset, length, end of its places in *named*, end of its references. Sorted by text |
-| decls | name, parent declaration or the name of the type it belongs to (`func (s *Shop) Open()`), start of the name, start and end of the signature, kind and flags |
+| decls | name, parent declaration or the name of the type it belongs to (`func (s *Shop) Open()`, `impl Shop`), start of the name, start and end of the signature, kind and flags |
 | named | declaration numbers, by name |
 | refs | kind and offset, and the declaration or file around it; by name |
 | imports | name, flags |
@@ -194,8 +196,8 @@ were added, to within the noise of the measurement.
 | C | 0.63 MB | 0.61 MB |
 | All of these | 5.12 MB | 5.96 MB |
 
-Each further grammar, compiled alone for macOS arm64 with `-Os`: Go 0.21 MB, JavaScript 0.41 MB, Python 0.45 MB. The
-three together take the macOS binary from 5.15 to 6.24 MB. A parser table packs to about a tenth in the download.
+Each further grammar, compiled alone for macOS arm64 with `-Os`: Go 0.21 MB, JavaScript 0.41 MB, Python 0.45 MB,
+Rust 1.11 MB. The first three take the macOS binary from 5.15 to 6.24 MB, and Rust to 7.40 MB. A parser table packs to about a tenth in the download.
 The start of redvig and `rg` take the same time with the larger binary.
 
 **Compared with universal-ctags 6.1.0**, 2,000 random files each, by file, name, and line:
@@ -206,8 +208,9 @@ The start of redvig and `rg` take the same time with the larger binary.
 | C (Linux) | 203,948 | 4,309 | 1,051 |
 | Go (Kubernetes) | 59,206 | 70 | 4,178 |
 | Python (intellij-community) | 11,849 | 142 | 339 |
+| Rust (intellij-community, 1,289 files) | 31,887 | 552 | 656 |
 
-Without what redvig leaves out by design: receivers, packages, import aliases, embedded fields, parameters, and local
+Without what redvig leaves out by design: receivers, `impl` blocks, packages, import aliases, embedded fields, parameters, and local
 variables.
 
 - Java, only ctags: 49 enum constants and 3 fields that are none, such as `DEFAULT.getOptions` and
@@ -215,6 +218,8 @@ variables.
 - Go, only ctags: after `new(expression)`. Only redvig: types and fields inside of functions and anonymous structs.
 - Python, only ctags: 61 lambdas in local variables, and files that are broken on purpose, which are test data of an
   IDE. Only redvig: fields without a value.
+- Rust, only ctags: 489 times `fn` as a constant, from `const fn`, and statics in functions. Only redvig: fields of enum
+  variants, and declarations in functions.
 - JavaScript, 195 files, was only read through: ctags lists each property of an object, and many of the files are
   minified.
 - C, only ctags: 3,520 "prototypes", in the sample calls of macros like `EXPORT_SYMBOL_GPL(...)`; 306 functions,

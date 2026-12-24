@@ -343,6 +343,21 @@ fn def_follows_the_imports_of_each_language() {
     // `react` alone is a package from elsewhere, and no file here.
     assert_eq!(def(main, "useState))"), ["js/src/react.js [same package]"]);
 
+    repo.write("rs/app/src/main.rs", "use crate::shop::Shop;\nuse big_store::disk::{self, save};\nuse crate::Root;\nuse std::disk::load;\nmod shop;\nstruct Root;\nfn main() { Shop::open(save(Root)); load() }\n");
+    repo.write("rs/app/src/shop/mod.rs", "use super::Root;\nuse self::inner::deep;\nmod inner;\npub struct Shop;\nimpl Shop { pub fn open(_: Root) { deep() } }\n");
+    repo.write("rs/app/src/shop/inner.rs", "use super::Shop;\npub fn deep() -> Shop { Shop }\n");
+    repo.write("rs/big-store/src/disk.rs", "pub fn save() {}\npub fn load() {}\npub struct Shop;\n");
+    repo.write("rs/big-store/src/lib.rs", "pub mod disk;\npub struct Root;\nfn save() {}\nfn deep() {}\n");
+    let main = "rs/app/src/main.rs";
+    // Both files are imported, and which names came from them is not looked at.
+    assert_eq!(def(main, "Shop::open"), ["rs/app/src/shop/mod.rs [imported]", "rs/big-store/src/disk.rs [imported]"]);
+    assert_eq!(def(main, "save(Root)"), ["rs/big-store/src/disk.rs [imported]", "rs/big-store/src/lib.rs [elsewhere]"]);
+    assert_eq!(def(main, "load() }"), ["rs/big-store/src/disk.rs [imported]"]);
+    assert_eq!(def("rs/app/src/shop/inner.rs", "Shop {"), ["rs/app/src/shop/mod.rs [imported]", "rs/big-store/src/disk.rs [elsewhere]"]);
+    assert_eq!(def("rs/app/src/shop/mod.rs", "deep() }"), ["rs/app/src/shop/inner.rs [imported]", "rs/big-store/src/lib.rs [elsewhere]"]);
+    assert_eq!(def("rs/app/src/shop/mod.rs", "Root) {"), ["rs/app/src/main.rs [imported]", "rs/big-store/src/lib.rs [elsewhere]"]);
+    assert_eq!(names(&repo.same(&["symbols", "-t", "rust", "^open$"])), ["Shop.open"]);
+
     // A member that is declared outside of its type.
     assert_eq!(names(&repo.same(&["symbols", "-t", "go", "--glob", "*.Close"])), ["Other.Close", "Base.Close"]);
     assert!(repo.same(&["def", "Base.Close"]).ends_with("go/pkg/store/store.go:6: method Base.Close: func (b *Base) Close()\n"));

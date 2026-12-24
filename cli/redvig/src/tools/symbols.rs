@@ -492,42 +492,41 @@ fn rank(symbols: &Symbols, place: &Place, found: &Found) -> usize {
     }
 }
 
-/// `use a::b::C`: the module `a::b`, or `a::b::C` itself. The name of the crate and `src` are not known,
-/// so the end of the path counts.
+/// `use a::b::C`: the module `a::b`, or `a::b::C` itself. `Cargo.toml` is not read, so a crate is known
+/// by a directory of its name.
 fn reaches_rust(import: &[u8], from: &[u8], path: &[u8]) -> bool {
     let module = |path: &[u8]| {
         let file = path.strip_suffix(b".rs").unwrap_or(path);
         let end = [&b"/mod"[..], b"/lib", b"/main"].iter().find_map(|i| file.strip_suffix(*i));
-        end.unwrap_or(file).to_vec()
+        String::from_utf8_lossy(end.unwrap_or(file)).into_owned()
     };
     let text = String::from_utf8_lossy(import);
-    let mut names: Vec<&str> = text.split("::").map(str::trim).collect();
-    let wanted = module(path);
-    let ups = names.iter().take_while(|n| **n == "super").count();
-    let base = if ups > 0 || names[0] == "self" {
-        names.drain(..ups.max(1));
-        let mut base = module(from);
-        for _ in 0..ups {
-            base.truncate(base.iter().rposition(|b| *b == b'/').unwrap_or(0));
-        }
-        Some(base)
-    } else {
-        // `crate`, or the name of a crate.
-        names.remove(0);
-        None
+    let all: Vec<&str> = text.split("::").map(str::trim).collect();
+    let (wanted, own) = (module(path), module(from));
+    let ups = all.iter().take_while(|n| **n == "super").count();
+    // The place of the names `names` below a module; the last one can be an item in it.
+    let below = |base: &str, names: &[&str]| {
+        (0..2).any(|less| names.len() >= less && [&[base], &names[..names.len() - less]].concat().join("/") == wanted)
     };
-    // With the last name as a module, and as an item of the module before.
-    (0..2).any(|less| {
-        let Some(names) = names.len().checked_sub(less).map(|n| names[..n].join("/")) else { return false };
-        match &base {
-            Some(base) if names.is_empty() => wanted == *base,
-            Some(base) => wanted == [base, &b"/"[..], names.as_bytes()].concat(),
-            None if names.is_empty() => {
-                (path.ends_with(b"/lib.rs") || path.ends_with(b"/main.rs")) && import.starts_with(b"crate") && from.starts_with(&wanted)
-            }
-            None => wanted.strip_suffix(names.as_bytes()).is_some_and(|rest| rest.is_empty() || rest.ends_with(b"/")),
+    if ups > 0 {
+        let mut base = own.as_str();
+        for _ in 0..ups {
+            base = base.rfind('/').map_or("", |i| &base[..i]);
         }
-    })
+        return below(base, &all[ups..]);
+    }
+    let (name, names) = (all[0], &all[1..]);
+    match name {
+        "self" => below(&own, names),
+        "std" | "core" | "alloc" => false,
+        "crate" => own.char_indices().filter(|(_, c)| *c == '/').any(|(i, _)| own[..i].ends_with("src") && below(&own[..i], names)) || below(&own, names),
+        // A module below this one, or a crate.
+        _ => {
+            let dirs: Vec<&str> = wanted.split('/').collect();
+            let crate_at = dirs.iter().position(|d| d.replace('-', "_") == name);
+            below(&own, &all) || crate_at.is_some_and(|i| [i + 1, i + 2].iter().any(|n| *n <= dirs.len() && below(&dirs[..*n].join("/"), names)))
+        }
+    }
 }
 
 /// Whether an import, as it is written in the file `from`, can mean the file `path`.
