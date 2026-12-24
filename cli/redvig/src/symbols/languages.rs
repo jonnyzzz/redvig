@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 use tree_sitter::Query;
 use tree_sitter_language::LanguageFn;
 
+use super::packages::Naming;
 use super::table::Kind;
 
 /// What an import names, and so what a package is.
@@ -26,6 +27,7 @@ pub struct Language {
     pub name: &'static str,
     extensions: &'static [&'static str],
     pub imports: Imports,
+    pub naming: Naming,
     grammar: LanguageFn,
     query: &'static str,
     compiled: OnceLock<Option<Compiled>>,
@@ -35,19 +37,20 @@ const fn language(
     name: &'static str,
     extensions: &'static [&'static str],
     imports: Imports,
+    naming: Naming,
     grammar: LanguageFn,
     query: &'static str,
 ) -> Language {
-    Language { name, extensions, imports, grammar, query, compiled: OnceLock::new() }
+    Language { name, extensions, imports, naming, grammar, query, compiled: OnceLock::new() }
 }
 
 /// The index stores a language by its place here.
 pub static LANGUAGES: [Language; 5] = [
-    language("java", &["java"], Imports::Packages, tree_sitter_java::LANGUAGE, include_str!("languages/java.scm")),
-    language("c", &["c", "h"], Imports::Files, tree_sitter_c::LANGUAGE, include_str!("languages/c.scm")),
-    language("go", &["go"], Imports::Directories, tree_sitter_go::LANGUAGE, include_str!("languages/go.scm")),
-    language("python", &["py", "pyi"], Imports::Modules, tree_sitter_python::LANGUAGE, include_str!("languages/python.scm")),
-    language("javascript", &["js", "jsx", "mjs", "cjs"], Imports::Modules, tree_sitter_javascript::LANGUAGE, include_str!("languages/javascript.scm")),
+    language("java", &["java"], Imports::Packages, Naming::Source, tree_sitter_java::LANGUAGE, include_str!("languages/java.scm")),
+    language("c", &["c", "h"], Imports::Files, Naming::Directory, tree_sitter_c::LANGUAGE, include_str!("languages/c.scm")),
+    language("go", &["go"], Imports::Directories, Naming::GoMod, tree_sitter_go::LANGUAGE, include_str!("languages/go.scm")),
+    language("python", &["py", "pyi"], Imports::Modules, Naming::InitFiles, tree_sitter_python::LANGUAGE, include_str!("languages/python.scm")),
+    language("javascript", &["js", "jsx", "mjs", "cjs"], Imports::Modules, Naming::Directory, tree_sitter_javascript::LANGUAGE, include_str!("languages/javascript.scm")),
 ];
 
 /// What a capture of a query means.

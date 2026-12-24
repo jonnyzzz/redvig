@@ -39,17 +39,35 @@ From a place in a file, `def` sorts by this reason:
 - A place on a parameter or a local variable gives that variable, and the line where its scope ends.
 - For a call, only what can be called is shown, and for a type only types, unless no declaration of the name fits.
   In C, `a->f` is a field, and `f` alone is none.
-- An `#include`, a Go import, and a Python or JavaScript import that is not relative match the end of a path, since the
-  setup of the build is not known: `go.mod`, `package.json`, `tsconfig.json`, and the path of Python are not read.
-  - Go: `example.org/shop/pkg/store` is the directory `pkg/store`, and `vendor/example.org/shop/pkg/store`. An import
-    without a domain, such as `errors`, is only the directory of exactly that name. The root of a module, and a
-    version inside of a path (`/v3/`) that is no directory, are not found: such candidates are `[elsewhere]`.
-    Checked in Kubernetes: all 75,825 imports of a directory that is there are found, and for 363 of them another
-    directory matches as well; 6 of 39,953 imports of the standard library match a directory.
+- A Go import is the package with this import path, see [below](#packages). In Kubernetes each of the 75,825 imports
+  of a package that is in the repository leads to its directory and to no other, and none of the 39,953 imports of the
+  standard library leads to one. `replace` in a `go.mod` is not read. Without a `go.mod`, the end of a path counts,
+  as in the next point.
+- An `#include`, and a Python or JavaScript import that is not relative match the end of a path, since the setup of
+  the build is not known: `package.json`, `tsconfig.json`, and the path of Python are not read.
   - Python: `a.b` is `a/b.py` or `a/b/__init__.py` in any directory. `import a` is only beside the file, at the root of the
     repository, or in a `src`.
   - JavaScript: a name alone, as in `from 'react'`, is a package from elsewhere, also in a repository with many packages.
 - At most 20 candidates are shown for a place; the first line has the full number.
+
+## Packages
+
+`package NAME` and `-p PACKAGE` take each name that a package has:
+
+| Language | Names |
+|---|---|
+| Java | the declared one |
+| Go | the import path, from the nearest `go.mod` above the file or below `vendor`; the directory; the declared name |
+| Python | the dotted name `a.b`, from the chain of directories with an `__init__.py`; the directory |
+| C, JavaScript | the directory. The names in `package.json` are not read yet |
+
+- `package NAME` looks for a directory, an import path, or a dotted name first. Only when there is none is it the declared
+  name of Go. When several packages declare it, as with `package v1`, they are listed.
+- Tests in `package shop_test` are a package of their own, `example.org/shop_test`. The directory has both.
+- `outline` begins with the package: `package scheduler (k8s.io/kubernetes/pkg/scheduler)`. It has no such line where
+  the directory is the only name.
+- The index has only what the file itself says. `go.mod` and `__init__.py` are read from the disk by each query that
+  needs them, so an edit of one counts at once.
 
 ## Patterns
 
@@ -110,7 +128,7 @@ regex runs over the text of all names at once, as `rg` does over a file, and eac
 so it reads a small part of the file.
 Nothing is read into a graph in memory first.
 
-- **Package** is the declared one in Java, and the directory in the other languages. Only the declared name is stored.
+- **Package.** Only the name that is declared in the file is stored. The rest depends on other files: [Packages](#packages).
 - **Edges.** A reference points to the declaration around it, a declaration to its parent, and a file to its
   imports. There is no edge from a reference to its declaration: that depends on other shards, and one edit
   would make it wrong. `def` and `refs` find it by name when they are asked.
@@ -181,7 +199,8 @@ Release build, Apple M-series with 18 cores, other work running; medians of 11 r
 | `symbols` after a renewal for 300 new files | 0.24 s | 0.24 s |
 
 Kubernetes, 18,390 Go files: 487,054 declarations and 4,855,416 references; the symbols are built in 1.3 s and take
-64 MB, next to a text index of 303 MB; `def`, `symbols`, and `package` take 18 ms, and `refs` with 30,000 uses 29 ms.
+64 MB, next to a text index of 303 MB; `def` and `symbols` take 18 ms, `def` from a place 22 ms, and `refs` with 30,000
+uses 29 ms. `package` takes 32 ms: it looks for a `go.mod` in 5,000 directories.
 
 Most of each time is the check of the disk. The text index is built and searched as fast as before the symbols
 were added, to within the noise of the measurement.
@@ -195,7 +214,7 @@ were added, to within the noise of the measurement.
 | All of these | 5.12 MB | 5.96 MB |
 
 Each further grammar, compiled alone for macOS arm64 with `-Os`: Go 0.21 MB, JavaScript 0.41 MB, Python 0.45 MB. The
-three together take the macOS binary from 5.15 to 6.24 MB. A parser table packs to about a tenth in the download.
+three together take the macOS binary from 5.15 to 6.29 MB. A parser table packs to about a tenth in the download.
 The start of redvig and `rg` take the same time with the larger binary.
 
 **Compared with universal-ctags 6.1.0**, 2,000 random files each, by file, name, and line:

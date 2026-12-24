@@ -1,4 +1,4 @@
-package None, partial true
+package Some("shop"), partial true
 import context
 import example.org/shop/pkg/store
 import strings

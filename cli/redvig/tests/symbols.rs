@@ -558,3 +558,83 @@ fn mcp_gives_the_same() {
     drop(stdin);
     assert!(child.wait().unwrap().success());
 }
+
+#[test]
+fn packages_have_the_names_of_their_build() {
+    let repo = Repo::new("packages");
+    repo.write("go.mod", "module example.org/app\n\ngo 1.24\n");
+    repo.write("main.go", "package main\n\nimport \"example.org/app/pkg/plan\"\n\nfunc main() { plan.Run() }\n");
+    repo.write("pkg/plan/plan.go", "package plan\n\nfunc Run() {}\n");
+    repo.write("pkg/plan/plan_test.go", "package plan_test\n\nimport \"example.org/app/pkg/plan\"\n\nfunc TestRun() { plan.Run() }\n");
+    // A module in a module, and one that is vendored.
+    repo.write("staging/lib/go.mod", "// The library.\nmodule example.org/lib // moved\n");
+    repo.write("staging/lib/plan/lib.go", "package plan\n\nfunc Run() {}\n");
+    repo.write("vendor/example.net/yaml.v3/y.go", "package yaml\n\nfunc Run() {}\n");
+    repo.write("py/top/__init__.py", "");
+    repo.write("py/top/sub/__init__.py", "");
+    repo.write("py/top/sub/work.py", "def work(): pass\n");
+    repo.write("py/top/loose/script.py", "def script(): pass\n");
+    let packages = |args: &[&str]| repo.same(&[&["package"], args].concat());
+
+    let go = "\
+example.org/app: 1 file in . (package main)
+example.org/app/pkg/plan: 1 file in pkg/plan
+example.org/app/pkg/plan_test: 1 file in pkg/plan
+example.org/lib/plan: 1 file in staging/lib/plan
+example.net/yaml.v3: 1 file in vendor/example.net/yaml.v3 (package yaml)
+";
+    let sorted = |text: &str| { let mut l: Vec<_> = text.lines().map(String::from).collect(); l.sort(); l };
+    assert_eq!(sorted(&packages(&["-t", "go"])), sorted(go));
+    let plan = "example.org/app/pkg/plan: 1 file in pkg/plan\npkg/plan/plan.go: 1 declaration\n";
+    assert_eq!(packages(&["example.org/app/pkg/plan"]), plan);
+    let both = "\
+pkg/plan: 2 files
+package example.org/app/pkg/plan: 1 file in pkg/plan
+package example.org/app/pkg/plan_test: 1 file in pkg/plan
+pkg/plan/plan.go: 1 declaration
+pkg/plan/plan_test.go: 1 declaration
+imports example.org/app/pkg/plan in 1 file
+";
+    assert_eq!(packages(&["pkg/plan"]), both);
+    // Two packages call themselves so.
+    assert_eq!(packages(&["plan"]), "example.org/app/pkg/plan: 1 file in pkg/plan\nexample.org/lib/plan: 1 file in staging/lib/plan\n");
+    assert!(packages(&["yaml"]).starts_with("example.net/yaml.v3: 1 file in vendor/example.net/yaml.v3 (package yaml)\nvendor/"));
+    assert_eq!(packages(&["--glob", "example.org/lib/**"]), "example.org/lib/plan: 1 file in staging/lib/plan\n");
+    assert_eq!(packages(&["-e", "^yaml$"]).lines().count(), 1);
+
+    let found = |package: &str| repo.same(&["symbols", "-p", package, "-t", "go", "^Run"]);
+    assert_eq!(["example.org/app", "staging/lib", "plan", "example.org/ap"].map(|p| found(p).lines().count()), [1, 1, 2, 0]);
+    assert_eq!(repo.same(&["refs", "-p", "plan_test", "Run"]).lines().count(), 2);
+
+    // The import path tells the two directories with the name `plan` apart.
+    let def = repo.same(&["def", &repo.place("main.go", "Run()")]);
+    assert!(def.contains("pkg/plan/plan.go:3: function Run: func Run() [imported]"), "{def}");
+    assert_eq!(def.matches("[imported]").count(), 1, "{def}");
+
+    for (file, first) in [
+        ("main.go", "package main (example.org/app)"),
+        ("pkg/plan/plan_test.go", "package plan_test (example.org/app/pkg/plan_test)"),
+        ("staging/lib/plan/lib.go", "package plan (example.org/lib/plan)"),
+        ("py/top/sub/work.py", "package top.sub"),
+        ("py/top/loose/script.py", "1: def script():"),
+    ] {
+        assert_eq!(repo.same(&["outline", file]).lines().next(), Some(first), "{file}");
+    }
+
+    assert_eq!(packages(&["top.sub"]), "top.sub: 2 files in py/top/sub\npy/top/sub/__init__.py: 0 declarations\npy/top/sub/work.py: 1 declaration\n");
+    assert_eq!(packages(&["py/top/sub"]), packages(&["top.sub"]));
+    assert!(packages(&["py/top/loose"]).starts_with("py/top/loose: 1 file\n"));
+
+    // Other files name the package, and none of the sources changes here.
+    repo.write("go.mod", "module example.com/renamed\n");
+    assert!(packages(&["example.com/renamed/pkg/plan"]).starts_with("example.com/renamed/pkg/plan: 1 file"));
+    assert_eq!(repo.run(&["package", "example.org/app/pkg/plan"]).status.code(), Some(1));
+    fs::remove_file(repo.root.join("staging/lib/go.mod")).unwrap();
+    assert!(packages(&["staging/lib/plan"]).starts_with("example.com/renamed/staging/lib/plan: 1 file"));
+    repo.write("py/top/loose/__init__.py", "");
+    assert!(packages(&["py/top/loose"]).starts_with("top.loose: 2 files"));
+    fs::remove_file(repo.root.join("py/top/__init__.py")).unwrap();
+    assert!(packages(&["py/top/sub"]).starts_with("sub: 2 files"));
+    fs::remove_file(repo.root.join("go.mod")).unwrap();
+    assert!(packages(&["pkg/plan"]).starts_with("pkg/plan: 2 files\npackage pkg/plan: 1 file"));
+}
