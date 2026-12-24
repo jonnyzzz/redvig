@@ -118,7 +118,8 @@ class ScriptContext internal constructor(private val context: RedvigContext, val
 
     /**
      * The file, or null if there is none. Reads its current state from the disk first, unless the IDE has
-     * unsaved changes of it. Inside a read or write action that is impossible, so call this outside of them.
+     * unsaved changes of it. Inside a read or write action that is impossible, so call this outside of them:
+     * there it can be out of date, and throws for a file that the IDE does not know yet.
      */
     fun findFile(absolutePath: String): VirtualFile? = findLocalFile(absolutePath)
 

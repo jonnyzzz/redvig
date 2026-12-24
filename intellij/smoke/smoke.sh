@@ -136,7 +136,8 @@ check(findProjectFiles("src/**/G*.java").map { it.name } == listOf("Greeter.java
 check(findProjectPsiFile("src/demo/Greeter.java")!!.language.id == "JAVA")
 
 // Documents, and files that the IDE does not know yet.
-val document = readAction { FileDocumentManager.getInstance().getDocument(findProjectFile("src/demo/Bad.java")!!)!! }
+val bad = findProjectFile("src/demo/Bad.java")!!
+val document = readAction { FileDocumentManager.getInstance().getDocument(bad)!! }
 writeCommandAction(project, "Edit") { document.insertString(0, "// edited\n") }
 Files.writeString(base.resolve("src/demo/New.java"), "package demo; class New {}")
 syncDocuments()
@@ -154,7 +155,6 @@ check(!dumb.isDumb)
 awaitConfiguration()
 
 // Inspections.
-val bad = findProjectFile("src/demo/Bad.java")!!
 val problems = runInspectionsDirectly(bad)
 check("SillyAssignment" in problems && problems.failedTools.isEmpty()) { problems }
 check(runInspectionsDirectly(bad.parent).failedTools.size == 1)
@@ -191,7 +191,7 @@ expect 'the script helpers' 0 '[2]{name,size}:
 [ -e "$project/disposed" ] || fail 'the disposable of the script was not disposed'
 
 # The same command over MCP.
-request='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ide","arguments":{"args":["run","-e","progress(1); println(6 * 7)"],"cwd":"'$project'"}}}'
+request='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ide","arguments":{"args":["run","-e","progress(project.name); println(6 * 7)"],"cwd":"'$project'"}}}'
 answer=$(printf '%s\n' "$request" | REDVIG_NO_UPDATE=1 "$redvig" mcp)
 case "$answer" in *'"isError":false'*) ;; *) fail "MCP: $answer" ;; esac
 case "$answer" in *'"text":"42\n"'*) echo 'OK: MCP' ;; *) fail "MCP: $answer" ;; esac

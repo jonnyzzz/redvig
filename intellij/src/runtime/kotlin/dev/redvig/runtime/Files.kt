@@ -15,6 +15,7 @@ import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiManager
 import java.nio.file.FileSystems
+import java.nio.file.Files
 import java.nio.file.Path
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -22,7 +23,11 @@ import kotlinx.coroutines.withContext
 internal fun findLocalFile(path: String): VirtualFile? {
     val files = LocalFileSystem.getInstance()
     // A refresh under a read lock waits for a write action that can never start.
-    if (ApplicationManager.getApplication().isReadAccessAllowed) return files.findFileByPath(path)?.takeIf { it.isValid }
+    if (ApplicationManager.getApplication().isReadAccessAllowed) {
+        val known = files.findFileByPath(path)?.takeIf { it.isValid }
+        check(known != null || !Files.exists(Path.of(path))) { "The IDE does not know $path yet: find it outside of the read or write action" }
+        return known
+    }
     val file = files.refreshAndFindFileByPath(path) ?: return null
     // That call does not look again at a file that the IDE knows. A refresh of a file with unsaved changes
     // would open a dialog about the conflict, and the unsaved text is the newest one.

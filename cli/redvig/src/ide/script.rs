@@ -66,43 +66,28 @@ fn imports_end(code: &str) -> usize {
 /// A message is `Script.kt:LINE:COLUMN: ...`, then that line, then a marker below the place.
 fn unwrap(messages: &str, source: &Source) -> String {
     let mut result = String::new();
-    let mut lines = messages.lines();
-    while let Some(line) = lines.next() {
+    let (mut shift, mut marker) = (0, false);
+    for line in messages.lines() {
         let place = line.strip_prefix("Script.kt:").and_then(|rest| {
             let mut parts = rest.splitn(3, ':');
-            let (l, c) = (parts.next()?.parse::<usize>().ok()?, parts.next()?.parse::<usize>().ok()?);
-            Some((l, c, parts.next()?))
+            Some((parts.next()?.parse::<usize>().ok()?, parts.next()?.parse::<usize>().ok()?, parts.next()?))
         });
-        let added: Vec<_> = place.iter().flat_map(|p| source.added.iter().filter(|a| a.0 == p.0)).collect();
-        let Some((number, mut column, message)) = place.filter(|_| !added.is_empty()) else {
-            result.push_str(line);
-            result.push('\n');
-            continue;
+        let line = if let Some((number, wrapped, message)) = place {
+            let mut column = wrapped;
+            for (_, at, text) in source.added.iter().filter(|a| a.0 == number) {
+                column = if column >= at + text.len() { column - text.len() } else { column.min(*at) };
+            }
+            shift = wrapped - column;
+            format!("Script.kt:{number}:{column}:{message}")
+        } else if std::mem::take(&mut marker) {
+            line.get(shift..).unwrap_or(line).to_string()
+        } else {
+            let code = source.added.iter().fold(line.to_string(), |l, a| l.replacen(&a.2, "", 1));
+            marker = code != line;
+            code
         };
-        let wrapped = column;
-        for (_, at, text) in &added {
-            if column >= at + text.len() {
-                column -= text.len();
-            } else {
-                column = column.min(*at);
-            }
-        }
-        result.push_str(&format!("Script.kt:{number}:{column}:{message}\n"));
-        // A message may have more lines of its own before the line of code.
-        for line in lines.by_ref() {
-            if line.starts_with(IMPORTS) || added.iter().any(|a| line.contains(&a.2)) {
-                let code = added.iter().fold(line.to_string(), |l, a| l.replacen(&a.2, "", 1));
-                result.push_str(&code);
-                result.push('\n');
-                if let Some(marker) = lines.next() {
-                    result.push_str(marker.get(wrapped - column..).unwrap_or(marker));
-                    result.push('\n');
-                }
-                break;
-            }
-            result.push_str(line);
-            result.push('\n');
-        }
+        result.push_str(&line);
+        result.push('\n');
     }
     result
 }

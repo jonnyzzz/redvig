@@ -60,7 +60,7 @@ compile errors and stack traces. Compile errors also have the columns of the cod
 
 | Member | What it does |
 |---|---|
-| `findFile(absolutePath): VirtualFile?` | Null if there is no such file. Reads the state of the file from the disk first, unless it has unsaved changes. In a read or write action it cannot do that, so call it outside |
+| `findFile(absolutePath): VirtualFile?` | Null if there is no such file. Reads the state of the file from the disk first, unless it has unsaved changes. In a read or write action it cannot do that, and throws for a file that the IDE does not know yet, so call it outside |
 | `findProjectFile(relativePath): VirtualFile?` | The same in the project directory. Takes absolute paths too |
 | `suspend findPsiFile(absolutePath)`, `suspend findProjectPsiFile(relativePath): PsiFile?` | Their PSI |
 | `suspend findProjectFiles(globPattern): List<VirtualFile>` | Files by a `java.nio` glob, sorted: `*.md` is in the root only, and `**/*.kt` is not. It sees what the IDE knows; call `syncDocuments()` after changes from outside |
