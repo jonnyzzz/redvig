@@ -94,6 +94,11 @@ internal class ScriptSocket(
             } catch (e: Rejected) {
                 log.warn("Rejected a redvig request: ${e.message}")
                 events.finish("rejected", e.message!!)
+                // The caller may still be sending. Closing now would give it a broken pipe instead of the answer.
+                runCatching {
+                    client.shutdownOutput()
+                    Channels.newInputStream(client).transferTo(OutputStream.nullOutputStream())
+                }
             } catch (e: IOException) {
                 events.finish("error", e.toString())
             } catch (e: Throwable) {

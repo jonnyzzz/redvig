@@ -12,7 +12,7 @@
 - Always run Bazel through the committed wrapper, `./bazelw` (`bazelw.cmd` on Windows). Never ask anyone to install Bazel. The wrapper pins Bazelisk by SHA-256, and `.bazelversion` pins Bazel.
 - `./bazelw test //...` builds and tests the hermetic default — Layer 1 unit tests plus the `sh -n`
   lint, with nothing requiring a host tool or network. CI runs `--config=ci --config=ci-<os>` on each
-  runner, re-enabling the tagged lanes that runner supports (Docker, shellcheck, pwsh).
+  runner, re-enabling the tagged lanes that runner supports (Docker, shellcheck, pwsh, the native macOS install).
 - Bazel 9 has no built-in shell rules. Load `sh_binary` and `sh_test` from `@rules_shell`.
 - Commit `MODULE.bazel.lock`. CI fails when it is stale.
 - The CLI workspace lives at `cli/` (Rust, `cli/Cargo.toml`, core crate at `cli/redvig/`). `cargo test` from `cli/` works for developers; Bazel is still the build.
