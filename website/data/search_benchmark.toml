@@ -1,0 +1,65 @@
+# The search measurement shown on the homepage and on /search/. The pages take every number from here.
+# The values are the medians of benchmarks/search/results.json, rounded; the ratios are ranges over its four
+# repositories. Change them together with that file.
+source = "https://github.com/jonnyzzz/redvig/tree/main/benchmarks/search"
+machine = "Apple M5 Max"
+redvig = "redvig 0.3.1"
+baseline = "ripgrep 16"
+runs = 6
+queries = 43
+
+# The query "no match" (`-n zzzznotfound`), in milliseconds. index_s is the time to build the index, in seconds.
+[[repositories]]
+name = "keycloak"
+files = "14k"
+ripgrep_ms = 126
+redvig_ms = 16
+index_s = 0.2
+
+[[repositories]]
+name = "kubernetes"
+files = "32k"
+ripgrep_ms = 253
+redvig_ms = 26
+index_s = 0.4
+
+[[repositories]]
+name = "linux"
+files = "98k"
+ripgrep_ms = 612
+redvig_ms = 58
+index_s = 0.9
+
+[[repositories]]
+name = "intellij-community"
+files = "295k"
+ripgrep_ms = 4129
+redvig_ms = 804
+index_s = 7.2
+
+# ripgrep's time divided by redvig's, the lowest and the highest of the four repositories.
+[[ratios]]
+query = "Text that is not there"
+ratio = "5 to 10 times faster"
+
+[[ratios]]
+query = "A common word, such as TODO"
+ratio = "4 to 8 times faster"
+
+[[ratios]]
+query = "Every line with “return”"
+ratio = "3 to 5 times faster"
+
+[[ratios]]
+query = "Names of files with “return”"
+ratio = "1.5 to 2.5 times faster"
+
+[[ratios]]
+query = "A regex without fixed text"
+ratio = "From 2 times faster to 2 times slower"
+note = "It was slower than ripgrep in kubernetes."
+
+[[ratios]]
+query = "A list of all files"
+ratio = "From 2 times faster to 1.5 times slower"
+note = "It was slower than ripgrep in intellij-community."

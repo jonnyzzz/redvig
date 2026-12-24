@@ -1,0 +1,7 @@
+# What Zig lacks to link the macOS binary on Linux: a description of the system's libiconv, which the
+# libc crate names. Zig describes libSystem itself.
+filegroup(
+    name = "macos_libs",
+    srcs = ["macos/libiconv.tbd"],
+    visibility = ["//cli:__pkg__"],
+)

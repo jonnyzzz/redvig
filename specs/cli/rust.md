@@ -123,6 +123,7 @@ Dev-only dependencies (e.g. test helpers) are allowed and still need a file.
   committed `Cargo.lock`. `MODULE.bazel.lock` stays committed. See [../build/bazel.md](../build/bazel.md).
 - The musl static builds need a static musl toolchain provided by Bazel (or a pinned `musl-gcc`); the
   exact wiring is part of the implementation PR, not this spec.
-- CI builds the binary once per target with `./bazelw` (not `cargo`) — one native runner per triple,
+- CI builds the binary once per target with `./bazelw` (not `cargo`) — one runner per triple (the
+  release builds macOS on Linux: [../build/bazel.md](../build/bazel.md), § macOS on Linux),
   the same `//cli/redvig` target — packages the archive (name and contents as above), and uploads it
   as a workflow artifact. The runner matrix and upload step are in [../build/bazel.md](../build/bazel.md).
