@@ -105,7 +105,7 @@ private fun openedByCode(): Boolean = StackWalker.getInstance(StackWalker.Option
  * The ones that wait for an answer. A progress dialog is not among them: it ends on
  * its own. Needs no event thread, which may be busy.
  */
-private fun modalDialogs(): List<Dialog> = Window.getWindows().filterIsInstance<Dialog>()
+internal fun modalDialogs(): List<Dialog> = Window.getWindows().filterIsInstance<Dialog>()
     .filter { it.isShowing && it.isModal && (it as? DialogWrapperDialog)?.dialogWrapper?.isModalProgress != true }
 
 /** Runs [action] even while a dialog is open. Null when it fails or the event thread does not answer. */
@@ -121,7 +121,7 @@ private suspend fun <T : Any> onEdt(action: () -> T): T? = withTimeoutOrNull(5.s
 }
 
 /** The texts and buttons of a dialog, but nothing that somebody typed into it. */
-private fun content(dialog: Dialog): String {
+internal fun content(dialog: Dialog): String {
     val texts = LinkedHashSet<String>()
     val buttons = LinkedHashSet<String>()
     fun visit(component: Component) {

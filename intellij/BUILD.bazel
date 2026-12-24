@@ -79,6 +79,8 @@ kt_jvm_library(
         "@jvm//:com_jetbrains_intellij_platform_analysis_impl",
         "@jvm//:com_jetbrains_intellij_platform_backend_observation",
         "@jvm//:com_jetbrains_intellij_platform_ide",
+        "@jvm//:com_jetbrains_intellij_platform_ide_core_impl",
+        "@jvm//:com_jetbrains_intellij_platform_ide_impl",
         "@jvm//:com_jetbrains_intellij_platform_project_model_impl",
         "@jvm//:com_jetbrains_intellij_platform_vcs_core",
         "@jvm//:com_jetbrains_intellij_platform_vcs_impl",
@@ -142,13 +144,15 @@ kt_jvm_test(
     deps = ["@jvm//:junit_junit"] + INTELLIJ,
 )
 
+# The parts of the runtime that work without an IDE.
 kt_jvm_test(
     name = "runtime_tests",
     size = "small",
     srcs = glob(["src/runtimeTest/kotlin/**/*.kt"]),
     associates = [":runtime"],
+    jvm_flags = ["-Djava.awt.headless=true"],
     target_compatible_with = _POSIX,
-    test_class = "dev.redvig.runtime.OutputTest",
+    test_class = "dev.redvig.runtime.RuntimeTests",
     deps = ["@jvm//:junit_junit"] + INTELLIJ,
 )
 

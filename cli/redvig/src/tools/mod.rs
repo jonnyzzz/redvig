@@ -55,6 +55,8 @@ pub struct Io<'a> {
     pub stdin: Option<&'a mut dyn Read>,
     pub out: Out<'a>,
     pub err: &'a mut dyn Write,
+    /// Where an answer can hold images, as in an MCP call: PNG in base64.
+    pub images: Option<&'a mut Vec<String>>,
 }
 
 /// The output: stops the work when the reader is gone or has enough.
@@ -64,13 +66,15 @@ pub struct Out<'a> {
     left: usize,
     pub cut: bool,
     closed: bool,
+    /// Why the output could not be written, unless its reader is just gone.
+    pub failed: Option<io::Error>,
     /// Set in an MCP call: the client can cancel it.
     pub cancel: Cancel,
 }
 
 impl<'a> Out<'a> {
     pub fn new(to: &'a mut dyn Write, limit: usize) -> Self {
-        Out { to, left: limit, cut: false, closed: false, cancel: Cancel::default() }
+        Out { to, left: limit, cut: false, closed: false, failed: None, cancel: Cancel::default() }
     }
 
     /// Whether more is wanted.
@@ -81,13 +85,27 @@ impl<'a> Out<'a> {
         let part = &bytes[..bytes.len().min(self.left)];
         self.cut = part.len() < bytes.len();
         self.left -= part.len();
-        self.closed = self.to.write_all(part).is_err();
+        let written = self.to.write_all(part);
+        self.check(written);
         !self.closed && !self.cut
     }
 
     /// Shows what a slow command printed so far.
     pub fn flush(&mut self) {
-        let _ = self.to.flush();
+        if !self.closed {
+            let flushed = self.to.flush();
+            self.check(flushed);
+        }
+    }
+
+    fn check(&mut self, result: io::Result<()>) {
+        if let Err(e) = result {
+            self.closed = true;
+            // `redvig rg ... | head` ends this way, and that is fine.
+            if e.kind() != io::ErrorKind::BrokenPipe {
+                self.failed = Some(e);
+            }
+        }
     }
 
     pub fn line(&mut self, bytes: &[u8]) -> bool {
@@ -184,7 +202,7 @@ const INDEX_HELP: &str = "\
 Usage: index [status|clear] [PATH]
   (none)  bring the index of the Git repository at PATH up to date
   status  the same, and show what differs from the disk
-  clear   delete the index
+  clear   delete the index: redvig's copy of the sources in ~/.redvig/index, not your files
 Searches build and renew the index themselves; this is never required.
 ";
 
@@ -199,6 +217,8 @@ fn index_command(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, 
     let root = git_root(&path).ok_or_else(|| format!("{} is not in a Git repository", path.display()))?;
     let home = cx.home.as_deref().ok_or("the index is off")?;
     if action.as_deref().is_some_and(|a| a == "clear") {
+        // Its files stay mapped, and on Windows undeletable, while it is open here.
+        cx.cache.0.lock().unwrap_or_else(|e| e.into_inner()).remove(root);
         let had = index::clear(home, root).map_err(|e| e.to_string())?;
         io.out.line(if had { b"deleted" } else { b"there was no index" });
         return Ok(0);

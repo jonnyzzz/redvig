@@ -7,7 +7,7 @@ Find copied code in a project, with file and line ranges.
 The inspection `DuplicatedCode` finds duplicates in most languages. Not every IDE has its plugin loaded: without it, this code does
 not compile, and the second example is the way.
 
-```kotlin skip: an IDE without a license may unload the plugin of this inspection
+```kotlin skip: the plugin of this inspection belongs to the Ultimate subscription, and is not always loaded
 import com.intellij.codeInspection.InspectionEngine
 import com.intellij.codeInspection.ex.LocalInspectionToolWrapper
 import com.intellij.openapi.progress.EmptyProgressIndicator

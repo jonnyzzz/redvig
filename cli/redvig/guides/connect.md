@@ -11,7 +11,7 @@ What to do when `redvig ide` does not list your project, and what only the user 
 | No IDE at all | Ask the user which JetBrains IDE they want. Then `redvig ide download`, which gets it from JetBrains |
 | An installed IDE without the plugin | `redvig ide install`. If the IDE runs, ask the user to restart it |
 | An installed IDE with the plugin, not running | `redvig ide start`, or ask the user to start it |
-| A running IDE without your project | `redvig ide open DIR`. The user answers what the IDE asks, such as whether to trust the project |
+| A running IDE without your project | `redvig ide open DIR`. It ends with `opened: project NAME`, or with a question of the IDE that the user must answer, such as whether to trust the project |
 | Your project | You are connected: `ide guide start` |
 
 `redvig help ide` has the arguments. The plugin needs an IDE of version 2026.1 or later.

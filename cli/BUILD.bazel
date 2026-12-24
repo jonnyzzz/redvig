@@ -237,6 +237,17 @@ rust_test(
     },
 )
 
+# `redvig ide` screenshots, input, and opening projects, against a socket that answers like the plugin.
+rust_test(
+    name = "ide_screen_test",
+    srcs = ["redvig/tests/ide_screen.rs"],
+    crate_root = "redvig/tests/ide_screen.rs",
+    crate_name = "redvig_ide_screen_test",
+    data = [":redvig"],
+    deps = ["@crates//:serde_json", "@rules_rust//rust/runfiles"],
+    env = {"REDVIG_BIN": "$(rlocationpath :redvig)"},
+)
+
 # Build the binary for the static musl platform matching this host's CPU, and
 # verify it: statically linked, runs on stock Linux distributions (alpine,
 # debian, fedora). Builds the musl binary via a platform transition so the
