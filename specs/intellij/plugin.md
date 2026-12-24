@@ -159,11 +159,11 @@ the permissions of the socket.
 
 ## Tests in a real IDE
 
-`.github/workflows/ide.yml` runs `intellij/smoke/smoke.sh` in IntelliJ IDEA under Xvfb, on Linux x64:
+`.github/workflows/ide.yml` runs `intellij/smoke/smoke.sh`, and the check of the [guides](guides.md), in IntelliJ IDEA under Xvfb, on Linux x64:
 
 | When | IDE |
 |---|---|
-| A pull request or a push to `main` that changes `intellij/`, `cli/redvig/src/ide/`, `tools/kotlin/`, or `maven_install.json` | `oldest` and `current` in `intellij/smoke/ides.txt` |
+| A pull request or a push to `main` that changes `intellij/`, `cli/redvig/guides/`, `cli/redvig/src/ide/`, `tools/kotlin/`, or `maven_install.json` | `oldest` and `current` in `intellij/smoke/ides.txt` |
 | Every Monday, and when started by hand | The newest release in [JetBrains' feed](https://data.services.jetbrains.com/products/releases?code=IIU&latest=true&type=release) |
 
 - `intellij/smoke/ides.txt` is the one place with the URLs and SHA-256 hashes. `oldest` is the first release that

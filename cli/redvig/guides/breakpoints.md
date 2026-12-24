@@ -104,16 +104,22 @@ It stops where the exception is thrown, with all values still there. That is oft
 
 ```kotlin
 import com.intellij.xdebugger.XDebuggerManager
+import com.intellij.xdebugger.breakpoints.XBreakpoint
 import com.intellij.xdebugger.breakpoints.XLineBreakpoint
+import com.intellij.xdebugger.impl.breakpoints.XBreakpointUtil
 
-val removeFrom: String? = null   // the end of a path, for example "PoliteGreeter.java"
+val remove: String? = null   // a part of the line that this prints, for example "PoliteGreeter.java"
+
+fun text(b: XBreakpoint<*>) = if (b is XLineBreakpoint<*>) "${b.presentableFilePath}:${b.line + 1}" else XBreakpointUtil.getShortText(b)
 
 val manager = XDebuggerManager.getInstance(project).breakpointManager
-val lines = manager.allBreakpoints.filterIsInstance<XLineBreakpoint<*>>()
-lines.forEach { println("${it.presentableFilePath}:${it.line + 1} ${if (it.isEnabled) "" else "off"} ${it.conditionExpression?.expression.orEmpty()}") }
-if (removeFrom != null) {
-    val ours = lines.filter { it.fileUrl.endsWith(removeFrom) }
+val all = readAction { manager.allBreakpoints.associateWith { text(it) } }
+all.forEach { (b, text) -> println("$text ${if (b.isEnabled) "" else "off"} ${b.conditionExpression?.expression.orEmpty()}") }
+if (remove != null) {
+    val ours = all.filterValues { remove in it }.keys
     withContext(Dispatchers.EDT) { ours.forEach { manager.removeBreakpoint(it) } }
     println("removed ${ours.size}")
 }
 ```
+
+The ones that are off and not in your code, such as "Any exception", belong to the IDE.

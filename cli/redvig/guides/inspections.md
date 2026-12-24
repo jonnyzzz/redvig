@@ -75,6 +75,7 @@ First print the fixes. Then set `apply` to the text of the one that you want.
 
 ```kotlin
 import com.intellij.codeInspection.InspectionEngine
+import com.intellij.codeInspection.ProblemDescriptorUtil
 import com.intellij.codeInspection.ex.LocalInspectionToolWrapper
 import com.intellij.openapi.command.writeCommandAction
 import com.intellij.openapi.progress.EmptyProgressIndicator
@@ -93,8 +94,12 @@ val problems = smartReadAction {
         listOf(tool), file, file.textRange, file.textRange, false, false, true, EmptyProgressIndicator(),
     ) { _, _ -> true }.values.flatten()
 }
-readAction { problems.map { p -> "${p.lineNumber + 1}: ${p.descriptionTemplate} -> ${p.fixes?.joinToString { it.name }}" } }
-    .forEach { println(it) }
+readAction {
+    problems.map { p ->
+        val message = ProblemDescriptorUtil.renderDescriptionMessage(p, p.psiElement, ProblemDescriptorUtil.TRIM_AT_TREE_END)
+        "${p.lineNumber + 1}: $message -> ${p.fixes?.joinToString { it.name }}"
+    }
+}.forEach { println(it) }
 
 if (apply != null) {
     val problem = problems.first()

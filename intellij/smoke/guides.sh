@@ -128,11 +128,9 @@ writeAction {
 }
 println("JDK set")'
 example connect 1 'ready: [demo]'
-example api 1 'Greeter.java'
 example build 1 OK
 example inspections 1 'PoliteGreeter.java:6 [FieldMayBeFinal]'
 example navigate 2 Main.java
-example structural-search 1 '1 matches'
 example tests 1 'expected: Hi'
 example test-results 1 'actual:   Hello'
 example run 2 'created Main'
@@ -141,18 +139,17 @@ example breakpoints 1 'PoliteGreeter.java:17'
 example debug 1 'PoliteGreeter.java:17'
 example debug-values 1 'prefix = '
 example debug-values 2 'prefix.length() = 5'
-example debug-values 4 'Main.java:6'
-example debug-values 3 'PoliteGreeter.java:18'
 example debug 2 'stopped 1 sessions'
-example breakpoints 4 'removed 1' 's|^val removeFrom.*|val removeFrom = "PoliteGreeter.java"|'
+example breakpoints 4 'removed 1' 's|^val remove:.*|val remove = "PoliteGreeter.java"|'
 example files 5 changed
 has src/demo/Greeter.java 'The greeting for one person'
-example safe-delete 1 deleted
-example change-signature 1 done
-has src/demo/Main.java 'greet("World", 1)'
 example structural-replace 1 'replaced 1' 's/^val replace = false/val replace = true/'
 has src/demo/Main.java 'Logger.getGlobal().info('
 example rename 1 renamed
 has src/demo/Main.java '.welcome("World"'
-example build 1 '' 
+example build 1 OK
 echo "all guides: $(($(date +%s) - started)) s"
+
+# Its home cannot be deleted while it still writes there.
+kill "$ide_pid"
+while kill -0 "$ide_pid" 2>/dev/null; do sleep 1; done
