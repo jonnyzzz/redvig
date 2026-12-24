@@ -44,10 +44,15 @@ fn answer(mut stream: UnixStream) {
     let arguments = arguments.join(" ");
     // The JAR.
     stream.read_exact(&mut [0; 3]).unwrap();
-    let png = "iVBORw==";
+    let png = if arguments.contains("arg.window=big") { "iVBO".repeat(50_000) } else { "iVBORw==".into() };
+    if arguments.contains("arg.window=quiet") {
+        // Until the client leaves.
+        let _ = stream.read(&mut [0]);
+        return;
+    }
     let events: Vec<(&str, &str)> = match class {
         "Describe" => vec![("project", "id-1\ndemo\n/demo")],
-        "TakeScreenshot" => vec![("image", png), ("output", &arguments)],
+        "TakeScreenshot" => vec![("image", &png), ("output", &arguments)],
         "SendInput" if arguments.contains("arg.window=gone") => vec![("failed", "no window gone is open")],
         _ => vec![("output", &arguments)],
     };
@@ -133,16 +138,40 @@ fn the_cli_saves_a_screenshot() {
 }
 
 #[test]
-fn mcp_answers_with_the_image() {
-    let ide = Ide::start("mcp");
+fn the_deadline_is_for_the_whole_command() {
+    let ide = Ide::start("late");
+    let start = std::time::Instant::now();
+    let (code, out) = ide.run(&["input", "--window", "quiet", "--timeout", "1", "press:A"]);
+    assert_eq!((code, out.as_str()), (1, "ide: cancelled after 1 s; see --timeout\n"));
+    assert!(start.elapsed().as_secs() < 20);
+    for args in [&["input", "--window", "w-1", "press:A"][..], &["open", "module"], &["windows"], &["screenshot", "a.png"]] {
+        let (code, out) = ide.run(&[args, &["--timeout", "0"]].concat());
+        assert!(code == 2 && out.contains("nothing was run"), "{args:?}: {out}");
+    }
+    assert!(!ide.base.join("a.png").exists());
+}
+
+/// The result of `ide` over MCP.
+fn mcp(ide: &Ide, args: &[&str]) -> Value {
     let mut child = ide.command().arg("mcp").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-    let params = json!({ "name": "ide", "arguments": { "args": ["screenshot"], "cwd": ide.base } });
+    let params = json!({ "name": "ide", "arguments": { "args": args, "cwd": ide.base } });
     let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params });
     writeln!(child.stdin.take().unwrap(), "{request}").unwrap();
     let answer: Value = serde_json::from_slice(&child.wait_with_output().unwrap().stdout).unwrap();
+    answer["result"].clone()
+}
+
+#[test]
+fn mcp_answers_with_the_image() {
+    let ide = Ide::start("mcp");
     let content = json!([
         { "type": "text", "text": "arg.project=id%2D1\n" },
         { "type": "image", "data": "iVBORw==", "mimeType": "image/png" },
     ]);
-    assert_eq!(answer["result"], json!({ "content": content, "isError": false }));
+    assert_eq!(mcp(&ide, &["screenshot"]), json!({ "content": content, "isError": false }));
+
+    // Larger than the limit of the text, which is not for images.
+    let big = mcp(&ide, &["screenshot", "--window", "big"]);
+    assert_eq!(big["content"][0]["text"], "arg.window=big\n");
+    assert_eq!(big["content"][1]["data"].as_str().unwrap().len(), 200_000);
 }

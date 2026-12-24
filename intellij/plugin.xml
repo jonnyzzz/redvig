@@ -9,8 +9,10 @@
     <description><![CDATA[
     <p>redvig gives AI coding agents real IDE tools: the project model, typed refactors, inspections,
     the debugger, and test runs.</p>
-    <p>This plugin opens a local API for the redvig CLI on 127.0.0.1 and writes its address and token
-    to <code>~/.redvig/ide/&lt;pid&gt;.json</code>. See <a href="https://redvig.dev">redvig.dev</a>.</p>
+    <p>This plugin runs code that redvig on this computer sends for your agent, with all the rights of the IDE.
+    It takes only code that redvig signed, over a local socket that only you can open, and opens no network port.
+    <code>~/.redvig/ide/&lt;pid&gt;.json</code> tells redvig where the socket is.
+    See <a href="https://redvig.dev">redvig.dev</a>.</p>
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>

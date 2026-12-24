@@ -205,6 +205,9 @@ logged it, so it does not fail the run. After three, only the number of further 
 
 **Cancelling.** The code is cancelled when the connection closes: after `--timeout`, when the CLI ends or is killed,
 and when an MCP client sends `notifications/cancelled` for the call ([README.md](../cli/README.md) § `redvig mcp`).
+`--timeout` counts from the start of the command: finding the IDE and compiling are part of it. If the time is over
+or the call is cancelled before that is done, the compiler is stopped and nothing is sent. Output that is cut or that
+nobody reads does not cancel the code.
 Cancelling does not close a dialog that is open; the next run reports it.
 
 ## Windows, screenshots, input, and opening projects
@@ -212,6 +215,7 @@ Cancelling does not close a dialog that is open; the next run reports it.
 These actions are the same in the CLI and in the MCP tool `ide`. Each is a class in `redvig-runtime.jar`
 that redvig calls with arguments, so none needs `kotlinc`. They also work while a modal dialog is open.
 They are for what code cannot do, or to see what the user sees; `ide run` is faster and more exact.
+Each takes `--timeout`, for the whole command as in `ide run`; once the time is over, nothing more is sent.
 
 `ide windows` lists the visible windows of every IDE: ID, kind, title, bounds, project, and whether the project
 is still opening or indexing. A `modal dialog` blocks the IDE until somebody answers it. Background tasks follow.
@@ -225,7 +229,7 @@ An ID such as `w-1a2b3c` names the window until it closes; it belongs to one IDE
 - The image has the logical pixels of the window, and at most 2000 on the longer side. Model providers reject
   or shrink larger images. The points of the list and of `ide input` are always those of the image.
 - The CLI writes the PNG to `FILE`, or to a new file that only the user can read, and prints its path. MCP returns
-  an image content item, and writes a file only for `FILE`, or when the PNG has more than 5 MB in base64.
+  an image content item, which the limit of the text does not cut, and writes a file only for `FILE`, or when the PNG has more than 5 MB in base64.
 
 `ide input` sends steps to `--window`, separated by lines, or by commas before the next step. `#` starts a comment.
 

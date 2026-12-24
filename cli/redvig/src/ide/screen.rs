@@ -5,9 +5,9 @@
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Instant, UNIX_EPOCH};
 
-use super::{Module, Project, Running, TIMEOUT, choose, running, stream, value, wire};
+use super::{Module, Project, Running, TIMEOUT, choose, deadline, late, running, stream, value, wire};
 use crate::home;
 use crate::sshsig::base64;
 use crate::tools::{Context, Io, number, text, unsupported};
@@ -15,27 +15,38 @@ use crate::tools::{Context, Io, number, text, unsupported};
 /// Providers refuse a larger image, and with it the whole conversation.
 const MAX_MCP_IMAGE: usize = 5_000_000;
 
-#[derive(Default)]
 struct Options {
     pid: Option<u64>,
     project: Option<String>,
     window: Option<String>,
-    timeout: Option<u64>,
+    timeout: u64,
+    /// Of the whole command.
+    deadline: Instant,
     /// The one positional argument.
     rest: Option<OsString>,
 }
 
-/// `known` are the options of the action.
+impl Options {
+    fn late(&self) -> bool {
+        Instant::now() >= self.deadline
+    }
+}
+
+/// `known` are the options that not every action has.
 fn options(args: Vec<OsString>, known: &[&str]) -> Result<Options, String> {
     use lexopt::Arg::{Long, Value};
-    let mut o = Options::default();
+    let start = deadline(TIMEOUT)?;
+    let mut o = Options { pid: None, project: None, window: None, timeout: TIMEOUT, deadline: start, rest: None };
     let mut parser = lexopt::Parser::from_args(args);
     while let Some(arg) = parser.next().map_err(|e| e.to_string())? {
         match arg {
             Long("pid") => o.pid = Some(number(value(&mut parser)?)?),
             Long("project") if known.contains(&"project") => o.project = Some(text(value(&mut parser)?)?),
             Long("window") if known.contains(&"window") => o.window = Some(text(value(&mut parser)?)?),
-            Long("timeout") if known.contains(&"timeout") => o.timeout = Some(number(value(&mut parser)?)?),
+            Long("timeout") => {
+                o.timeout = number(value(&mut parser)?)?;
+                o.deadline = deadline(o.timeout)?;
+            }
             Value(v) if o.rest.is_none() && known.contains(&"") => o.rest = Some(v),
             other => return Err(unsupported(other)),
         }
@@ -43,10 +54,13 @@ fn options(args: Vec<OsString>, known: &[&str]) -> Result<Options, String> {
     Ok(o)
 }
 
-/// The running IDEs, or the one with `pid`. Never empty.
-fn ides(user: &Path, runtime: &[u8], pid: Option<u64>) -> Result<Vec<Running>, String> {
-    let (mut ides, failed) = running(&user.join(home::HOME_DIR), runtime);
-    ides.retain(|i| pid.is_none_or(|p| p == i.pid));
+/// The running IDEs, or the one with `--pid`. Never empty.
+fn ides(user: &Path, runtime: &[u8], o: &Options) -> Result<Vec<Running>, String> {
+    let (mut ides, failed) = running(&user.join(home::HOME_DIR), runtime, Some(o.deadline));
+    if o.late() {
+        return Err(late(o.timeout));
+    }
+    ides.retain(|i| o.pid.is_none_or(|p| p == i.pid));
     if ides.is_empty() && !failed.is_empty() {
         return Err(failed.join("; "));
     }
@@ -56,16 +70,16 @@ fn ides(user: &Path, runtime: &[u8], pid: Option<u64>) -> Result<Vec<Running>, S
     Ok(ides)
 }
 
-fn send(ide: &Running, runtime: &[u8], class: &str, arguments: &[(&str, &str)], io: &mut Io) -> Result<wire::Events, String> {
+/// Runs the action `class`, unless it is too late or cancelled.
+fn send(ide: &Running, runtime: &[u8], class: &str, arguments: &[(&str, &str)], o: &Options, io: &mut Io) -> Result<wire::Events, String> {
+    if o.late() || io.out.cancel.cancelled() {
+        return Err(late(o.timeout));
+    }
     let class = format!("dev.redvig.runtime.{class}");
     let request = wire::Request { pid: ide.pid, class: &class, jars: &[runtime], arguments };
-    let events = wire::send(&ide.socket, &request).map_err(|e| format!("{}: {e}", ide.title()))?;
+    let events = wire::send(&ide.socket, &request, Some(o.deadline)).map_err(|e| format!("{}: {e}", ide.title()))?;
     io.out.cancel.on_cancel(events.closer().map_err(|e| e.to_string())?);
     Ok(events)
-}
-
-fn deadline(timeout: u64) -> Instant {
-    Instant::now() + Duration::from_secs(timeout)
 }
 
 /// The IDE with the window. An ID names a window without its project, so the
@@ -82,10 +96,10 @@ pub fn windows(_: &Context, user: &Path, args: Vec<OsString>, io: &mut Io) -> Re
     let o = options(args, &[])?;
     let runtime = Module::find()?.runtime()?;
     let mut code = 0;
-    for ide in ides(user, &runtime, o.pid)? {
+    for ide in ides(user, &runtime, &o)? {
         io.out.line(format!("pid {}  {}", ide.pid, ide.title()).as_bytes());
-        let events = send(&ide, &runtime, "ListWindows", &[], io)?;
-        code = code.max(stream(events, deadline(TIMEOUT), TIMEOUT, io)?);
+        let events = send(&ide, &runtime, "ListWindows", &[], &o, io)?;
+        code = code.max(stream(events, o.deadline, o.timeout, io)?);
     }
     Ok(code)
 }
@@ -93,20 +107,20 @@ pub fn windows(_: &Context, user: &Path, args: Vec<OsString>, io: &mut Io) -> Re
 pub fn screenshot(cx: &Context, user: &Path, args: Vec<OsString>, io: &mut Io) -> Result<i32, String> {
     let o = options(args, &["window", "project", ""])?;
     let runtime = Module::find()?.runtime()?;
-    let (ide, project) = target(cx, ides(user, &runtime, o.pid)?, &o)?;
+    let (ide, project) = target(cx, ides(user, &runtime, &o)?, &o)?;
     let mut arguments: Vec<(&str, &str)> = project.iter().map(|p| ("project", p.id.as_str())).collect();
     arguments.extend(o.window.iter().map(|w| ("window", w.as_str())));
 
     let mut image = None;
-    let events = send(&ide, &runtime, "TakeScreenshot", &arguments, io)?.filter_map(|event| match event {
+    let events = send(&ide, &runtime, "TakeScreenshot", &arguments, &o, io)?.filter_map(|event| match event {
         Ok(e) if e.kind == "image" => {
             image = Some(e.text);
             None
         }
         other => Some(other),
     });
-    let code = stream(events, deadline(TIMEOUT), TIMEOUT, io)?;
-    let Some(image) = image else { return Ok(code.max(1)) };
+    let code = stream(events, o.deadline, o.timeout, io)?;
+    let Some(image) = image.filter(|_| code == 0) else { return Ok(code.max(1)) };
     deliver(image, o.rest.map(|f| cx.cwd.join(f)), io)?;
     Ok(code)
 }
@@ -120,7 +134,11 @@ fn deliver(image: String, file: Option<PathBuf>, io: &mut Io) -> Result<(), Stri
             Some(path) => std::fs::write(&path, png).map_err(|e| format!("{}: {e}", path.display())).map(|()| path),
             None => temporary(&png).map_err(|e| format!("a temporary file: {e}")),
         }?;
-        io.out.line(format!("image {}", path.display()).as_bytes());
+        let line = format!("image {}", path.display());
+        // The components may have used up the output.
+        if !io.out.line(line.as_bytes()) {
+            let _ = writeln!(io.err, "{line}");
+        }
     }
     match &mut io.images {
         Some(images) if fits => images.push(image),
@@ -146,20 +164,19 @@ pub fn input(cx: &Context, user: &Path, args: Vec<OsString>, io: &mut Io) -> Res
     let window = o.window.as_deref().ok_or("no --window; `ide windows` and `ide screenshot` print the IDs")?;
     let sequence = text(o.rest.clone().ok_or("no input sequence, such as \"click:Left@120,200, type:hello\"")?)?;
     let runtime = Module::find()?.runtime()?;
-    let (ide, _) = target(cx, ides(user, &runtime, o.pid)?, &o)?;
-    let events = send(&ide, &runtime, "SendInput", &[("window", window), ("sequence", &sequence)], io)?;
-    stream(events, deadline(TIMEOUT), TIMEOUT, io)
+    let (ide, _) = target(cx, ides(user, &runtime, &o)?, &o)?;
+    let events = send(&ide, &runtime, "SendInput", &[("window", window), ("sequence", &sequence)], &o, io)?;
+    stream(events, o.deadline, o.timeout, io)
 }
 
 pub fn open(cx: &Context, user: &Path, args: Vec<OsString>, io: &mut Io) -> Result<i32, String> {
-    let o = options(args, &["timeout", ""])?;
-    let path = cx.cwd.join(o.rest.ok_or("no directory to open")?);
+    let o = options(args, &[""])?;
+    let path = cx.cwd.join(o.rest.as_ref().ok_or("no directory to open")?);
     if !path.is_dir() {
         return Err(format!("{} is not a directory", path.display()));
     }
-    let timeout = o.timeout.unwrap_or(TIMEOUT);
     let runtime = Module::find()?.runtime()?;
-    let mut ides = ides(user, &runtime, o.pid)?;
+    let mut ides = ides(user, &runtime, &o)?;
     if ides.len() > 1 {
         // The one that has the project open already, if any.
         let real = |p: &Path| p.canonicalize().ok();
@@ -171,6 +188,6 @@ pub fn open(cx: &Context, user: &Path, args: Vec<OsString>, io: &mut Io) -> Resu
         }
     }
     let path = path.to_str().ok_or("the path is not UTF-8")?;
-    let events = send(&ides[0], &runtime, "OpenProject", &[("path", path)], io)?;
-    stream(events, deadline(timeout), timeout, io)
+    let events = send(&ides[0], &runtime, "OpenProject", &[("path", path)], &o, io)?;
+    stream(events, o.deadline, o.timeout, io)
 }

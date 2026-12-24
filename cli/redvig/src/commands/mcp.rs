@@ -195,8 +195,8 @@ fn list_tools() -> Vec<Value> {
                 },
                 "required": ["args"],
             },
-            // `index clear` deletes only what redvig can build again. `ide` runs any code.
-            "annotations": { "readOnlyHint": t.name != "ide", "openWorldHint": t.name == "ide" },
+            // `index clear` deletes the index, and `ide` runs any code.
+            "annotations": { "readOnlyHint": !matches!(t.name, "index" | "ide"), "openWorldHint": t.name == "ide" },
         })
     };
     TOOLS.iter().map(describe).collect()
@@ -221,7 +221,7 @@ fn call_tool(params: &Value, index_home: Option<PathBuf>, cache: &Cache, cancel:
         Some(Value::String(s)) if Path::new(s).is_absolute() => PathBuf::from(s),
         Some(_) => return Err("cwd must be an absolute path".into()),
     };
-    let (mut out, mut err, mut images) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut out, mut err, mut images) = (Vec::new(), Log::default(), Vec::new());
     let (code, cut) = match Context::new(&cwd, index_home, cache) {
         Ok(cx) => {
             let mut io = Io { stdin: None, out: Out::new(&mut out, MAX_OUTPUT), err: &mut err, images: Some(&mut images) };
@@ -230,19 +230,11 @@ fn call_tool(params: &Value, index_home: Option<PathBuf>, cache: &Cache, cancel:
             (code, io.out.cut)
         }
         Err(e) => {
-            err = format!("{}: {e}\n", cwd.display()).into_bytes();
+            let _ = writeln!(err, "{}: {e}", cwd.display());
             (2, false)
         }
     };
-    // `ide` reports dialogs and logged exceptions before the error that ended the code.
-    err.truncate(if tool.name == "ide" { MAX_OUTPUT / 3 } else { MAX_OUTPUT / 10 });
-    let mut text = String::from_utf8_lossy(&out).into_owned();
-    if cut {
-        // Whole lines only, unless there is just one.
-        text.truncate(text.rfind('\n').map_or(text.len(), |i| i + 1));
-        text.push_str(&format!("[output cut at {MAX_OUTPUT} bytes: narrow the search, or use -l, -c, or -m]\n"));
-    }
-    text.push_str(&String::from_utf8_lossy(&err));
+    let mut text = answer(&out, cut, &err, tool.name == "ide");
     if text.is_empty() {
         text = if code == 1 { "(no matches)".into() } else { "(no output)".into() };
     }
@@ -251,6 +243,73 @@ fn call_tool(params: &Value, index_home: Option<PathBuf>, cache: &Cache, cancel:
     let mut content = vec![json!({ "type": "text", "text": text })];
     content.extend(images.iter().map(|data| json!({ "type": "image", "data": data, "mimeType": "image/png" })));
     Ok(json!({ "content": content, "isError": failed }))
+}
+
+/// The errors of a call: all of them, or the first and the last ones.
+#[derive(Default)]
+struct Log {
+    bytes: Vec<u8>,
+    dropped: bool,
+}
+
+impl Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.bytes.extend(bytes);
+        if self.bytes.len() > 4 * MAX_OUTPUT {
+            self.bytes.drain(MAX_OUTPUT..self.bytes.len() - MAX_OUTPUT);
+            self.dropped = true;
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Log {
+    /// At most `max` bytes. The last lines say why the command failed, so the middle goes.
+    fn text(&self, max: usize) -> String {
+        let all = String::from_utf8_lossy(&self.bytes);
+        if !self.dropped && all.len() <= max {
+            return all.into_owned();
+        }
+        let marker = "[some errors left out]\n";
+        let half = (max - marker.len() - 1) / 2;
+        let mut head = clip(&all, half).to_string();
+        if !head.ends_with('\n') {
+            head.push('\n');
+        }
+        let tail = &all[all.ceil_char_boundary(all.len() - half)..];
+        // From the start of a line, unless there is just one.
+        let line = tail.find('\n').map_or(0, |i| i + 1);
+        head + marker + if line < tail.len() { &tail[line..] } else { tail }
+    }
+}
+
+/// At most the first `max` bytes: whole lines only, unless there is just one.
+fn clip(text: &str, max: usize) -> &str {
+    let part = &text[..text.floor_char_boundary(max)];
+    part.rfind('\n').map_or(part, |i| &part[..=i])
+}
+
+/// The output and then the errors, in at most `MAX_OUTPUT` bytes; says what was cut.
+fn answer(out: &[u8], cut: bool, err: &Log, ide: bool) -> String {
+    // `ide` reports dialogs and logged exceptions before the error that ended the code.
+    let err = err.text(if ide { MAX_OUTPUT / 3 } else { MAX_OUTPUT / 10 });
+    let out = String::from_utf8_lossy(out);
+    if !cut && out.len() + err.len() <= MAX_OUTPUT {
+        return out.into_owned() + &err;
+    }
+    let hint = if ide { "the code was not stopped by this; print less" } else { "narrow the search, or use -l, -c, or -m" };
+    let marker = format!("[output cut at {MAX_OUTPUT} bytes: {hint}]\n");
+    // The cut may be inside a character.
+    let out = if cut { out.trim_end_matches('\u{FFFD}') } else { &out };
+    let mut text = clip(out, MAX_OUTPUT - err.len() - marker.len() - 1).to_string();
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text + &marker + &err
 }
 
 /// Sends the restart notice: always on stderr, and as an MCP log message
@@ -295,6 +354,46 @@ fn write_frame(stdout: Shared, frame: &Value) {
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    fn log(text: &str) -> Log {
+        let mut log = Log::default();
+        text.as_bytes().chunks(1000).for_each(|c| log.write_all(c).unwrap());
+        log
+    }
+
+    #[test]
+    fn an_answer_is_bounded_and_says_what_is_missing() {
+        let cut = "[output cut at 60000 bytes";
+        assert_eq!(answer(b"a\n", false, &log("e\n"), false), "a\ne\n");
+        let full = "x".repeat(MAX_OUTPUT);
+        assert_eq!(answer(full.as_bytes(), false, &log(""), false), full);
+
+        // Output that fits alone, but not together with the errors.
+        let errors: String = (0..3000).map(|i| format!("cat: missing-{i}\n")).collect();
+        let text = answer("1234567\n".repeat(7000).as_bytes(), false, &log(&errors), false);
+        assert!(text.len() <= MAX_OUTPUT && text.contains(cut));
+        assert!(text.contains("cat: missing-0\n") && text.contains("\n[some errors left out]\ncat: "));
+        assert!(text.ends_with("\ncat: missing-2999\n"));
+        assert!(text.lines().all(|l| l == "1234567" || l.starts_with("cat: missing-") || l.starts_with('[')), "whole lines");
+
+        // Far more errors than are kept, in one line and in characters of several bytes.
+        let text = answer(b"", false, &log(&("é".repeat(500_000) + "\nthe reason\n")), true);
+        assert!(text.len() <= MAX_OUTPUT && text.ends_with("the reason\n") && !text.contains('\u{FFFD}'));
+
+        // One long line, cut inside a character.
+        let line = "é".repeat(MAX_OUTPUT);
+        let text = answer(&line.as_bytes()[..MAX_OUTPUT - 1], true, &log("why\n"), false);
+        assert!(text.len() <= MAX_OUTPUT && text.len() > MAX_OUTPUT - 200 && !text.contains('\u{FFFD}'));
+        assert!(text.contains(cut) && text.ends_with("why\n"));
+    }
+
+    #[test]
+    fn only_tools_that_change_nothing_are_marked_read_only() {
+        for tool in list_tools() {
+            let name = tool["name"].as_str().unwrap();
+            assert_eq!(tool["annotations"]["readOnlyHint"], !matches!(name, "index" | "ide"), "{name}");
+        }
+    }
 
     fn mcp(input: &str) -> String {
         let mut stdin = input.as_bytes();
