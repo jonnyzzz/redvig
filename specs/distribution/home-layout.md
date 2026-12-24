@@ -12,7 +12,7 @@ It is not configurable; tests change `HOME` / `USERPROFILE` instead.
 ├── update/                           update lock, private downloads        written by the binary
 ├── index/                           repository indexes (../cli/search.md)  written by the binary
 ├── logs/                             update logs                            written by the binary
-├── ide/<pid>.json                    port file of each running IDE          written by the IDE plugin
+├── ide/<pid>.json, ide/<pid>.sock    port file and socket of a running IDE  written by the IDE plugin
 └── no-update                         optional: if present, auto-update is off
 ```
 
@@ -24,5 +24,5 @@ It is not configurable; tests change `HOME` / `USERPROFILE` instead.
   module table.
 - Install scripts delete `binaries/.tmp.*` entries older than 24 h. Module directories are never
   deleted in v1. The updater cleans up its own files in `update/` and `logs/` ([updates.md](updates.md)).
-- `ide/` is the IntelliJ plugin's: one port file per IDE process ([plugin.md](../intellij/plugin.md)).
+- `ide/` is the IntelliJ plugin's: a port file and a socket per IDE process ([plugin.md](../intellij/plugin.md)).
 - The product may add its own directories under the home, using names other than these.

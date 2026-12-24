@@ -48,7 +48,7 @@ dist/install/                   install.sh / install.ps1 templates, the module t
 licenses/                       one CycloneDX file per third-party component + the licenses:*_test checks
 maven_install.json              Maven jars for @jvm, locked with hashes; CI fails when stale
 tools/kotlin/                   Kotlin toolchain: API 2.3 and JVM 21, the oldest IDE the plugin supports
-intellij/                       //intellij:plugin, //intellij:tests
+intellij/                       //intellij:plugin, //intellij:module, //intellij:tests
 ```
 
 | Target | What it does |
@@ -66,7 +66,7 @@ intellij/                       //intellij:plugin, //intellij:tests
 | `//licenses:*_test` (shorthand for the tests in `//licenses`) | The CycloneDX 1.6 schema and required-fields checks on `licenses/*.cdx.json` |
 | `//dist/install:*_test` (shorthand for the tests in `//dist/install`) | The script-lane and lint tests on the rendered scripts (`sh -n`, shellcheck, PSScriptAnalyzer, Docker lanes) |
 | `//intellij:plugin` | The IntelliJ plugin ZIP, `bazel-bin/intellij/redvig-intellij.zip` ([plugin.md](../intellij/plugin.md)) |
-| `//intellij:tests` | Plugin tests: port file, HTTP API, posted-JAR execution, and ZIP layout |
+| `//intellij:tests` | Plugin tests: signatures, socket, port file, execution, and ZIP layout |
 
 (The `//licenses:*_test` target lives in the target state here; the `licenses/BUILD.bazel` it needs —
 with an actual `*_test` rule, not just the committed filegroup — lands with the first implementation PR,

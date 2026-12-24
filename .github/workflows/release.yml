@@ -1,6 +1,10 @@
-# The build half of a release (specs/distribution/release-process.md, steps 1 and 2): five archives on a
-# GitHub release, and their hashes as the release record. Nothing reaches users yet: the operator signs the
-# install scripts with tools/release/publish.py, and Pages publishes them.
+# A release, from main to redvig.dev (specs/distribution/release-process.md). It builds the archives and
+# publishes them on a GitHub release, waits for the owner to approve the signing, signs the install scripts,
+# and lands the publication commit, which deploys the site.
+#
+# Two environments hold the private keys, and only runs on main can use them:
+#   release-build   REDVIG_IDE_KEY, compiled into the core
+#   release         REDVIG_RELEASE_KEY, only after @jonnyzzz approves the run
 name: Release
 
 on:
@@ -15,7 +19,7 @@ permissions:
 
 jobs:
   version:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-latest
     outputs:
       suffix: ${{ steps.compute.outputs.suffix }}
@@ -30,9 +34,32 @@ jobs:
           echo "suffix=${suffix}" >> "$GITHUB_OUTPUT"
           echo "version=$(cat cli/VERSION).${suffix}" >> "$GITHUB_OUTPUT"
 
+  intellij:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      FLAGS: --config=ci --//cli:release --//cli:version_suffix=${{ needs.version.outputs.suffix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-cache: true
+          repository-cache: true
+      - name: Build and test the IDE module
+        run: ./bazelw test //intellij:tests $FLAGS && ./bazelw build //intellij:module $FLAGS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: intellij
+          path: bazel-bin/intellij/redvig-intellij-module.zip
+          if-no-files-found: error
+
   build:
     needs: version
     runs-on: ${{ matrix.runner }}
+    environment: release-build
     timeout-minutes: 45
     strategy:
       matrix:
@@ -43,7 +70,7 @@ jobs:
           - { runner: windows-2025, platform: windows-x64, ext: .exe }
           - { runner: windows-11-arm, platform: windows-arm64, ext: .exe }
     env:
-      FLAGS: --config=ci --config=release --//cli:release --//cli:version_suffix=${{ needs.version.outputs.suffix }} ${{ matrix.flags }}
+      FLAGS: --config=ci --config=release --//cli:release --//cli:version_suffix=${{ needs.version.outputs.suffix }} --//cli:ide_key=//cli:release-ide-key.hex ${{ matrix.flags }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -53,6 +80,13 @@ jobs:
           bazelisk-cache: true
           # No disk cache: a release does not reuse outputs of other workflows.
           repository-cache: true
+      - name: Write the IDE signing key
+        shell: bash
+        env:
+          KEY: ${{ secrets.REDVIG_IDE_KEY }}
+        run: |
+          [[ "$KEY" =~ ^[0-9a-f]{64}$ ]] || { echo "REDVIG_IDE_KEY is missing or malformed" >&2; exit 1; }
+          printf '%s\n' "$KEY" > cli/release-ide-key.hex
       - name: Build
         if: runner.os != 'Windows'
         run: ./bazelw build //cli:redvig $FLAGS
@@ -64,6 +98,7 @@ jobs:
         shell: bash
         run: |
           mkdir out && cp bazel-bin/cli/redvig${{ matrix.ext }} out/
+          rm cli/release-ide-key.hex
           test "$(out/redvig${{ matrix.ext }} --version)" = "${{ needs.version.outputs.version }}"
       - uses: actions/upload-artifact@v7
         with:
@@ -72,7 +107,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [version, build]
+    needs: [version, intellij, build]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -82,13 +117,21 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-cache: true
+          repository-cache: true
       - uses: actions/download-artifact@v7
         with:
-          pattern: bin-*
           path: bin
+      - name: The core and the plugin work together
+        run: |
+          chmod +x bin/bin-linux-x64/redvig
+          ./bazelw run --config=ci //intellij:key_check -- "$PWD/bin/bin-linux-x64/redvig" "$PWD/bin/intellij/redvig-intellij-module.zip" release
       - name: Pack the archives and record their hashes
         run: |
           dist/install/release_archives.sh --version "$VERSION" --out-dir "$PWD/archives" --licenses-dir licenses \
+            --intellij "$PWD/bin/intellij/redvig-intellij-module.zip" \
             --binary linux-x64=bin/bin-linux-x64/redvig \
             --binary linux-arm64=bin/bin-linux-arm64/redvig \
             --binary macos-arm64=bin/bin-macos-arm64/redvig \
@@ -96,14 +139,87 @@ jobs:
             --binary windows-arm64=bin/bin-windows-arm64/redvig.exe
           python3 tools/release/make_record.py "$VERSION" archives record
           cat record/modules.json
+      - name: Render the install scripts
+        run: |
+          cp record/version.txt dist/install/release/version.txt
+          cp record/modules.json dist/install/modules.json
+          ./bazelw build --config=ci //dist/install:install_scripts
+          mkdir scripts && cp bazel-bin/dist/install/install.sh bazel-bin/dist/install/install.ps1 scripts/
+          (cd scripts && sha256sum install.*) | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
           name: release-record
           path: record/
           retention-days: 90
+      - uses: actions/upload-artifact@v7
+        with:
+          name: scripts
+          path: scripts/
       - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "v$VERSION" archives/redvig-* --target "$GITHUB_SHA" --title "redvig $VERSION" \
             --notes "Install: \`curl -fsSL https://redvig.dev/install.sh | sh\` on macOS and Linux, \`irm https://redvig.dev/install.ps1 | iex\` on Windows."
+
+  # The only job with the release key. It runs one script of main, and nothing that the build made.
+  sign:
+    needs: publish
+    runs-on: ubuntu-24.04
+    environment: release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: scripts
+          path: scripts
+      - name: Sign the install scripts
+        env:
+          REDVIG_RELEASE_KEY: ${{ secrets.REDVIG_RELEASE_KEY }}
+        run: python3 tools/release/sign.py scripts
+      - uses: actions/upload-artifact@v7
+        with:
+          name: signed
+          path: scripts/
+
+  land:
+    needs: [version, sign]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          # The release check reads the previous release from the history.
+          fetch-depth: 0
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-cache: true
+          repository-cache: true
+      - uses: actions/download-artifact@v7
+        with:
+          path: artifacts
+          pattern: "{release-record,signed}"
+      - name: Make and check the publication commit
+        run: |
+          mv artifacts "$RUNNER_TEMP/release"
+          python3 tools/release/publish.py "$RUNNER_TEMP/release/release-record" "$RUNNER_TEMP/release/signed"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dist/install
+          git commit -m "Publish redvig $VERSION"
+          ./bazelw test --config=ci //website/... //dist/install/... //cli:installgen_unit_tests
+          ./bazelw build --config=ci //cli:installgen
+          tools/release/check.sh bazel-bin/cli/installgen bazel-bin/website/site
+      - name: Land it and deploy the site
+        # A push with the workflow's token starts no other workflow, so Pages is started by name.
+        run: |
+          git push origin HEAD:main
+          gh workflow run pages.yml --ref main

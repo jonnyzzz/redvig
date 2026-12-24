@@ -38,11 +38,15 @@
 
 - The plugin lives in `intellij/`; [specs/intellij/plugin.md](specs/intellij/plugin.md) is its contract
   with the CLI. `./bazelw build //intellij:plugin` builds `bazel-bin/intellij/redvig-intellij.zip`.
-- Keep it minimal. It has a port file (`~/.redvig/ide/<pid>.json`), two endpoints (`GET /ide` and
-  `POST /execute` with a JAR), and the `RedvigScript` API. Prompts, agent tools, and `kotlinc` belong
-  in the CLI. Do not add an MCP server or new endpoints without a reason in the spec.
-- It bundles no libraries: HTTP is the JDK's `com.sun.net.httpserver`, and JSON is a small writer.
-  IntelliJ jars are compile-only. `//intellij:tests` checks that the ZIP holds only our classes.
+- Keep it minimal. It has a port file (`~/.redvig/ide/<pid>.json`), a Unix domain socket that runs JARs which
+  redvig signed, and the `RedvigEntry` API. Prompts, agent tools, and `kotlinc` belong in the CLI. Do not
+  add an HTTP or MCP server, or a new kind of request, to the plugin.
+- Code that redvig runs in the IDE goes into `intellij/src/runtime` (`redvig-runtime.jar`, sent with every request),
+  so it changes without a new plugin.
+- Private keys never go into the repository. The only exception is `intellij/keys/dev.hex`, which release plugins
+  do not trust.
+- It bundles no libraries; JSON is a small writer. IntelliJ jars are compile-only. `//intellij:tests` checks
+  that the ZIP holds only our classes.
 - It supports IntelliJ 2026.1 (build 261) and later. Keep `since-build` in `plugin.xml` and
   `INTELLIJ_BUILD` in `MODULE.bazel` in step.
 

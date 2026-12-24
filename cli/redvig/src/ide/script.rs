@@ -12,10 +12,10 @@ pub const CLASS: &str = "RedvigMain";
 /// scripts in that version of the IDE.
 const IMPORTS: &str = "import com.intellij.openapi.application.*; import com.intellij.openapi.project.*; import kotlinx.coroutines.*; ";
 
-/// The code as the body of `RedvigScript.run`. Every line keeps its number, so
+/// The code as the body of `RedvigScript.script`. Every line keeps its number, so
 /// the compiler's messages point into the agent's code: the head goes on the
 /// first line, and the code's own imports move there.
-pub fn wrap(code: &str, project: bool) -> String {
+pub fn wrap(code: &str) -> String {
     let mut imports = String::from(IMPORTS);
     let mut body = Vec::new();
     let mut top = true;
@@ -30,11 +30,9 @@ pub fn wrap(code: &str, project: bool) -> String {
         top = top && (t.is_empty() || t.starts_with("//"));
         body.push(line);
     }
-    let project = if project { "context.project!!" } else { "context.project" };
-    let api = "dev.redvig.intellij.api";
+    let runtime = "dev.redvig.runtime";
     format!(
-        "{imports}class {CLASS} : {api}.RedvigScript {{ override suspend fun run(context: {api}.RedvigContext) {{ \
-         with<{api}.RedvigContext, Unit>(context) {{ val project = {project}; {}\n}} }} }}\n",
+        "{imports}class {CLASS} : {runtime}.RedvigScript() {{ override suspend fun {runtime}.ScriptContext.script() {{ {}\n}} }}\n",
         body.join("\n")
     )
 }
@@ -118,17 +116,11 @@ mod tests {
     #[test]
     fn wrapping_keeps_line_numbers_and_moves_imports() {
         let code = "// find it\nimport a.b.C // why\nimport d.*;\n\nval x = C()\nprintln(\"import \" + x)";
-        let wrapped = wrap(code, true);
+        let wrapped = wrap(code);
         let lines: Vec<&str> = wrapped.lines().collect();
         assert!(lines[0].starts_with(IMPORTS));
         assert!(lines[0].contains("import a.b.C; import d.*; class RedvigMain"), "{}", lines[0]);
         assert!(lines[0].ends_with("// find it"));
         assert_eq!(lines[1..6], ["", "", "", "val x = C()", "println(\"import \" + x)"]);
-    }
-
-    #[test]
-    fn the_project_is_nullable_only_without_one() {
-        assert!(wrap("", true).contains("val project = context.project!!;"));
-        assert!(wrap("", false).contains("val project = context.project;"));
     }
 }

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Self-test for the release packager: builds 5 dummy binaries in a sandbox,
-# packs them, and asserts the 5 archives carry the binary + THIRD-PARTY-NOTICES.txt,
+# packs them, and asserts the 5 core archives carry the binary + THIRD-PARTY-NOTICES.txt,
 # the rendered scripts land next to the archives, and THIRD-PARTY-NOTICES.txt
 # mentions the bundled and derived-source components (and not build-tool ones).
 #
@@ -36,6 +36,11 @@ mkbin macos-arm64  "$WORK/macos-arm64"
 mkbin windows-x64  "$WORK/windows-x64"
 mkbin windows-arm64 "$WORK/windows-arm64"
 
+mkdir -p "$WORK/ide/redvig/lib"
+echo plugin > "$WORK/ide/redvig/lib/redvig.jar"
+echo runtime > "$WORK/ide/redvig-runtime.jar"
+(cd "$WORK/ide" && zip -q "$WORK/module.zip" redvig/lib/redvig.jar redvig-runtime.jar)
+
 rendered_sh="$WORK/install.sh"
 rendered_ps="$WORK/install.ps1"
 printf '#!/bin/sh\n# fake rendered install.sh\n' > "$rendered_sh"
@@ -50,12 +55,13 @@ mkdir -p "$out_dir"
   --binary macos-arm64="$WORK/macos-arm64" \
   --binary windows-x64="$WORK/windows-x64" \
   --binary windows-arm64="$WORK/windows-arm64" \
+  --intellij "$WORK/module.zip" \
   --rendered-sh "$rendered_sh" \
   --rendered-ps "$rendered_ps"
 
-# 5 archives + install.sh + install.ps1 = 7 entries; exactly 5 redvig-* archives.
+# 5 core archives, and the IDE module twice.
 found=$(find "$out_dir" -maxdepth 1 -name 'redvig-*' | wc -l | tr -d ' ')
-[ "$found" = "5" ] || { echo "FAIL: expected exactly 5 archives, found $found: $(ls -la "$out_dir")" >&2; exit 1; }
+[ "$found" = "7" ] || { echo "FAIL: expected exactly 7 archives, found $found: $(ls -la "$out_dir")" >&2; exit 1; }
 
 for key in linux-x64 linux-arm64 macos-arm64; do
   archive="$out_dir/redvig-$version-$key.tar.gz"
@@ -72,6 +78,12 @@ for key in windows-x64 windows-arm64; do
   expected=$(printf 'THIRD-PARTY-NOTICES.txt\nredvig.exe' | sort)
   [ "$entries" = "$expected" ] || { echo "FAIL: $archive must contain 'redvig.exe' and 'THIRD-PARTY-NOTICES.txt', got: $entries" >&2; exit 1; }
 done
+
+expected=$(printf 'THIRD-PARTY-NOTICES.txt\nredvig-runtime.jar\nredvig/lib/redvig.jar' | sort)
+entries=$(tar -tzf "$out_dir/redvig-intellij-$version.tar.gz" | sort)
+[ "$entries" = "$expected" ] || { echo "FAIL: the IDE module .tar.gz has: $entries" >&2; exit 1; }
+entries=$(python3 -c "import zipfile,sys; print('\n'.join(zipfile.ZipFile(sys.argv[1]).namelist()))" "$out_dir/redvig-intellij-$version.zip" | sort)
+[ "$entries" = "$expected" ] || { echo "FAIL: the IDE module .zip has: $entries" >&2; exit 1; }
 
 # rendered scripts copied next to the archives
 [ -f "$out_dir/install.sh" ] || { echo "FAIL: missing $out_dir/install.sh" >&2; exit 1; }
@@ -104,4 +116,4 @@ rm -rf "$tmp"
 left=$(find "$out_dir" -maxdepth 1 -name '.tmp.*' -print -quit)
 [ -z "$left" ] || { echo "FAIL: staging dirs left behind: $left" >&2; exit 1; }
 
-echo "OK: release packager produced 5 archives + THIRD-PARTY-NOTICES.txt + the rendered scripts"
+echo "OK: release packager produced 7 archives + THIRD-PARTY-NOTICES.txt + the rendered scripts"

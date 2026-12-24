@@ -2,19 +2,23 @@
 
 The plugin is the IDE side of redvig, and it is kept as small as possible. It does three things:
 
-1. It opens an HTTP API on `127.0.0.1`.
-2. It writes a port file so the CLI can find that API.
-3. It runs code that the CLI compiled, inside the IDE.
+1. It listens on a Unix domain socket that only the user can reach.
+2. It writes a port file so that the CLI can find that socket.
+3. It runs JARs that redvig signed, inside the IDE.
 
 Everything else lives in the CLI: the agent-facing tools, prompts and guides, wrapping the agent's code,
-and running `kotlinc`. There is no MCP server in the plugin.
+and running `kotlinc`. The plugin has no HTTP server, no MCP server, and no compiler.
 
 The source is in [intellij/](../../intellij). Build and test it with Bazel:
 
 | Target | What it does |
 |---|---|
 | `//intellij:plugin` | The installable plugin, `bazel-bin/intellij/redvig-intellij.zip` (`redvig/lib/redvig.jar`) |
-| `//intellij:tests` | Port file, JSON, HTTP API, and ZIP layout tests. They need no IDE |
+| `//intellij:module` | What a release ships: the plugin, and `redvig-runtime.jar`, the code that the CLI sends along |
+| `//intellij:tests` | Signature, socket, port file, JSON, and ZIP layout tests. They need no IDE |
+| `//intellij:key_check_test` | The CLI and the plugin of this checkout speak one protocol |
+
+`intellij/smoke/smoke.sh` tests a built redvig and module in a real IDE.
 
 It is compiled against IntelliJ Platform modules from JetBrains' Maven repository (`INTELLIJ_BUILD` in
 `MODULE.bazel`, locked in `maven_install.json`), not a full 1.5 GB IDE. Those jars are compile-only:
@@ -29,8 +33,7 @@ Each IDE process writes `~/.redvig/ide/<pid>.json` (see [home-layout.md](../dist
 {
   "schema": 1,
   "pid": 34827,
-  "url": "http://127.0.0.1:64168/",
-  "token": "<64 hex chars>",
+  "socket": "/Users/me/.redvig/ide/34827.sock",
   "createdAt": "2026-12-17T13:10:18.358652Z",
   "ide": {
     "name": "IntelliJ IDEA",
@@ -43,93 +46,115 @@ Each IDE process writes `~/.redvig/ide/<pid>.json` (see [home-layout.md](../dist
 }
 ```
 
-- The port is chosen by the OS on every start. Read it from `url`; never guess it.
-- The file holds the token, so on POSIX it is mode `0600`. It appears atomically: it is written to
-  `<pid>.json.tmp` and then moved.
-- The plugin deletes its file on exit and when it is unloaded. A crash leaves the file behind, so
-  readers check that `pid` is alive. The next IDE that starts deletes files of dead pids.
+- The socket is `~/.redvig/ide/<pid>.sock`. A socket path has room for about 100 bytes, so under a long
+  home directory it is in a private temporary directory instead. Read it from `socket`; never guess it.
+- On POSIX, the directory is mode `0700`, and the socket and the file are `0600`. On Windows the profile
+  directory keeps other users out. The file holds no secret.
+- The file appears atomically: it is written to `<pid>.json.tmp` and then moved.
+- The plugin deletes both on exit and when it is unloaded. A crash leaves them behind, so
+  readers ignore a file whose socket does not answer. The next IDE that starts deletes files of dead pids.
 - Readers ignore keys they do not know. `schema` changes only for incompatible changes.
-- The API starts when the IDE frame appears, or when the first project opens if there is no frame.
+- The socket opens when the IDE frame appears, or when the first project opens if there is no frame.
 
-## API
+## Request
 
-Every request needs `Authorization: Bearer <token>`; without it the answer is `401`. Errors before a
-stream starts are plain text with `400` (bad request), `404` (unknown endpoint or project), or `405`
-(wrong method). There are two endpoints.
+One connection is one request. The caller sends, in this order:
 
-### `GET /ide`
+| Bytes | Content |
+|---|---|
+| 13 | `redvig-ide-1` and a line feed |
+| 64 | The Ed25519 signature of the header |
+| 4 | The header's length, big-endian, at most 4 MiB |
+| length | The header, UTF-8 text |
+| | The JARs, one after another |
 
-Everything the CLI needs to pick an IDE and project, and to compile code for it:
+The header has one `name=value` per line:
 
-```json
-{
-  "pid": 34827,
-  "ide": { "...": "same as the port file" },
-  "plugin": { "id": "dev.redvig", "version": "0.1.0" },
-  "projects": [ { "id": "<locationHash>", "name": "project2", "path": "/work/project2" } ],
-  "plugins": [ { "id": "com.intellij.java", "name": "Java", "version": "263.8311.190" } ],
-  "classpath": [ "/Applications/IntelliJ IDEA.app/Contents/lib/app.jar", "..." ]
-}
-```
+| Name | Value |
+|---|---|
+| `pid` | The IDE process that this request is for |
+| `time` | Milliseconds since 1970 |
+| `nonce` | Unique for each request |
+| `class` | The class to run |
+| `jar` | `<size> <sha256>`, once for each JAR, at most 256 MiB each |
+| `arg.<name>` | A percent-encoded value for the code |
 
-- `projects[].id` is IntelliJ's `Project.locationHash`, an opaque string that is stable for a project
-  folder. Pass it to `/execute`.
-- `plugins` lists the loaded plugins, so the CLI can choose prompts for the IDE and its languages.
-- `classpath` holds the jars of the platform and every loaded plugin, including their content modules
-  and redvig's own jar. It is the compile classpath for scripts, about 2,000 entries on IntelliJ IDEA.
-  It changes when plugins are loaded or unloaded, so read it again before each compile.
+The plugin runs the code only when all of this holds, and checks it in this order:
 
-### `POST /execute?class=<fqn>[&project=<id>]`
+1. The signature is from one of its keys. It parses nothing of the header before that.
+2. `pid` is its own process.
+3. `time` is within 60 s of the clock, and `nonce` was not seen before.
+4. Each JAR has its signed size and SHA-256.
 
-The request body is a JAR. The plugin saves it, loads `class` from it in a new class loader whose
-parent sees the platform and every plugin, creates one instance with the public no-argument
-constructor, and calls `run`. The class implements:
+It then loads `class` from the JARs in a new class loader whose parent sees the platform and every
+plugin, creates one instance with the public no-argument constructor, and calls `run`:
 
 ```kotlin
 package dev.redvig.intellij.api
 
-interface RedvigScript {
+interface RedvigEntry {
     suspend fun run(context: RedvigContext)   // on Dispatchers.Default
 }
 
 interface RedvigContext {
-    val project: Project?        // from ?project=, or null
-    fun println(value: Any?)     // one "output" event; any thread
+    val arguments: Map<String, String>        // the arg.<name> values
+    fun send(type: String, text: String)      // one event; any thread
 }
 ```
 
-The answer is `200` with `application/x-ndjson`: one JSON object per line, streamed while the script
-runs.
+This API is all that the plugin and the code share, and it stays this small, so that an installed plugin
+keeps working with a newer redvig.
 
-| Event | Meaning |
+The answer is one JSON object per line, `{"type":"...","text":"..."}`, streamed while the code runs:
+
+| Type | Meaning |
 |---|---|
-| `{"type":"output","text":"..."}` | The script called `println` |
-| `{"type":"heartbeat"}` | Every 10 s while the script runs. Ignore it |
-| `{"type":"done"}` | Last event: the script returned |
-| `{"type":"error","message":"...","stacktrace":"..."}` | Last event: the script threw, could not be loaded, or was cancelled (`stacktrace` may be missing) |
+| `heartbeat` | Every 10 s while the code runs. Ignore it |
+| `done` | Last event: the code returned |
+| `error` | Last event: the code threw, could not be loaded, or was cancelled. `text` has the stack trace |
+| `rejected` | Last event: nothing ran, because a check failed |
+| any other | The code sent it. Readers ignore types that they do not know |
 
-- A stream without `done` or `error` means that the IDE went away.
-- To cancel a script, close the connection. The next write (at the latest the next heartbeat) fails,
-  and the plugin cancels the script's coroutine.
-- The script's class loader stays open after `run` returns, because the script may have registered
-  listeners whose classes load later. Saved JARs are deleted when the IDE exits.
+- An answer without a last event means that the IDE went away.
+- To cancel the code, close the connection. The next write (at the latest the next heartbeat) fails, and
+  the plugin cancels the coroutine.
+- The class loader stays open after `run` returns, because the code may have registered listeners whose
+  classes load later. Saved JARs are deleted when the IDE exits.
 
-## Compiling a script (CLI side, not built yet)
+## Keys
 
-1. Read the port files and pick the IDE. Call `GET /ide` and pick a project.
-2. Wrap the agent's code in a class that implements `RedvigScript`.
-3. Run `kotlinc -classpath <classpath joined> -jdk-home <ide.javaHome> -jvm-target 21 -no-stdlib
-   -no-reflect -d script.jar Script.kt`. The IDE's own Kotlin stdlib and coroutines are on `classpath`.
-   Use a `kotlinc` that reads the IDE's Kotlin metadata (2.4.21 works with 2026.3).
-4. `POST /execute?class=<wrapper class>&project=<id>` with `script.jar`, and stream the events.
+The signature shows that a request comes from redvig, and not from another program of the same user that
+found the socket. It is not a boundary against a determined program of that user: such a program can read
+the private key out of the redvig binary, or run redvig itself. We accept that. Other users are kept out by
+the permissions of the socket.
 
-This was checked by hand against IntelliJ IDEA 2026.3.1. `kotlinc` compiled a script in about 3 s
-against the `/ide` classpath, and `/execute` ran it.
+- A release plugin trusts the four public keys in `intellij/keys/release.pub`. A release of redvig signs with
+  one of them; the other three are there so that a new release can change its key without a new plugin.
+- Any other build also trusts `intellij/keys/dev.pub`, whose private key is `dev.hex` next to it, and
+  such a redvig signs with it. A release plugin does not trust that key.
+- The release workflow passes the private key with `--//cli:ide_key=//cli:release-ide-key.hex`. It is a secret of
+  the `release-build` environment ([release-process.md](../distribution/release-process.md)).
+- Ed25519, because the Java runtime of the supported IDEs has no ML-DSA.
+
+## Running Kotlin (CLI side)
+
+`redvig ide run` and the MCP tool `ide`:
+
+1. Read the port files and send each IDE `dev.redvig.runtime.Describe` from `redvig-runtime.jar`. It answers with
+   the open projects, the loaded plugins, and the classpath: the jars of the platform and of every plugin.
+2. Pick the IDE and the project: `--pid`, `--project`, or the project that contains the current directory.
+3. Wrap the code into the body of `dev.redvig.runtime.RedvigScript.script`. Imports move to the top, and
+   lines keep their numbers, so a compile error names the line that the agent wrote.
+4. Compile it with the `kotlinc` that IntelliJ IDEA ships, in a process of its own, on the IDE's Java runtime.
+   `REDVIG_KOTLINC` names another compiler. Rider and WebStorm ship none; for them redvig uses the one
+   of an installed IntelliJ IDEA.
+5. Sign and send the compiled JAR together with `redvig-runtime.jar`, and stream the `output` events.
+
+`redvig ide install` copies the plugin into the installed IDEs, and an IDE loads it when it starts next.
 
 ## Compared with devrig
 
 devrig (our previous version) ran an MCP server in the IDE, with tool handlers, bundled prompts, an
 in-IDE `kotlinc`, screenshots, dialog handling, and execution storage. redvig keeps only its port-file
 idea and its class loader over all plugins and content modules. The port file moved from
-`~/.mcp-steroid/markers/<pid>.mcp-steroid` to `~/.redvig/ide/<pid>.json`. The HTTP server is the JDK's
-`com.sun.net.httpserver`, which the IDE runtime ships, so the plugin bundles no libraries.
+`~/.mcp-steroid/markers/<pid>.mcp-steroid` to `~/.redvig/ide/<pid>.json`.

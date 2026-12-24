@@ -14,8 +14,10 @@ import java.util.concurrent.ConcurrentHashMap
  * The class loaders of every loaded plugin, the platform's first. Since 2025.3 a plugin is split into
  * content modules, each with its own loader, so those are included too: without them, code that
  * compiles against a content-module class (for example Java PSI search) cannot load it.
+ *
+ * Public for the code of redvig that runs in the IDE: it reports [classpath] to compile against.
  */
-internal object IdeClassLoaders {
+object IdeClassLoaders {
     fun loaders(): List<ClassLoader> =
         PluginManagerCore.loadedPlugins.asSequence()
             .flatMap { plugin ->

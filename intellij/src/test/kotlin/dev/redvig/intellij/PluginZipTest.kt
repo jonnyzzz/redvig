@@ -21,7 +21,7 @@ class PluginZipTest {
                 generateSequence { jar.nextEntry }.map { it.name }.toList()
             }
             assertTrue(entries.toString(), "META-INF/plugin.xml" in entries)
-            assertTrue(entries.toString(), "dev/redvig/intellij/api/RedvigScript.class" in entries)
+            assertTrue(entries.toString(), "dev/redvig/intellij/api/RedvigEntry.class" in entries)
             val xml = ZipInputStream(plugin.getInputStream(plugin.getEntry(files.single()))).use { jar ->
                 generateSequence { jar.nextEntry }.first { it.name == "META-INF/plugin.xml" }
                 jar.readBytes().decodeToString()
@@ -30,6 +30,16 @@ class PluginZipTest {
             assertTrue(xml, "<version>$version</version>" in xml)
             val foreign = entries.filter { it.endsWith(".class") && !it.startsWith("dev/redvig/") }
             assertEquals("classes the IDE already provides", emptyList<String>(), foreign)
+        }
+    }
+
+    @Test
+    fun `the module adds only the runtime`() {
+        ZipFile(System.getProperty("redvig.test.module")).use { module ->
+            assertEquals(
+                setOf("redvig/lib/redvig.jar", "redvig-runtime.jar"),
+                module.entries().asSequence().map { it.name }.toSet(),
+            )
         }
     }
 }

@@ -12,11 +12,10 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.diagnostic.thisLogger
 import com.intellij.openapi.extensions.PluginId
 import com.intellij.openapi.project.Project
-import com.intellij.openapi.project.ProjectManager
+import com.intellij.openapi.util.ShutDownTracker
 import com.intellij.openapi.startup.ProjectActivity
 import java.nio.file.Files
 import java.nio.file.Path
-import java.security.SecureRandom
 import java.time.Instant
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
@@ -27,94 +26,79 @@ import kotlinx.coroutines.withContext
 const val PLUGIN_ID = "dev.redvig"
 
 /**
- * Runs the API ([HttpApi]) and owns the port file ([MarkerFile]) for this IDE process. Starts once,
+ * Opens the [ScriptSocket] and owns the port file ([MarkerFile]) of this IDE process. Starts once,
  * from whichever comes first: the IDE frame or a project opening. Disposing it (IDE exit or plugin
- * unload) stops the API and deletes the port file.
+ * unload) closes the socket and deletes both files.
  */
 @Service(Service.Level.APP)
 class RedvigService(private val scope: CoroutineScope) : Disposable {
     private val log = thisLogger()
-    private var api: HttpApi? = null
+    private var socket: ScriptSocket? = null
     private var marker: MarkerFile? = null
     private var jarDirectory: Path? = null
     private var disposed = false
+    private val atShutdown = Runnable(::close)
 
     @Synchronized
     fun start() {
-        if (api != null || disposed) return
+        if (socket != null || disposed) return
         try {
-            val token = newToken()
-            val jars = Files.createTempDirectory("redvig-scripts-").also { jarDirectory = it }
-            val api = HttpApi(IntelliJBackend, token, scope, jars).also { api = it }
             val pid = ProcessHandle.current().pid()
-            val marker = MarkerFile(redvigHome().resolve("ide"), pid).also { marker = it }
+            val jars = Files.createTempDirectory("redvig-scripts-").also { jarDirectory = it }
+            val directory = privateDirectory(redvigHome().resolve("ide"))
+            val marker = MarkerFile(directory, pid).also { marker = it }
+            // A socket path has room for about 100 bytes, and a home directory can be long.
+            val path = directory.resolve("$pid.sock").takeIf { it.toString().toByteArray().size <= 100 }
+                ?: jars.resolve("s")
+            val requests = RequestReader(RequestReader.builtInKeys(), pid)
+            val socket = ScriptSocket(path, requests, scope, jars, IdeClassLoaders::scriptParent).also { socket = it }
             marker.write(
                 toJson(
                     mapOf(
                         "schema" to 1,
                         "pid" to pid,
-                        "url" to api.url,
-                        "token" to token,
+                        "socket" to socket.path.toString(),
                         "createdAt" to Instant.now().toString(),
                         "ide" to ideInfo(),
                         "plugin" to pluginInfo(),
                     )
                 )
             )
-            log.info("redvig API is at ${api.url}; port file ${marker.file}")
+            // When the process is told to end (SIGTERM, logging out), the IDE does not dispose its services.
+            ShutDownTracker.getInstance().registerShutdownTask(atShutdown)
+            log.info("redvig listens on ${socket.path}; port file ${marker.file}")
         } catch (e: Exception) {
-            log.warn("Failed to start the redvig API", e)
+            log.warn("Failed to start redvig", e)
         }
+    }
+
+    override fun dispose() {
+        ShutDownTracker.getInstance().unregisterShutdownTask(atShutdown)
+        close()
     }
 
     @OptIn(ExperimentalPathApi::class)
     @Synchronized
-    override fun dispose() {
+    private fun close() {
         disposed = true
         runCatching { marker?.delete() }.onFailure { log.warn("Failed to delete the redvig port file", it) }
-        runCatching { api?.close() }
+        runCatching { socket?.close() }
         runCatching { jarDirectory?.deleteRecursively() }
-    }
-
-    private fun newToken(): String {
-        val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
-        return bytes.joinToString("") { "%02x".format(it) }
     }
 }
 
-/** Starts the API when the IDE frame appears, before any project opens. */
+/** Starts redvig when the IDE frame appears, before any project opens. */
 class RedvigAppListener : AppLifecycleListener {
     override fun appFrameCreated(commandLineArgs: MutableList<String>) {
         ApplicationManager.getApplication().executeOnPooledThread { service<RedvigService>().start() }
     }
 }
 
-/** Starts the API when a project opens, for IDEs that start without a frame (for example headless). */
+/** Starts redvig when a project opens, for IDEs that start without a frame (for example headless). */
 class RedvigProjectActivity : ProjectActivity {
     override suspend fun execute(project: Project) {
         withContext(Dispatchers.IO) { service<RedvigService>().start() }
     }
-}
-
-private object IntelliJBackend : ApiBackend {
-    override fun describe(): Map<String, Any?> = mapOf(
-        "pid" to ProcessHandle.current().pid(),
-        "ide" to ideInfo(),
-        "plugin" to pluginInfo(),
-        "projects" to openProjects().map { project ->
-            mapOf("id" to project.locationHash, "name" to project.name, "path" to project.basePath)
-        },
-        "plugins" to PluginManagerCore.loadedPlugins.map { plugin ->
-            mapOf("id" to plugin.pluginId.idString, "name" to plugin.name, "version" to plugin.version)
-        },
-        "classpath" to IdeClassLoaders.classpath().map { it.toString() },
-    )
-
-    override fun findProject(id: String): Project? = openProjects().firstOrNull { it.locationHash == id }
-
-    override fun scriptParentClassLoader(): ClassLoader = IdeClassLoaders.scriptParent()
-
-    private fun openProjects(): List<Project> = ProjectManager.getInstance().openProjects.filter { !it.isDisposed }
 }
 
 private fun ideInfo(): Map<String, Any?> {

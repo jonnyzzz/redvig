@@ -1,15 +1,16 @@
 #!/bin/sh
 # The plugin and `redvig ide` in a real IDE (specs/intellij/plugin.md, § Tests). Linux, under Xvfb.
 #
-# Usage: smoke.sh IDE_DIR REDVIG PLUGIN_JAR
+# Usage: smoke.sh IDE_DIR REDVIG MODULE_ZIP
 # IDE_DIR is an unpacked IntelliJ IDEA. Everything the IDE writes goes to a new, temporary home.
 set -eu
 
-ide=$(cd "$1" && pwd) redvig=$(realpath "$2") jar=$(realpath "$3")
+ide=$(cd "$1" && pwd) redvig=$(realpath "$2") module=$(realpath "$3")
 work=$(mktemp -d)
-export HOME="$work/home one" REDVIG_MODULE_INTELLIJ="$jar"
+export HOME="$work/home one" REDVIG_MODULE_INTELLIJ="$work/module/redvig/lib/redvig.jar"
 unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME
 project="$work/demo"
+unzip -q "$module" -d "$work/module"
 mkdir -p "$HOME" "$project/src/demo" "$project/.idea"
 
 fail() {
@@ -46,8 +47,8 @@ J
 "$redvig" ide install "$ide"
 "$redvig" ide install "$ide" | grep -q 'already up to date' || fail 'a second install changes something'
 
-# No first-run dialogs: they would wait for a user.
-export JAVA_TOOL_OPTIONS='-Djb.privacy.policy.text=<!--999.999--> -Djb.consents.confirmation.enabled=false -Didea.trust.all.projects=true -Dide.show.tips.on.startup.default.value=false -Didea.initially.ask.config=never'
+# No first-run dialogs: they would wait for a user. Java takes the home from the user database, not HOME.
+export JAVA_TOOL_OPTIONS="-Duser.home='$HOME' "'-Djb.privacy.policy.text=<!--999.999--> -Djb.consents.confirmation.enabled=false -Didea.trust.all.projects=true -Dide.show.tips.on.startup.default.value=false -Didea.initially.ask.config=never'
 xvfb-run -a "$ide/bin/idea" "$project" > "$work/ide.out" 2>&1 &
 launcher=$!
 unset JAVA_TOOL_OPTIONS
@@ -69,7 +70,7 @@ echo "the project is open after $(($(date +%s) - started)) s"
 "$redvig" ide
 port=$(ls "$HOME"/.redvig/ide/*.json)
 ide_pid=$(basename "$port" .json)
-[ "$(stat -c %a "$port")" = 600 ] || fail 'the port file is readable by others'
+[ "$(stat -c %a "$HOME/.redvig/ide")" = 700 ] || fail 'others can reach the socket'
 
 # expect NAME CODE TEXT ARG...: `ide run` exits with CODE, and its output has TEXT.
 expect() {
@@ -87,7 +88,6 @@ expect 'an exception has its stack trace' 1 'IllegalStateException: boom' -e 'er
 expect 'long code is cancelled' 1 'cancelled after' --timeout 15 -e 'delay(100000)'
 
 cat > "$work/rename.kt" <<'K'
-import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.psi.search.searches.ReferencesSearch
@@ -100,7 +100,6 @@ val method = smartReadAction(project) {
 println("usages: " + smartReadAction(project) { ReferencesSearch.search(method).findAll().size })
 withContext(Dispatchers.EDT) {
     RenameProcessor(project, method, "welcome", false, false).run()
-    WriteCommandAction.runWriteCommandAction(project) {}
     com.intellij.openapi.fileEditor.FileDocumentManager.getInstance().saveAllDocuments()
 }
 K
@@ -115,9 +114,9 @@ case "$answer" in *'"text":"42\n"'*) echo 'OK: MCP' ;; *) fail "MCP: $answer" ;;
 
 kill "$ide_pid"
 i=0
-while [ -e "$port" ]; do
+while [ -e "$port" ] || [ -e "${port%.json}.sock" ]; do
   i=$((i + 1))
-  [ "$i" -lt 60 ] || fail 'the port file is still there after the IDE ended'
+  [ "$i" -lt 60 ] || fail 'the port file or the socket is still there after the IDE ended'
   sleep 1
 done
-echo 'OK: the port file goes with the IDE'
+echo 'OK: the port file and the socket go with the IDE'

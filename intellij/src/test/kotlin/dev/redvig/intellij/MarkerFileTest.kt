@@ -25,6 +25,7 @@ class MarkerFileTest {
         assertEquals(listOf("$pid.json"), directory.listDirectoryEntries().map { it.name })
         if ("posix" in marker.file.fileSystem.supportedFileAttributeViews()) {
             assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(marker.file)))
+            assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(directory)))
         }
     }
 
@@ -43,10 +44,12 @@ class MarkerFileTest {
         Files.createDirectories(directory)
         val gone = directory.resolve("${Long.MAX_VALUE}.json").apply { writeText("{}") }
         val goneTmp = directory.resolve("${Long.MAX_VALUE}.json.tmp").apply { writeText("{") }
+        val goneSocket = directory.resolve("${Long.MAX_VALUE}.sock").apply { writeText("") }
         val other = directory.resolve("notes.txt").apply { writeText("keep") }
         MarkerFile(directory, pid).write("{}")
         assertFalse(gone.exists())
         assertFalse(goneTmp.exists())
+        assertFalse(goneSocket.exists())
         assertTrue(other.exists())
     }
 }

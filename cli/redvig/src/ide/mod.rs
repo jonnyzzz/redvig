@@ -1,13 +1,13 @@
 //! `redvig ide`: runs Kotlin inside a JetBrains IDE, through the redvig plugin
-//! (specs/intellij/plugin.md). The plugin only offers the API; finding the
-//! IDE, wrapping the code, and compiling it happen here.
+//! (specs/intellij/plugin.md). The plugin only runs JARs that redvig signed;
+//! finding the IDE, wrapping the code, and compiling it happen here.
 
-mod http;
 mod installed;
 mod script;
+mod wire;
 
 use std::ffi::OsString;
-use std::io::{BufRead, Read};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -38,17 +38,18 @@ Example:
 Exit codes: 0 done, 1 the code did not compile or threw, 2 nothing was run.
 ";
 
-/// The plugin sends a heartbeat every 10 s: longer silence means it is gone.
-const SILENCE: Duration = Duration::from_secs(45);
 const TIMEOUT: u64 = 600;
+const DESCRIBE: &str = "dev.redvig.runtime.Describe";
 
-/// A running IDE that answers.
+/// A running IDE with the plugin.
 struct Running {
     pid: u64,
-    url: String,
-    token: String,
-    /// The answer of `GET /ide`.
-    info: Value,
+    socket: PathBuf,
+    /// The port file.
+    port: Value,
+    projects: Vec<Project>,
+    /// What to compile against.
+    classpath: Vec<String>,
 }
 
 struct Project {
@@ -57,51 +58,82 @@ struct Project {
     path: PathBuf,
 }
 
+/// The parts of the `intellij` module (specs/distribution/modules.md).
+struct Module {
+    plugin: PathBuf,
+    /// The code that redvig sends along with every request.
+    runtime: PathBuf,
+}
+
+impl Module {
+    fn find() -> Result<Self, String> {
+        let plugin = std::env::var_os("REDVIG_MODULE_INTELLIJ").map(PathBuf::from).filter(|p| p.is_file());
+        // <module>/redvig/lib/redvig.jar and <module>/redvig-runtime.jar
+        let found = plugin.and_then(|plugin| {
+            let runtime = plugin.ancestors().nth(3)?.join("redvig-runtime.jar");
+            runtime.is_file().then_some(Module { plugin, runtime })
+        });
+        found.ok_or_else(|| "this redvig has no IDE plugin: install a release from https://redvig.dev".into())
+    }
+
+    fn runtime(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.runtime).map_err(|e| format!("{}: {e}", self.runtime.display()))
+    }
+}
+
 fn string<'a>(v: &'a Value, pointer: &str) -> &'a str {
     v.pointer(pointer).and_then(Value::as_str).unwrap_or_default()
 }
 
 impl Running {
-    /// From a port file. `None` for a file that a crashed IDE left behind.
-    fn at(file: &Path) -> Option<Self> {
+    /// Asks the IDE of a port file. `None` for a file that a crashed IDE left behind.
+    fn at(file: &Path, runtime: &[u8]) -> Option<Result<Self, String>> {
         let port: Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
         if port.get("schema").and_then(Value::as_u64) != Some(1) {
             return None;
         }
-        let (url, token) = (string(&port, "/url").to_string(), string(&port, "/token").to_string());
-        let mut answer = http::request(&url, &token, "GET", "/ide", b"", SILENCE).ok().filter(|r| r.status == 200)?;
-        let mut body = Vec::new();
-        answer.body.read_to_end(&mut body).ok()?;
-        Some(Running { pid: port.get("pid")?.as_u64()?, url, token, info: serde_json::from_slice(&body).ok()? })
+        let (pid, socket) = (port.get("pid")?.as_u64()?, PathBuf::from(string(&port, "/socket")));
+        let request = wire::Request { pid, class: DESCRIBE, jars: &[runtime], arguments: &[("classpath", "")] };
+        let events = wire::send(&socket, &request).ok()?;
+        let mut ide = Running { pid, socket, port, projects: vec![], classpath: vec![] };
+        for event in events {
+            let event = event.ok()?;
+            match event.kind.as_str() {
+                "project" => {
+                    let mut parts = event.text.splitn(3, '\n').map(str::to_string);
+                    let mut next = || parts.next().unwrap_or_default();
+                    ide.projects.push(Project { id: next(), name: next(), path: next().into() });
+                }
+                "classpath" => ide.classpath.push(event.text),
+                "done" => return Some(Ok(ide)),
+                "rejected" | "error" => {
+                    let why = event.text.lines().next().unwrap_or_default();
+                    return Some(Err(format!("pid {pid}  {}: {why}", ide.title())));
+                }
+                _ => {}
+            }
+        }
+        None
     }
 
     fn title(&self) -> String {
-        let i = &self.info;
+        let i = &self.port;
         format!("{} {} ({})", string(i, "/ide/name"), string(i, "/ide/version"), string(i, "/ide/build"))
     }
-
-    fn projects(&self) -> Vec<Project> {
-        let list = self.info.get("projects").and_then(Value::as_array).into_iter().flatten();
-        list.map(|p| Project {
-            id: string(p, "/id").into(),
-            name: string(p, "/name").into(),
-            path: string(p, "/path").into(),
-        })
-        .collect()
-    }
 }
 
-fn running(home: &Path) -> Vec<Running> {
+/// The IDEs that answer, and why others with the plugin do not work with this redvig.
+fn running(home: &Path, runtime: &[u8]) -> (Vec<Running>, Vec<String>) {
     let files = std::fs::read_dir(home.join("ide")).into_iter().flatten().flatten().map(|e| e.path());
-    let mut found: Vec<Running> =
-        files.filter(|f| f.extension().is_some_and(|e| e == "json")).filter_map(|f| Running::at(&f)).collect();
+    let (mut found, mut failed) = (vec![], vec![]);
+    for ide in files.filter(|f| f.extension().is_some_and(|e| e == "json")).filter_map(|f| Running::at(&f, runtime)) {
+        match ide {
+            Ok(ide) => found.push(ide),
+            Err(why) => failed.push(why),
+        }
+    }
     found.sort_by_key(|r| r.pid);
-    found
-}
-
-/// The plugin's jar of this release, from the launcher (specs/distribution/modules.md).
-fn plugin_jar() -> Option<PathBuf> {
-    std::env::var_os("REDVIG_MODULE_INTELLIJ").map(PathBuf::from).filter(|p| p.is_file())
+    (found, failed)
 }
 
 pub fn ide(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String> {
@@ -119,25 +151,28 @@ pub fn ide(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String
 }
 
 fn list(user: &Path, io: &mut Io) -> Result<i32, String> {
-    let running = running(&user.join(home::HOME_DIR));
-    io.out.line(if running.is_empty() { b"running    no IDE with the redvig plugin" } else { b"running" });
+    let module = Module::find()?;
+    let (running, failed) = running(&user.join(home::HOME_DIR), &module.runtime()?);
+    let none = running.is_empty() && failed.is_empty();
+    io.out.line(if none { b"running    no IDE with the redvig plugin" } else { b"running" });
     for ide in &running {
-        let plugin = string(&ide.info, "/plugin/version");
+        let plugin = string(&ide.port, "/plugin/version");
         io.out.line(format!("  pid {}  {}, plugin {plugin}", ide.pid, ide.title()).as_bytes());
-        for p in ide.projects() {
+        for p in &ide.projects {
             io.out.line(format!("    project {}  {}", p.name, p.path.display()).as_bytes());
         }
     }
-    let ours = plugin_jar();
+    for why in &failed {
+        io.out.line(format!("  {why}").as_bytes());
+    }
     let installed = installed::all(user);
     io.out.line(if installed.is_empty() { b"installed  no JetBrains IDE found" } else { b"installed" });
     for ide in &installed {
-        let plugin = match ide.plugin(ours.as_deref()) {
+        let plugin = match ide.plugin(&module.plugin) {
             _ if !ide.supported => "not supported, needs 2026.1 or later",
             Plugin::Missing => "no plugin, add it with `redvig ide install`",
             Plugin::Current => "plugin up to date",
-            Plugin::Other if ours.is_some() => "plugin of another release, update it with `redvig ide install`",
-            Plugin::Other => "plugin installed",
+            Plugin::Other => "plugin of another release, update it with `redvig ide install`",
         };
         io.out.line(format!("  {} {}  {}: {plugin}", ide.name, ide.version, ide.home.display()).as_bytes());
     }
@@ -145,7 +180,7 @@ fn list(user: &Path, io: &mut Io) -> Result<i32, String> {
 }
 
 fn install(cx: &Context, user: &Path, path: Option<&OsString>, io: &mut Io) -> Result<i32, String> {
-    let ours = plugin_jar().ok_or("this redvig has no plugin: install a release from https://redvig.dev")?;
+    let ours = Module::find()?.plugin;
     let targets = match path {
         Some(p) => {
             let p = cx.cwd.join(p);
@@ -163,7 +198,7 @@ fn install(cx: &Context, user: &Path, path: Option<&OsString>, io: &mut Io) -> R
     let mut code = 0;
     for ide in targets {
         let title = format!("{} {}", ide.name, ide.version);
-        if ide.plugin(Some(&ours)) == Plugin::Current {
+        if ide.plugin(&ours) == Plugin::Current {
             io.out.line(format!("{title}: already up to date").as_bytes());
             continue;
         }
@@ -212,17 +247,20 @@ fn run(cx: &Context, user: &Path, args: Vec<OsString>, io: &mut Io) -> Result<i3
     let code = code.ok_or("no code: pass -e CODE, a file, or - for the input")?;
     let deadline = Instant::now() + Duration::from_secs(timeout);
 
-    let mut ides = running(&user.join(home::HOME_DIR));
+    let module = Module::find()?;
+    let runtime = module.runtime()?;
+    let (mut ides, failed) = running(&user.join(home::HOME_DIR), &runtime);
     ides.retain(|i| pid.is_none_or(|p| p == i.pid));
+    if ides.is_empty() && !failed.is_empty() {
+        return Err(failed.join("; "));
+    }
     let (ide, project) = choose(ides, wanted.as_deref(), &cx.cwd)?;
 
-    let ide_home = Path::new(string(&ide.info, "/ide/home"));
-    let kotlinc = kotlinc(ide_home, user)?;
-    let classpath = ide.info.get("classpath").and_then(Value::as_array).into_iter().flatten();
-    let classpath: Vec<&str> = classpath.filter_map(Value::as_str).collect();
-    let source = script::wrap(&code, project.is_some());
-    let java = Path::new(string(&ide.info, "/ide/javaHome"));
-    let jar = match script::compile(&source, &classpath, &kotlinc, java) {
+    let kotlinc = kotlinc(Path::new(string(&ide.port, "/ide/home")), user)?;
+    let runtime_path = module.runtime.to_string_lossy();
+    let classpath: Vec<&str> = std::iter::once(&*runtime_path).chain(ide.classpath.iter().map(String::as_str)).collect();
+    let java = Path::new(string(&ide.port, "/ide/javaHome"));
+    let jar = match script::compile(&script::wrap(&code), &classpath, &kotlinc, java) {
         Ok(jar) => jar,
         Err(script::Failure::Code(messages)) => {
             let _ = io.err.write_all(messages.as_bytes());
@@ -231,66 +269,50 @@ fn run(cx: &Context, user: &Path, args: Vec<OsString>, io: &mut Io) -> Result<i3
         Err(script::Failure::Other(e)) => return Err(format!("the Kotlin compiler failed: {e}")),
     };
 
-    let mut path = format!("/execute?class={}", script::CLASS);
-    if let Some(p) = &project {
-        path.push_str("&project=");
-        path.extend(p.id.bytes().map(|b| if b.is_ascii_alphanumeric() { char::from(b).to_string() } else { format!("%{b:02X}") }));
-    }
-    let answer = http::request(&ide.url, &ide.token, "POST", &path, &jar, SILENCE);
-    let mut answer = answer.map_err(|e| format!("{}: {e}", ide.title()))?;
-    if answer.status != 200 {
-        let mut why = String::new();
-        let _ = answer.body.read_to_string(&mut why);
-        return Err(format!("{}: {} {why}", ide.title(), answer.status));
-    }
-    stream(answer.body, deadline, timeout, io)
+    let project: Vec<(&str, &str)> = project.iter().map(|p| ("project", p.id.as_str())).collect();
+    let request = wire::Request { pid: ide.pid, class: script::CLASS, jars: &[&jar, &runtime], arguments: &project };
+    let events = wire::send(&ide.socket, &request).map_err(|e| format!("{}: {e}", ide.title()))?;
+    stream(events, deadline, timeout, io)
 }
 
-/// Prints the events of a run. Returning early closes the connection, and the
-/// plugin then cancels the code.
-fn stream(mut events: Box<dyn BufRead>, deadline: Instant, timeout: u64, io: &mut Io) -> Result<i32, String> {
-    let mut line = String::new();
-    loop {
-        line.clear();
+/// Prints the events of a run.
+fn stream(events: wire::Events, deadline: Instant, timeout: u64, io: &mut Io) -> Result<i32, String> {
+    for event in events {
         if Instant::now() >= deadline {
             let _ = writeln!(io.err, "ide: cancelled after {timeout} s; see --timeout");
             return Ok(1);
         }
-        if !matches!(events.read_line(&mut line), Ok(n) if n > 0) {
-            let _ = writeln!(io.err, "ide: the IDE went away while the code ran");
-            return Ok(1);
-        }
-        let event: Value = serde_json::from_str(&line).map_err(|e| format!("the plugin's answer: {e}"))?;
-        match string(&event, "/type") {
+        let Ok(event) = event else { break };
+        match event.kind.as_str() {
             "output" => {
-                if !io.out.line(string(&event, "/text").as_bytes()) {
+                if !io.out.line(event.text.as_bytes()) {
                     // The reader has enough. In MCP that is a cut output, which the answer says.
                     return Ok(0);
                 }
                 io.out.flush();
             }
             "done" => return Ok(0),
-            "error" => {
-                let trace = string(&event, "/stacktrace");
-                let shown = if trace.is_empty() { string(&event, "/message") } else { trace };
-                let _ = writeln!(io.err, "{}", shown.trim_end());
+            "error" | "rejected" => {
+                let _ = writeln!(io.err, "{}", event.text.trim_end());
                 return Ok(1);
             }
             // Heartbeats, and events of a newer plugin.
             _ => {}
         }
     }
+    let _ = writeln!(io.err, "ide: the IDE went away while the code ran");
+    Ok(1)
 }
 
 /// The project named by the user, else the one around the working directory,
 /// else the only one. Never a guess between several.
-fn choose(ides: Vec<Running>, wanted: Option<&str>, cwd: &Path) -> Result<(Running, Option<Project>), String> {
+fn choose(mut ides: Vec<Running>, wanted: Option<&str>, cwd: &Path) -> Result<(Running, Option<Project>), String> {
     if ides.is_empty() {
         return Err("no running IDE with the redvig plugin; see `redvig ide` and `redvig ide install`".into());
     }
     let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
     let mut all: Vec<(usize, Project)> =
-        ides.iter().enumerate().flat_map(|(i, ide)| ide.projects().into_iter().map(move |p| (i, p))).collect();
+        ides.iter_mut().enumerate().flat_map(|(i, ide)| ide.projects.drain(..).map(move |p| (i, p))).collect();
     let open: String = all.iter().map(|(i, p)| format!("\n  pid {} {} {}", ides[*i].pid, p.name, p.path.display())).collect();
     match wanted {
         Some(w) => {
@@ -307,7 +329,6 @@ fn choose(ides: Vec<Running>, wanted: Option<&str>, cwd: &Path) -> Result<(Runni
         }
         None => {}
     }
-    let mut ides = ides;
     match (all.len(), open.is_empty()) {
         (1, _) => {
             let (i, project) = all.remove(0);

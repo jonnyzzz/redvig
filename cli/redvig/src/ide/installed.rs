@@ -58,11 +58,11 @@ impl Installed {
         })
     }
 
-    pub fn plugin(&self, ours: Option<&Path>) -> Plugin {
-        let Ok(there) = fs::read(self.plugins.join(JAR)) else { return Plugin::Missing };
-        match ours.and_then(|p| fs::read(p).ok()) {
-            Some(jar) if jar == there => Plugin::Current,
-            _ => Plugin::Other,
+    pub fn plugin(&self, ours: &Path) -> Plugin {
+        match fs::read(self.plugins.join(JAR)) {
+            Err(_) => Plugin::Missing,
+            Ok(there) if fs::read(ours).is_ok_and(|jar| jar == there) => Plugin::Current,
+            Ok(_) => Plugin::Other,
         }
     }
 
