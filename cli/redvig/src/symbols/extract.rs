@@ -161,12 +161,8 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
                     local(start..end);
                     continue;
                 };
-                // A variable of a function is not a declaration that others can use.
-                let mut up = decls[*decl].1.parent;
-                while up != NONE && decls[up as usize].0.is_none() {
-                    up = decls[up as usize].1.parent;
-                }
-                if *kind == Kind::Variable && up != NONE && decls[up as usize].0.is_some_and(Kind::is_callable) {
+                // A variable in a block is not a declaration that others can use.
+                if *kind == Kind::Variable && innermost(|k| k == Capture::Scope).is_some() {
                     local(start..end);
                     continue;
                 }

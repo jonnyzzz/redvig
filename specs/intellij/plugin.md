@@ -21,6 +21,7 @@ The source is in [intellij/](../../intellij). Build and test it with Bazel:
 | `//intellij:key_check_test` | The CLI and the plugin of this checkout speak one protocol |
 
 `intellij/smoke/smoke.sh` tests a built redvig and module in a real IDE ([below](#tests-in-a-real-ide)).
+`redvig ide guide` has the articles for agents, and `//intellij:guides_smoke` tests their code: [guides.md](guides.md).
 
 It is compiled against IntelliJ Platform modules from JetBrains' Maven repository (`INTELLIJ_BUILD` in
 `MODULE.bazel`, locked in `maven_install.json`), not a full 1.5 GB IDE. Those jars are compile-only:
@@ -301,11 +302,12 @@ It does not start an IDE. When several run, it takes the one that has the projec
 
 ## Tests in a real IDE
 
-`.github/workflows/ide.yml` runs `intellij/smoke/smoke.sh` in IntelliJ IDEA under Xvfb, on Linux x64:
+`.github/workflows/ide.yml` runs `intellij/smoke/smoke.sh`, and the check of the [guides](guides.md), in IntelliJ IDEA
+under Xvfb, on Linux x64:
 
 | When | IDE |
 |---|---|
-| A pull request or a push to `main` that changes `intellij/`, `cli/redvig/src/ide/`, `tools/kotlin/`, or `maven_install.json` | `oldest` and `current` in `intellij/smoke/ides.txt` |
+| A pull request or a push to `main` that changes `intellij/`, `cli/redvig/guides/`, `cli/redvig/src/ide/`, `tools/kotlin/`, or `maven_install.json` | `oldest` and `current` in `intellij/smoke/ides.txt` |
 | Every Monday, and when started by hand | The newest release in [JetBrains' feed](https://data.services.jetbrains.com/products/releases?code=IIU&latest=true&type=release) |
 
 - `intellij/smoke/ides.txt` is the one place with the URLs and SHA-256 hashes. `oldest` is the first release that
