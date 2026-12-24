@@ -76,3 +76,6 @@ which is where ripgrep stops too.
 `//cli:search_test` runs the real binary: `rg` against the pinned ripgrep (`//tools/ripgrep`) with and without
 the index; `grep`, `find`, `sed`, and the others against the system's own on macOS and Linux; the answers after
 each kind of change on the disk; a damaged index; parallel processes; and the MCP tools against the CLI.
+
+[The search benchmark](../../benchmarks/search/README.md) compares output and time with ripgrep on four large
+repositories. It is run by hand; its results are in the repository.

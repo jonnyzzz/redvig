@@ -275,16 +275,26 @@ maven.install(
         "https://repo1.maven.org/maven2",
     ],
 )
+
+# For the runtime: inspections, waiting, dialogs, patches, windows, input, and opening projects. Alone,
+# because compiling against them needs none of the many modules behind them, which are hundreds of MB.
 [
-    # For the runtime: dialogs, windows, input, and opening projects. Alone, because the modules that these need are
-    # hundreds of MB, and compiling against their public classes needs none of them.
     maven.artifact(
         name = "jvm",
-        artifact = artifact,
+        artifact = module,
         exclusions = ["*:*"],
         group = "com.jetbrains.intellij.platform",
         version = INTELLIJ_BUILD,
     )
-    for artifact in ("ide", "ide-core-impl", "ide-impl")
+    for module in [
+        "analysis-impl",
+        "backend-observation",
+        "ide",
+        "ide-core-impl",
+        "ide-impl",
+        "project-model-impl",
+        "vcs-core",
+        "vcs-impl",
+    ]
 ]
 use_repo(maven, "jvm")

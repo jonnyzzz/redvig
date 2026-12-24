@@ -5,6 +5,7 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 #   //intellij:plugin       the installable plugin, bazel-bin/intellij/redvig-intellij.zip
 #   //intellij:module       what a release ships: the plugin, and the code that redvig sends to it
 #   //intellij:tests        socket, signature, port file, JSON, and layout tests (no IDE needed)
+#   //intellij:runtime_tests  tests of the script helpers that need no IDE
 #   //intellij:key_check    checks that a built redvig and a built module fit together
 
 # Compile-only: the IDE provides these at runtime, and the plugin ZIP never contains them.
@@ -74,9 +75,15 @@ kt_jvm_library(
     target_compatible_with = _POSIX,
     deps = [
         ":lib",
+        "@jvm//:com_jetbrains_intellij_platform_analysis",
+        "@jvm//:com_jetbrains_intellij_platform_analysis_impl",
+        "@jvm//:com_jetbrains_intellij_platform_backend_observation",
         "@jvm//:com_jetbrains_intellij_platform_ide",
         "@jvm//:com_jetbrains_intellij_platform_ide_core_impl",
         "@jvm//:com_jetbrains_intellij_platform_ide_impl",
+        "@jvm//:com_jetbrains_intellij_platform_project_model_impl",
+        "@jvm//:com_jetbrains_intellij_platform_vcs_core",
+        "@jvm//:com_jetbrains_intellij_platform_vcs_impl",
     ] + INTELLIJ,
 )
 
@@ -145,7 +152,7 @@ kt_jvm_test(
     associates = [":runtime"],
     jvm_flags = ["-Djava.awt.headless=true"],
     target_compatible_with = _POSIX,
-    test_class = "dev.redvig.runtime.ScreenTest",
+    test_class = "dev.redvig.runtime.RuntimeTests",
     deps = ["@jvm//:junit_junit"] + INTELLIJ,
 )
 
