@@ -56,10 +56,12 @@ fn ides(user: &Path, runtime: &[u8], pid: Option<u64>) -> Result<Vec<Running>, S
     Ok(ides)
 }
 
-fn send(ide: &Running, runtime: &[u8], class: &str, arguments: &[(&str, &str)]) -> Result<wire::Events, String> {
+fn send(ide: &Running, runtime: &[u8], class: &str, arguments: &[(&str, &str)], io: &mut Io) -> Result<wire::Events, String> {
     let class = format!("dev.redvig.runtime.{class}");
     let request = wire::Request { pid: ide.pid, class: &class, jars: &[runtime], arguments };
-    wire::send(&ide.socket, &request).map_err(|e| format!("{}: {e}", ide.title()))
+    let events = wire::send(&ide.socket, &request).map_err(|e| format!("{}: {e}", ide.title()))?;
+    io.out.cancel.on_cancel(events.closer().map_err(|e| e.to_string())?);
+    Ok(events)
 }
 
 fn deadline(timeout: u64) -> Instant {
@@ -82,7 +84,8 @@ pub fn windows(_: &Context, user: &Path, args: Vec<OsString>, io: &mut Io) -> Re
     let mut code = 0;
     for ide in ides(user, &runtime, o.pid)? {
         io.out.line(format!("pid {}  {}", ide.pid, ide.title()).as_bytes());
-        code = code.max(stream(send(&ide, &runtime, "ListWindows", &[])?, deadline(TIMEOUT), TIMEOUT, io)?);
+        let events = send(&ide, &runtime, "ListWindows", &[], io)?;
+        code = code.max(stream(events, deadline(TIMEOUT), TIMEOUT, io)?);
     }
     Ok(code)
 }
@@ -95,7 +98,7 @@ pub fn screenshot(cx: &Context, user: &Path, args: Vec<OsString>, io: &mut Io) -
     arguments.extend(o.window.iter().map(|w| ("window", w.as_str())));
 
     let mut image = None;
-    let events = send(&ide, &runtime, "TakeScreenshot", &arguments)?.filter_map(|event| match event {
+    let events = send(&ide, &runtime, "TakeScreenshot", &arguments, io)?.filter_map(|event| match event {
         Ok(e) if e.kind == "image" => {
             image = Some(e.text);
             None
@@ -144,7 +147,7 @@ pub fn input(cx: &Context, user: &Path, args: Vec<OsString>, io: &mut Io) -> Res
     let sequence = text(o.rest.clone().ok_or("no input sequence, such as \"click:Left@120,200, type:hello\"")?)?;
     let runtime = Module::find()?.runtime()?;
     let (ide, _) = target(cx, ides(user, &runtime, o.pid)?, &o)?;
-    let events = send(&ide, &runtime, "SendInput", &[("window", window), ("sequence", &sequence)])?;
+    let events = send(&ide, &runtime, "SendInput", &[("window", window), ("sequence", &sequence)], io)?;
     stream(events, deadline(TIMEOUT), TIMEOUT, io)
 }
 
@@ -168,5 +171,6 @@ pub fn open(cx: &Context, user: &Path, args: Vec<OsString>, io: &mut Io) -> Resu
         }
     }
     let path = path.to_str().ok_or("the path is not UTF-8")?;
-    stream(send(&ides[0], &runtime, "OpenProject", &[("path", path)])?, deadline(timeout), timeout, io)
+    let events = send(&ides[0], &runtime, "OpenProject", &[("path", path)], io)?;
+    stream(events, deadline(timeout), timeout, io)
 }

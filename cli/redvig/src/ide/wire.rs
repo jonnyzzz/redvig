@@ -42,6 +42,14 @@ pub struct Event {
 /// then cancels the code.
 pub struct Events(BufReader<Stream>);
 
+impl Events {
+    /// Closes the connection from another thread, also while this one waits for an event.
+    pub fn closer(&self) -> io::Result<impl FnOnce() + Send + use<>> {
+        let stream = self.0.get_ref().try_clone()?;
+        Ok(move || drop(stream.shutdown(std::net::Shutdown::Both)))
+    }
+}
+
 pub fn send(socket: &Path, request: &Request) -> io::Result<Events> {
     let mut stream = connect(socket)?;
     stream.set_read_timeout(Some(SILENCE))?;
@@ -177,6 +185,27 @@ mod tests {
         assert_eq!(lines[4], "jar=3 ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
         assert_eq!(lines[5..], ["arg.project=a%20b%0Aclass%3DX"]);
         assert_ne!(header(&request), text);
+    }
+
+    /// Not in the temporary directory of the test: a socket path has room for about 100 bytes.
+    #[cfg(unix)]
+    #[test]
+    fn the_closer_ends_the_connection_while_it_waits() {
+        use std::io::Read;
+        let path = std::path::PathBuf::from(format!("/tmp/redvig-wire-{}.sock", std::process::id()));
+        let server = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let plugin = std::thread::spawn(move || server.accept().unwrap().0.read_to_end(&mut Vec::new()));
+        let mut events = send(&path, &Request { pid: 7, class: "a.B", jars: &[], arguments: &[] }).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let close = events.closer().unwrap();
+        let closing = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            close();
+        });
+        assert!(events.next().is_none());
+        closing.join().unwrap();
+        // The plugin sees the end although `events` still exists.
+        assert!(plugin.join().unwrap().unwrap() > 0);
     }
 
     #[test]

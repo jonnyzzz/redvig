@@ -54,10 +54,11 @@ internal fun targets(): List<Target> {
 internal fun target(id: String): Target =
     targets().firstOrNull { it.id == id } ?: throw Failure("no window $id is open; see `ide windows`")
 
-/** The modal dialog in front. */
+/** The modal dialog in front that waits for an answer. */
 internal fun modalDialog(): Target? {
     val active = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow
-    val dialogs = targets().filter { it.isModal }
+    val waiting = modalDialogs()
+    val dialogs = targets().filter { it.window in waiting }
     return dialogs.firstOrNull { it.window == active } ?: dialogs.lastOrNull()
 }
 

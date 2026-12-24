@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{json, Value};
 
+use crate::cancel::{Calls, Cancel};
 use crate::tools::{self, Cache, Context, Io, Out, TOOLS};
 use crate::updater::Session;
 
@@ -54,10 +55,11 @@ pub fn run_mcp(
         std::thread::spawn(move || session.run(&send_notice, &|line| eprintln!("{line}")));
     }
     let cache = Cache::default();
+    let calls = Calls::default();
     let stdout = Mutex::new(stdout);
     // Each call runs in its own thread, so a long search holds up nothing. At
     // the end of the input the scope waits for the calls that still run.
-    std::thread::scope(|scope| serve(scope, stdin, &stdout, stderr, version, &capabilities, logging, index_home, &cache))
+    std::thread::scope(|scope| serve(scope, stdin, &stdout, stderr, version, &capabilities, logging, index_home, &cache, &calls))
 }
 
 type Shared<'a, 'b> = &'a Mutex<&'b mut (dyn Write + Send)>;
@@ -73,6 +75,7 @@ fn serve<'scope, 'env: 'scope, 'out>(
     logging: bool,
     index_home: Option<PathBuf>,
     cache: &'env Cache,
+    calls: &'env Calls,
 ) -> i32 {
     for line in stdin.lines() {
         let line = match line {
@@ -98,6 +101,9 @@ fn serve<'scope, 'env: 'scope, 'out>(
         };
         if !obj.contains_key("id") {
             // A notification — JSON-RPC forbids replying to it.
+            if frame["method"] == "notifications/cancelled" {
+                calls.cancel(&frame["params"]["requestId"]);
+            }
             continue;
         }
         let id = obj.get("id").cloned().unwrap_or(Value::Null);
@@ -125,11 +131,17 @@ fn serve<'scope, 'env: 'scope, 'out>(
             "tools/call" => {
                 let params = obj.get("params").cloned().unwrap_or(Value::Null);
                 let home = index_home.clone();
+                // Here, not in the thread: the next frame may already cancel the call.
+                let cancel = calls.start(&id);
                 scope.spawn(move || {
                     // A defect in one call must neither end the session nor
                     // leave the client without an answer.
-                    let call = || call_tool(&params, home, cache);
-                    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(call)) {
+                    let call = || call_tool(&params, home, cache, &cancel);
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(call));
+                    calls.end(&id);
+                    match result {
+                        // The client no longer waits for an answer.
+                        _ if cancel.cancelled() => {}
                         Ok(Ok(result)) => write_result(stdout, id, result),
                         Ok(Err(message)) => write_error(stdout, id, -32602, &message),
                         Err(_) => write_error(stdout, id, -32603, "redvig failed inside this call"),
@@ -192,7 +204,7 @@ fn list_tools() -> Vec<Value> {
 
 /// Runs one tool. The error is for a request that names no tool or has wrong
 /// parameters; a command that fails is a result.
-fn call_tool(params: &Value, index_home: Option<PathBuf>, cache: &Cache) -> Result<Value, String> {
+fn call_tool(params: &Value, index_home: Option<PathBuf>, cache: &Cache, cancel: &Cancel) -> Result<Value, String> {
     let name = params.get("name").and_then(Value::as_str).ok_or("the tool name is missing")?;
     let tool = tools::tool(name).ok_or_else(|| format!("unknown tool: {name}"))?;
     let input = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
@@ -213,6 +225,7 @@ fn call_tool(params: &Value, index_home: Option<PathBuf>, cache: &Cache) -> Resu
     let (code, cut) = match Context::new(&cwd, index_home, cache) {
         Ok(cx) => {
             let mut io = Io { stdin: None, out: Out::new(&mut out, MAX_OUTPUT), err: &mut err, images: Some(&mut images) };
+            io.out.cancel = cancel.clone();
             let code = tools::run(tool, &cx, args, &mut io);
             (code, io.out.cut)
         }
@@ -221,7 +234,8 @@ fn call_tool(params: &Value, index_home: Option<PathBuf>, cache: &Cache) -> Resu
             (2, false)
         }
     };
-    err.truncate(MAX_OUTPUT / 10);
+    // `ide` reports dialogs and logged exceptions before the error that ended the code.
+    err.truncate(if tool.name == "ide" { MAX_OUTPUT / 3 } else { MAX_OUTPUT / 10 });
     let mut text = String::from_utf8_lossy(&out).into_owned();
     if cut {
         // Whole lines only, unless there is just one.

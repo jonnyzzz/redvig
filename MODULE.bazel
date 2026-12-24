@@ -276,7 +276,7 @@ maven.install(
     ],
 )
 [
-    # For the runtime: windows, input, and opening projects. Alone, because the modules that these need are
+    # For the runtime: dialogs, windows, input, and opening projects. Alone, because the modules that these need are
     # hundreds of MB, and compiling against their public classes needs none of them.
     maven.artifact(
         name = "jvm",

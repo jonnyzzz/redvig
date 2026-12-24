@@ -24,7 +24,7 @@ are what each command owes.
 | `redvig --help` / `redvig -h` / `redvig help` | none | the usage text on stdout | 0 | The usage lists the commands below |
 | `redvig mcp` | none | MCP frames on stdout, diagnostics on stderr | 0 | stdio MCP server, see below. The only long-lived command |
 | `redvig rg`, `grep`, `find`, `ls`, `cat`, `head`, `tail`, `sed`, `wc`, `index` | as the tool of that name | its result on stdout | as the tool; 2 for an unsupported option | The search and viewing commands, also the MCP tools: [search.md](search.md) |
-| `redvig ide [list]`, `ide install [IDE_PATH]`, `ide run [--project P] [--pid N] [--timeout S] -e CODE \| FILE \| -` | see left | the running IDEs; the installed plugin; what the code prints | 0; 1 the code failed; 2 usage | Runs Kotlin inside a JetBrains IDE, also the MCP tool `ide`: [plugin.md](../intellij/plugin.md) |
+| `redvig ide [list]`, `ide install [IDE_PATH]`, `ide run [--project P] [--pid N] [--timeout S] [--allow-dialogs] -e CODE \| FILE \| -` | see left | the running IDEs; the installed plugin; what the code prints | 0; 1 the code failed; 2 usage | Runs Kotlin inside a JetBrains IDE, also the MCP tool `ide`: [plugin.md](../intellij/plugin.md) |
 | `redvig ide open [--pid N] [--timeout S] DIR`, `ide windows [--pid N]`, `ide screenshot [--window ID \| --project P] [--pid N] [FILE]`, `ide input --window ID [--pid N] SEQUENCE` | see left | the opened project; the windows; the components of a window and the path of its PNG; how many steps were sent | 0; 1 the IDE could not do it, or the project waits for the user to answer a dialog; 2 usage | Over MCP, `screenshot` returns the image itself: [plugin.md](../intellij/plugin.md#windows-screenshots-input-and-opening-projects) |
 | `redvig install redvig` | none | launcher path and the MCP command line on stderr | 0 | the binary-contract, see [../distribution/binary-contract.md](../distribution/binary-contract.md) §2 |
 | `redvig update-run <file>` | internal | nothing on stdout | 0 installed, 3 superseded, 1 failed, 2 skipped | Started by `redvig mcp` as the update supervisor ([../distribution/updates.md](../distribution/updates.md) step 5). Not in the help text |
@@ -42,9 +42,13 @@ The server uses newline-delimited JSON-RPC 2.0 over stdio. Stdout carries only M
   ([../distribution/binary-contract.md](../distribution/binary-contract.md) § 3).
 - `tools/list` → the search and viewing commands ([search.md](search.md)), and `ide`.
 - `tools/call` → runs one of them, in its own thread: a long search delays no other answer.
+- `notifications/cancelled` → stops the call with that `requestId`, which then gets no answer. An `ide` call
+  closes its connection, and the IDE cancels the code
+  ([plugin.md](../intellij/plugin.md) § Dialogs, logged exceptions, and cancelling); a call that still
+  compiles stops after that. A search stops at its next output or group of files.
 - `ping` → `{}`.
 
-Accept `notifications/initialized` silently. Other notifications also receive no response. An
+Accept `notifications/initialized` silently. No notification receives a response. An
 unknown method on a request with an ID gets `-32601`. The process exits `0` on clean stdin EOF.
 Agent registration is a later PR. See
 [../distribution/updates.md](../distribution/updates.md) and
