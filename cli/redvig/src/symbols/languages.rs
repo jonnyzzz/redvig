@@ -51,7 +51,7 @@ pub static LANGUAGES: [Language; 6] = [
     language("go", &["go"], Imports::Directories, Naming::GoMod, tree_sitter_go::LANGUAGE, include_str!("languages/go.scm")),
     language("python", &["py", "pyi"], Imports::Modules, Naming::InitFiles, tree_sitter_python::LANGUAGE, include_str!("languages/python.scm")),
     language("javascript", &["js", "jsx", "mjs", "cjs"], Imports::Modules, Naming::Directory, tree_sitter_javascript::LANGUAGE, include_str!("languages/javascript.scm")),
-    language("rust", &["rs"], Imports::Modules, Naming::Directory, tree_sitter_rust::LANGUAGE, include_str!("languages/rust.scm")),
+    language("rust", &["rs"], Imports::Modules, Naming::Cargo, tree_sitter_rust::LANGUAGE, include_str!("languages/rust.scm")),
 ];
 
 /// What a capture of a query means.
