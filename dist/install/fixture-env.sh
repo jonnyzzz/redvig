@@ -8,7 +8,7 @@
 #   setup_work      - mkdir the work dir, detect the host platform, build the
 #                     fixture archive (host binary), generate the test CA/cert
 #   start_server    - start the fixture HTTPS server (prints the port line via
-#                     the port file)
+#                     the port file; requests.log gets the path of each request)
 #   render_fixtures - write the fixture modules.json + render install.sh/.ps1
 #   teardown        - kill the server and clean the work dir (via the caller's
 #                     trap: this file registers no trap itself)
@@ -112,7 +112,8 @@ port_file = os.path.join(workdir, "port")
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args):
-        pass
+        with open(os.path.join(workdir, "requests.log"), "a") as f:
+            f.write(self.path + "\n")
 
 
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

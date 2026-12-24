@@ -58,6 +58,34 @@ grep -q "ERROR: redvig does not support linux/i386" "$WORK_DIR/unsup.log" \
 unset TAMPER_SHA
 render_fixtures
 
+# -- only the tools the script needs: no unzip, and at first no tar --
+# Wrappers, not links, and each tool gets the caller's PATH back: a developer's shim
+# finds the real tool there. Only the script itself has to see the short PATH.
+tools="$WORK_DIR/tools"
+mkdir "$tools"
+add_tool() { printf '#!/bin/sh\nPATH="%s" exec "%s" "$@"\n' "$PATH" "$(command -v "$1")" > "$tools/$1"; chmod 0755 "$tools/$1"; }
+for tool in uname tr cut awk find mkdir rm mv chmod gzip curl; do add_tool "$tool"; done
+if command -v sha256sum >/dev/null 2>&1; then add_tool sha256sum; else add_tool shasum; fi
+tools_home="$WORK_DIR/tools-home"
+mkdir "$tools_home"
+: > "$WORK_DIR/requests.log"
+if HOME="$tools_home" PATH="$tools" "$WORK_DIR/install.sh" < /dev/null > "$WORK_DIR/no-tar.log" 2>&1; then
+  echo "FAIL: install without tar must not exit 0" >&2
+  exit 1
+fi
+grep -q "required tools are missing: tar - to extract .tar archives" "$WORK_DIR/no-tar.log" \
+  || { echo "FAIL: missing tar did not produce the expected error: $(cat "$WORK_DIR/no-tar.log")" >&2; exit 1; }
+[ ! -s "$WORK_DIR/requests.log" ] || { echo "FAIL: requests without tar: $(cat "$WORK_DIR/requests.log")" >&2; exit 1; }
+[ ! -e "$tools_home/.redvig" ] || { echo "FAIL: missing tar installed something" >&2; exit 1; }
+
+add_tool tar
+HOME="$tools_home" PATH="$tools" "$WORK_DIR/install.sh" < /dev/null > "$WORK_DIR/no-unzip.log" 2>&1 \
+  || { echo "FAIL: install without unzip failed: $(cat "$WORK_DIR/no-unzip.log")" >&2; exit 1; }
+[ "$("$tools_home/.redvig/bin/redvig" --version)" = "$version" ] || { echo "FAIL: no redvig without unzip" >&2; exit 1; }
+# The empty log above means something only if the server logs the archive.
+grep -q "redvig-$version-$PLATFORM.tar.gz" "$WORK_DIR/requests.log" \
+  || { echo "FAIL: the server did not log the archive request" >&2; exit 1; }
+
 # -- concurrent installers: two installs at once, same name, both exit 0 --
 conc_home="$(mktemp -d /tmp/redvig-failure-concurrency.XXXXXX)"
 trap 'teardown; rm -rf "$HOME_DIR" "$unsup_home" "$conc_home" "${fake_home:-}"' EXIT
@@ -98,4 +126,4 @@ grep -q "install redvig" "$WORK_DIR/fake.log" \
 [ ! -e "$fake_home/.redvig/bin/redvig" ] \
   || { echo "FAIL: launcher must not exist after a failing core" >&2; exit 1; }
 
-echo "OK: failure cases passed (bad checksum + unsupported platform + concurrent installers + failing fake core)"
+echo "OK: failure cases passed (bad checksum + unsupported platform + missing tar + no unzip + concurrent installers + failing fake core)"
