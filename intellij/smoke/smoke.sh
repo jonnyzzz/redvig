@@ -48,7 +48,7 @@ J
 "$redvig" ide install "$ide" | grep -q 'already up to date' || fail 'a second install changes something'
 
 # No first-run dialogs: they would wait for a user. Java takes the home from the user database, not HOME.
-export JAVA_TOOL_OPTIONS="-Duser.home='$HOME' "'-Djb.privacy.policy.text=<!--999.999--> -Djb.consents.confirmation.enabled=false -Didea.trust.all.projects=true -Dide.show.tips.on.startup.default.value=false -Didea.initially.ask.config=never'
+export JAVA_TOOL_OPTIONS="-Duser.home='$HOME' "'-Djb.privacy.policy.text=<!--999.999--> -Djb.consents.confirmation.enabled=false -Didea.trust.all.projects=true -Dide.show.tips.on.startup.default.value=false -Didea.initially.ask.config=never -Dllm.show.ai.promotion.window.on.start=false'
 xvfb-run -a "$ide/bin/idea" "$project" > "$work/ide.out" 2>&1 &
 launcher=$!
 unset JAVA_TOOL_OPTIONS
@@ -57,7 +57,8 @@ finish() {
   [ -z "$ide_pid" ] || kill "$ide_pid" 2>/dev/null || true
   kill "$launcher" 2>/dev/null || true
   wait "$launcher" 2>/dev/null || true
-  rm -rf "$work"
+  # Again if needed: the browser processes of the IDE may still write their cache.
+  rm -rf "$work" 2>/dev/null || { sleep 5; rm -rf "$work"; } || echo "left behind: $work" >&2
 }
 trap finish EXIT
 
@@ -267,6 +268,52 @@ exec 3>&-
 wait "$mcp"
 [ "$(cat "$work/mcp.out")" = '{"id":8,"jsonrpc":"2.0","result":{}}' ] || fail "a cancelled call: $(cat "$work/mcp.out")"
 echo 'OK: cancelling a call and killing redvig stop the code'
+
+# act NAME CODE TEXT ARG...: the same for the other actions of `ide`.
+act() {
+  name=$1 code=$2 text=$3 got=0
+  shift 3
+  out=$(cd "$project" && "$redvig" ide "$@" 2>&1) || got=$?
+  [ "$got" = "$code" ] || fail "$name: exit $got, not $code: $out"
+  case "$out" in *"$text"*) echo "OK: $name" ;; *) fail "$name: no '$text' in: $out" ;; esac
+}
+
+act 'the windows' 0 'project demo' windows
+frame=$(echo "$out" | sed -n 's/^  \(w-[0-9a-f]*\)  frame.*project demo.*/\1/p')
+act 'a screenshot has the points of components' 0 'ActionButton "Search Everywhere" @' screenshot "$work/demo.png"
+[ "$(head -c 4 "$work/demo.png" | tail -c 3)" = PNG ] || fail 'the screenshot is not a PNG'
+act 'a wrong window' 1 'no window w-0 is open' screenshot --window w-0
+act 'a wrong step' 1 "bad input step 'jump:1'" input --window "$frame" 'press:ESC, jump:1'
+# Again if needed: the IDE opens a tab of its own, such as "Trial", at any time, and that closes the popup.
+opened='println(com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project).selectedFiles.toList())'
+for try in 1 2 3; do
+  act "keys open a popup, try $try" 0 'sent 4 steps' input --window "$frame" 'press:ESC, delay:300, press:CTRL+N, delay:1500'
+  act 'keys go to the popup' 0 'sent 4 steps' input --window "$frame" 'type:Greeter, delay:2500, press:ENTER, delay:1500'
+  case "$(cd "$project" && "$redvig" ide run -e "$opened" 2>&1)" in *Greeter.java*) break ;; esac
+done
+expect 'the keys opened a file' 0 'Greeter.java' -e "$opened"
+
+# Opening a project. The IDE started without the trust question, so turn it on first.
+act 'an open project' 0 'already open: project demo' open "$project"
+mkdir -p "$work/two" "$work/three"
+echo 'class Two {}' > "$work/two/Two.java"
+act 'opening a project' 0 'opened: project two' open "$work/two"
+expect 'code runs in the new project' 0 "Module: 'two'" --project two \
+  -e 'println(com.intellij.openapi.module.ModuleManager.getInstance(project).modules.toList())'
+expect 'the trust question is on' 0 'true' -e 'println(System.setProperty("idea.trust.all.projects", "false"))'
+act 'opening leaves the trust question to the user' 1 'Ask the user' open "$work/three"
+case "$out" in *"Trust and Open Project 'three'?"*) ;; *) fail "the question is missing: $out" ;; esac
+act 'a screenshot shows the dialog' 0 "Trust and Open Project 'three'?" screenshot "$work/dialog.png"
+# This test is the user here.
+dialog=$(echo "$out" | sed -n 's/^\(w-[0-9a-f]*\)  modal dialog.*/\1/p')
+point=$(echo "$out" | sed -n 's/.*JButton "Trust Project" @\([0-9,]*\)/\1/p')
+act 'a click answers the dialog' 0 'sent 2 steps' input --window "$dialog" "click:Left@$point, delay:3000"
+act 'the project opens after the answer' 0 'project three' windows
+case "$out" in *'modal dialog'*) fail "the dialog is still there: $out" ;; esac
+
+request='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ide","arguments":{"args":["screenshot"],"cwd":"'$project'"}}}'
+answer=$(printf '%s\n' "$request" | REDVIG_NO_UPDATE=1 "$redvig" mcp)
+case "$answer" in *'"data":"iVBOR'*'"mimeType":"image/png"'*) echo 'OK: MCP returns an image' ;; *) fail "MCP: $(echo "$answer" | head -c 1000)" ;; esac
 
 kill "$ide_pid"
 i=0

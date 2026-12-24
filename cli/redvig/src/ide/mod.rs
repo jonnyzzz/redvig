@@ -3,6 +3,7 @@
 //! finding the IDE, wrapping the code, and compiling it happen here.
 
 mod installed;
+mod screen;
 mod script;
 mod wire;
 
@@ -22,12 +23,27 @@ Usage: ide [list]
        ide install [IDE_PATH]
        ide run [--project PATH|NAME] [--pid PID] [--timeout SECONDS]
                [--allow-dialogs] -e CODE | FILE | -
+       ide open [--pid PID] [--timeout SECONDS] DIR
+       ide windows [--pid PID] [--timeout SECONDS]
+       ide screenshot [--window ID | --project PATH|NAME] [--pid PID]
+               [--timeout SECONDS] [FILE]
+       ide input --window ID [--pid PID] [--timeout SECONDS] SEQUENCE
   list     the running IDEs with their open projects, and the installed IDEs
   install  put the redvig plugin into the installed IDEs, or into the one at IDE_PATH;
            the IDE loads it at its next start
   run      compile Kotlin and run it inside the IDE, with all of its API
+  open     open a project directory in a running IDE, and wait until it is open, or until
+           the IDE asks the user something, such as whether to trust the project
+  windows  the visible windows with their IDs, dialogs, indexing, and background tasks
+  screenshot  a PNG of a window, and its components with the points to click. Without
+           --window: the modal dialog in front, else the project's window
+  input    send keys and clicks; for what `run` cannot do, as it depends on the screen.
+           Steps, separated by commas or lines; points are those of the screenshot:
+           click:Left@120,200  click:CTRL+Right@120,200  press:CTRL+SHIFT+A  press:ENTER
+           type:text  delay:500 (ms)  stick:ALT (held until the end)
+           Leave trust, license, and similar questions of the IDE to the user
 
-The code is the body of a suspend function on a background thread. In scope:
+The code of `run` is the body of a suspend function on a background thread. In scope:
   project                             the open project (--project, or the working directory)
   println printJson printCsv printToon printException progress     output
   readAction { } smartReadAction { } writeAction { }               access to PSI and files
@@ -49,7 +65,7 @@ has its title and text. Only a dialog that the code opened is cancelled: ask the
   --allow-dialogs  run in any case and leave dialogs alone, for code that opens and handles its own;
                    never answer an agreement, license, or trust dialog for the user
 Exceptions that the IDE logs meanwhile are printed too; the code may have caused them.
-Exit codes: 0 done, 1 the code did not compile, threw, or was stopped by a dialog, 2 wrong usage or no IDE.
+Exit codes: 0 done, 1 it failed, or the code did not compile, threw, or was stopped by a dialog, 2 wrong usage or no IDE.
 ";
 
 const TIMEOUT: u64 = 600;
@@ -159,6 +175,10 @@ pub fn ide(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String
         "list" if rest.is_empty() => list(&user, io),
         "install" if rest.len() < 2 => install(cx, &user, rest.first(), io),
         "run" => run(cx, &user, rest, io),
+        "open" => screen::open(cx, &user, rest, io),
+        "windows" => screen::windows(cx, &user, rest, io),
+        "screenshot" => screen::screenshot(cx, &user, rest, io),
+        "input" => screen::input(cx, &user, rest, io),
         "list" | "install" => Err("too many arguments; see --help".into()),
         _ => Err(format!("unknown action {action}; see --help")),
     }
@@ -261,8 +281,8 @@ fn run(cx: &Context, user: &Path, args: Vec<OsString>, io: &mut Io) -> Result<i3
         }
     }
     let code = code.ok_or("no code: pass -e CODE, a file, or - for the input")?;
-    let deadline = Instant::now().checked_add(Duration::from_secs(timeout)).ok_or("--timeout is too long")?;
-    let late = || format!("cancelled after {timeout} s, and nothing was run; see --timeout");
+    let deadline = deadline(timeout)?;
+    let late = || late(timeout);
 
     let module = Module::find()?;
     let runtime = module.runtime()?;
@@ -303,12 +323,20 @@ fn run(cx: &Context, user: &Path, args: Vec<OsString>, io: &mut Io) -> Result<i3
     stream(events, deadline, timeout, io)
 }
 
+fn deadline(timeout: u64) -> Result<Instant, String> {
+    Instant::now().checked_add(Duration::from_secs(timeout)).ok_or_else(|| "--timeout is too long".into())
+}
+
+fn late(timeout: u64) -> String {
+    format!("cancelled after {timeout} s, and nothing was run; see --timeout")
+}
+
 /// Prints the events of a run, until it ends. A reader that has enough does not end it: the
 /// code may be in the middle of a refactoring, and its result is reported in any case.
 fn stream(events: impl Iterator<Item = std::io::Result<wire::Event>>, deadline: Instant, timeout: u64, io: &mut Io) -> Result<i32, String> {
     for event in events {
         // The last event may tell how the code ended, also when it comes late.
-        let ended = event.as_ref().is_ok_and(|e| matches!(e.kind.as_str(), "done" | "error" | "rejected"));
+        let ended = event.as_ref().is_ok_and(|e| matches!(e.kind.as_str(), "done" | "error" | "rejected" | "failed"));
         if !ended && Instant::now() >= deadline {
             let _ = writeln!(io.err, "ide: cancelled after {timeout} s; see --timeout");
             return Ok(1);
@@ -325,6 +353,11 @@ fn stream(events: impl Iterator<Item = std::io::Result<wire::Event>>, deadline: 
             "done" => return Ok(0),
             "error" | "rejected" => {
                 let _ = writeln!(io.err, "{}", event.text.trim_end());
+                return Ok(1);
+            }
+            // An action of redvig itself could not do its work.
+            "failed" => {
+                let _ = writeln!(io.err, "ide: {}", event.text);
                 return Ok(1);
             }
             // In MCP the answer comes at the end, where progress says nothing.
@@ -399,7 +432,7 @@ mod tests {
     /// The exit code, whether the output was cut, and the errors.
     fn run(events: &[(&str, &str)], limit: usize) -> (i32, bool, String) {
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let mut io = Io { stdin: None, out: Out::new(&mut out, limit), err: &mut err };
+        let mut io = Io { stdin: None, out: Out::new(&mut out, limit), err: &mut err, images: None };
         let events = events.iter().map(|(kind, text)| Ok(wire::Event { kind: kind.to_string(), text: text.to_string() }));
         let code = stream(events, Instant::now() + Duration::from_secs(60), 60, &mut io).unwrap();
         let cut = io.out.cut;

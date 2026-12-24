@@ -77,9 +77,11 @@ impl Iterator for Events {
     type Item = io::Result<Event>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let wait = patience(self.1).and_then(|p| self.0.get_ref().set_read_timeout(Some(p)));
-        if let Err(e) = wait {
-            return Some(Err(e));
+        match patience(self.1) {
+            // macOS refuses this once the plugin has closed the connection. What it sent can still
+            // be read then, without waiting.
+            Ok(p) => drop(self.0.get_ref().set_read_timeout(Some(p))),
+            Err(e) => return Some(Err(e)),
         }
         let mut line = String::new();
         match self.0.read_line(&mut line) {
@@ -231,6 +233,24 @@ mod tests {
         // Too late: nothing is sent.
         assert!(send(&path, &request, Some(start)).is_err_and(|e| e.kind() == io::ErrorKind::TimedOut));
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn events_can_be_read_after_the_plugin_closed() {
+        let path = std::path::PathBuf::from(format!("/tmp/redvig-closed-{}.sock", std::process::id()));
+        let server = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let request = Request { pid: 7, class: "a.B", jars: &[], arguments: &[] };
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let events = send(&path, &request, Some(deadline)).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let mut plugin = server.accept().unwrap().0;
+        // Linux drops the answer when a socket closes with something unread.
+        assert!(std::io::Read::read(&mut plugin, &mut [0; 4096]).unwrap() > 0);
+        plugin.write_all(b"{\"type\":\"output\"}\n{\"type\":\"done\"}\n").unwrap();
+        drop(plugin);
+        let kinds: Vec<String> = events.map(|e| e.unwrap().kind).collect();
+        assert_eq!(kinds, ["output", "done"]);
     }
 
     #[test]

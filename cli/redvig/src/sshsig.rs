@@ -144,7 +144,7 @@ fn dearmor(armored: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 /// Strict padded base64.
-fn base64(text: &str) -> Result<Vec<u8>, String> {
+pub fn base64(text: &str) -> Result<Vec<u8>, String> {
     let bad = || "bad base64".to_string();
     let bytes = text.as_bytes();
     if bytes.is_empty() || !bytes.len().is_multiple_of(4) {
