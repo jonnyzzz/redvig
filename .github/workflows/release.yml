@@ -139,6 +139,10 @@ jobs:
             --binary windows-arm64=bin/bin-windows-arm64/redvig.exe
           python3 tools/release/make_record.py "$VERSION" archives record
           cat record/modules.json
+      - name: Validate the archives before anything is published
+        run: |
+          ./bazelw build --config=ci //cli:installgen
+          bazel-bin/cli/installgen validate --modules record/modules.json --archives-dir archives --licenses-dir licenses
       - name: Render the install scripts
         run: |
           cp record/version.txt dist/install/release/version.txt

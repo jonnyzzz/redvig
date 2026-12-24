@@ -25,14 +25,14 @@ document.
 | Layer 1b: script lint (`sh -n`) | `./bazelw test //...` and CI, on all five targets | `//dist/install:*_test` |
 | Layer 1b: script lint (shellcheck, PSScriptAnalyzer, the PowerShell parser) | CI only; shellcheck on Linux, PSScriptAnalyzer and the parser check on Windows | `//dist/install:*_test`, tagged `requires-shellcheck` / `requires-pwsh` |
 | Layer 2: Docker lanes (Linux install) | CI only, Linux runners (needs a Docker daemon; each runner runs its native-arch lanes — no QEMU) | `//dist/install:*_test` tagged `requires-docker` |
-| Layer 3: native macOS | Any Mac and CI on macos-15, once [#10](https://github.com/jonnyzzz/redvig/issues/10) lands | untagged `macos`-compatible test targets |
+| Layer 3: native macOS | CI on macos-15, and any Mac with `--config=ci-macos` | `//dist/install:macos_native`, tagged `requires-macos` |
 | Layer 4: native Windows | CI only (windows-2025, windows-11-arm) | `windows`-compatible test targets |
 | Layer 5: release checks | CI only, release workflow | manual Bazel targets tagged `manual` + `requires-network` |
 
 `./bazelw test //...` runs Layer 1 plus the `sh -n` part of Layer 1b on every machine, hermetic and
 cacheable. Shellcheck, PSScriptAnalyzer, and the parser check run in CI where the tools are present;
 the CI configs opt into the tagged lanes supported by their runners. The native macOS and Windows
-lanes are selected by `target_compatible_with`; the Windows ones also need `requires-pwsh`.
+lanes also carry `target_compatible_with`, so no config runs them on another OS.
 
 ## Test seams
 
@@ -69,7 +69,9 @@ Changing `--//cli:version_suffix` or `--//cli:release` leaves the rendered bytes
 `install.sh` is LF-only and `install.ps1` is CRLF-only, also when the templates are checked out with
 the other line endings. `//website:site_test` checks that the served scripts are byte-identical to the
 `render` outputs, that their embedded script IDs recompute, and, once signing lands, that each
-committed signature verifies the served bytes.
+committed signature verifies the served bytes. `//dist/install:release_match_test` requires both
+signatures once a release is recorded, verifies them with the core's built-in keys, and checks that a
+signature of the other script is rejected; before the first release it accepts only an unsigned tree.
 `validate`, run against the
 fixture archives committed under `cli/installgen/testdata/` and the `modules.json` manifest in that
 directory, rejects a wrong size, a wrong SHA-256, a `path` missing from the archive, and a license id
@@ -179,7 +181,8 @@ Files reach containers through `docker cp` or a `docker build` context. The Linu
   accepted, not refused).
 - **Failure cases** (each distro):
   - `wget` only (on alpine, BusyBox `wget` with `curl` absent);
-  - `tar` missing: fails before any download. Installation succeeds without `unzip`;
+  - `tar` missing: fails before any download. Installation succeeds without `unzip`
+    (`//dist/install:failure_test`, on the Linux and macOS hosts, not in a container);
   - a tampered archive, a corrupt archive, and an archive missing `path`: no directory created;
   - a script cut off halfway runs nothing;
   - two installers at once, held at the publish step so both find the target missing: one
@@ -290,7 +293,6 @@ them out of `//...`, and the release workflow is the only runner (its own filter
 - Layer 2 must pass on every PR (CI; needs a Docker daemon).
 - Layers 3 and 4 run on every PR (CI; `target_compatible_with`, one per runner) and must pass before
   merging any change to the templates, the generator, the module table, the core's binary, the updater,
-  or the binary contract. Layer 3 has no tests until [#10](https://github.com/jonnyzzz/redvig/issues/10)
-  lands; from then on it gates the same way. Its tests need only what every Mac has, so they also run
-  on a developer's Mac.
+  or the binary contract. Layer 3 needs only what every Mac has, so it also runs on a developer's Mac
+  with `--config=ci-macos`.
 - Layer 5 must pass for the exact publication commit before Pages deploys the release.
