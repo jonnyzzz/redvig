@@ -1,7 +1,7 @@
 <idea-plugin>
     <id>dev.redvig</id>
     <name>redvig</name>
-    <version>0.1.0</version>
+    <version>@VERSION@</version>
     <vendor url="https://redvig.dev">redvig</vendor>
     <!-- Keep since-build in step with INTELLIJ_BUILD in MODULE.bazel. -->
     <idea-version since-build="261"/>

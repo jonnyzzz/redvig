@@ -3,6 +3,7 @@ package dev.redvig.intellij
 import java.nio.file.Path
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
+import kotlin.io.path.readText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -21,6 +22,12 @@ class PluginZipTest {
             }
             assertTrue(entries.toString(), "META-INF/plugin.xml" in entries)
             assertTrue(entries.toString(), "dev/redvig/intellij/api/RedvigScript.class" in entries)
+            val xml = ZipInputStream(plugin.getInputStream(plugin.getEntry(files.single()))).use { jar ->
+                generateSequence { jar.nextEntry }.first { it.name == "META-INF/plugin.xml" }
+                jar.readBytes().decodeToString()
+            }
+            val version = Path.of(System.getProperty("redvig.test.version")).readText()
+            assertTrue(xml, "<version>$version</version>" in xml)
             val foreign = entries.filter { it.endsWith(".class") && !it.startsWith("dev/redvig/") }
             assertEquals("classes the IDE already provides", emptyList<String>(), foreign)
         }

@@ -1,5 +1,5 @@
 //! `redvig mcp` — the stdio MCP server (specs/cli/README.md §redvig mcp). Its
-//! tools are the search commands of the CLI (specs/cli/search.md).
+//! tools are the search commands of the CLI (specs/cli/search.md) and `ide`.
 //! Newline-delimited JSON-RPC 2.0; stdout carries only frames; diagnostics
 //! go to stderr.
 
@@ -183,8 +183,8 @@ fn list_tools() -> Vec<Value> {
                 },
                 "required": ["args"],
             },
-            // `index clear` deletes only what redvig can build again.
-            "annotations": { "readOnlyHint": true, "openWorldHint": false },
+            // `index clear` deletes only what redvig can build again. `ide` runs any code.
+            "annotations": { "readOnlyHint": t.name != "ide", "openWorldHint": t.name == "ide" },
         })
     };
     TOOLS.iter().map(describe).collect()

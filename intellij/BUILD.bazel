@@ -5,6 +5,12 @@ load("@rules_kotlin//kotlin:jvm.bzl", "kt_jvm_library", "kt_jvm_test")
 #   //intellij:tests        API, port file, JSON, and plugin layout tests (no IDE needed)
 
 # Compile-only: the IDE provides these at runtime, and the plugin ZIP never contains them.
+# One plugin for every OS, so it is built and tested on Linux and macOS only.
+_POSIX = select({
+    "@platforms//os:windows": ["@platforms//:incompatible"],
+    "//conditions:default": [],
+})
+
 INTELLIJ = [
     "@jvm//:com_jetbrains_intellij_platform_core",
     "@jvm//:com_jetbrains_intellij_platform_core_impl",
@@ -14,19 +20,34 @@ INTELLIJ = [
     "@jvm//:org_jetbrains_intellij_deps_kotlinx_kotlinx_coroutines_core_jvm",
 ]
 
+# The plugin has the version of the redvig it ships with (//cli:effective_version).
+genrule(
+    name = "plugin_xml",
+    target_compatible_with = _POSIX,
+    srcs = [
+        "plugin.xml",
+        "//cli:effective_version.txt",
+    ],
+    outs = ["resources/META-INF/plugin.xml"],
+    cmd = "sed \"s/@VERSION@/$$(cat $(location //cli:effective_version.txt))/\" $(location plugin.xml) > $@",
+)
+
 kt_jvm_library(
     name = "lib",
+    target_compatible_with = _POSIX,
     srcs = glob(["src/main/kotlin/**/*.kt"]),
-    resource_strip_prefix = "intellij/src/main/resources",
-    resources = glob(["src/main/resources/**"]),
+    resource_strip_prefix = "intellij/resources",
+    resources = [":plugin_xml"],
     deps = INTELLIJ,
 )
 
 # IntelliJ's plugin layout: <plugin>/lib/*.jar. Only our own classes and plugin.xml go in.
 genrule(
     name = "plugin",
+    target_compatible_with = _POSIX,
     srcs = [":lib.jar"],
     outs = ["redvig-intellij.zip"],
+    visibility = ["//visibility:public"],
     cmd = "$(location @bazel_tools//tools/zip:zipper) c $@ redvig/lib/redvig.jar=$(location :lib.jar)",
     tools = ["@bazel_tools//tools/zip:zipper"],
 )
@@ -34,6 +55,7 @@ genrule(
 # Scripts the tests post to /execute, built into their own JAR as the CLI would.
 kt_jvm_library(
     name = "test_scripts",
+    target_compatible_with = _POSIX,
     testonly = True,
     srcs = glob(["src/testScripts/kotlin/**/*.kt"]),
     deps = [":lib"] + INTELLIJ,
@@ -41,12 +63,15 @@ kt_jvm_library(
 
 kt_jvm_test(
     name = "tests",
+    target_compatible_with = _POSIX,
     srcs = glob(["src/test/kotlin/**/*.kt"]),
     data = [
         ":plugin",
         ":test_scripts.jar",
+        "//cli:effective_version.txt",
     ],
     jvm_flags = [
+        "-Dredvig.test.version=$(rootpath //cli:effective_version.txt)",
         "-Dredvig.test.plugin=$(rootpath :plugin)",
         "-Dredvig.test.scripts=$(rootpath :test_scripts.jar)",
     ],
