@@ -16,6 +16,7 @@ The source is in [intellij/](../../intellij). Build and test it with Bazel:
 | `//intellij:plugin` | The installable plugin, `bazel-bin/intellij/redvig-intellij.zip` (`redvig/lib/redvig.jar`) |
 | `//intellij:module` | What a release ships: the plugin, and `redvig-runtime.jar`, the code that the CLI sends along |
 | `//intellij:tests` | Signature, socket, port file, JSON, and ZIP layout tests. They need no IDE |
+| `//intellij:runtime_tests` | The script helpers that need no IDE |
 | `//intellij:key_check_test` | The CLI and the plugin of this checkout speak one protocol |
 
 `intellij/smoke/smoke.sh` tests a built redvig and module in a real IDE ([below](#tests-in-a-real-ide)).
@@ -113,6 +114,8 @@ The answer is one JSON object per line, `{"type":"...","text":"..."}`, streamed 
 | `done` | Last event: the code returned |
 | `error` | Last event: the code threw, could not be loaded, or was cancelled. `text` has the stack trace |
 | `rejected` | Last event: nothing ran, because a check failed |
+| `output` | Sent by the code: a line for the standard output |
+| `progress`, `warning` | Sent by the code: a line for the standard error. MCP answers leave out `progress` |
 | any other | The code sent it. Readers ignore types that they do not know |
 
 - An answer without a last event means that the IDE went away.
@@ -143,8 +146,9 @@ the permissions of the socket.
 1. Read the port files and send each IDE `dev.redvig.runtime.Describe` from `redvig-runtime.jar`. It answers with
    the open projects, the loaded plugins, and the classpath: the jars of the platform and of every plugin.
 2. Pick the IDE and the project: `--pid`, `--project`, or the project that contains the current directory.
-3. Wrap the code into the body of `dev.redvig.runtime.RedvigScript.script`. Imports move to the top, and
-   lines keep their numbers, so a compile error names the line that the agent wrote.
+3. Wrap the code into the body of `dev.redvig.runtime.RedvigScript.script`, where it has the helpers of
+   [script-api.md](script-api.md) in scope. The class starts behind the last import of the code, on the same
+   line, so compile errors and stack traces name the line that the agent wrote.
 4. Compile it with the `kotlinc` that IntelliJ IDEA ships, in a process of its own, on the IDE's Java runtime.
    `REDVIG_KOTLINC` names another compiler. Rider and WebStorm ship none; for them redvig uses the one
    of an installed IntelliJ IDEA.
@@ -218,7 +222,7 @@ Cancelling does not close a dialog that is open; the next run reports it.
 
 devrig (our previous version) ran an MCP server in the IDE, with tool handlers, bundled prompts, an
 in-IDE `kotlinc`, screenshots, dialog handling, and execution storage. redvig keeps only its port-file
-idea, its class loader over all plugins and content modules, and, in the runtime JAR, its handling of dialogs
-and logged exceptions. devrig closed every modal dialog, also one that a person had open; redvig cancels
-only those of the running code. The port file moved from
+idea, its class loader over all plugins and content modules, and, in the runtime JAR, the helpers of its scripts
+([script-api.md](script-api.md)) and its handling of dialogs and logged exceptions. devrig closed every modal
+dialog, also one that a person had open; redvig cancels only those of the running code. The port file moved from
 `~/.mcp-steroid/markers/<pid>.mcp-steroid` to `~/.redvig/ide/<pid>.json`.
