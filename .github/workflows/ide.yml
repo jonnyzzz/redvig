@@ -52,15 +52,8 @@ jobs:
           repository-cache: true
       - name: Build redvig and the IDE module
         run: ./bazelw build --config=ci //cli:redvig //intellij:module
-      # Only main saves the archives: they are large, and each pull request would save its own copies.
-      - uses: actions/cache/restore@v6
-        id: cache
-        if: matrix.ide != 'newest'
-        with:
-          path: ${{ runner.temp }}/idea.tar.gz
-          key: idea-${{ steps.ide.outputs.sha256 }}
+      # Not cached: a download takes seconds, and restoring a cache of this size takes longer.
       - name: Download the IDE
-        if: steps.cache.outputs.cache-hit != 'true'
         env:
           URL: ${{ steps.ide.outputs.url }}
         run: curl -fsSL --retry 5 -o "$RUNNER_TEMP/idea.tar.gz" "$URL"
@@ -71,11 +64,6 @@ jobs:
           echo "$SHA256  $RUNNER_TEMP/idea.tar.gz" | sha256sum -c
           mkdir "$RUNNER_TEMP/idea"
           tar xzf "$RUNNER_TEMP/idea.tar.gz" -C "$RUNNER_TEMP/idea" --strip-components=1
-      - uses: actions/cache/save@v6
-        if: github.ref == 'refs/heads/main' && matrix.ide != 'newest' && steps.cache.outputs.cache-hit != 'true'
-        with:
-          path: ${{ runner.temp }}/idea.tar.gz
-          key: idea-${{ steps.ide.outputs.sha256 }}
       - name: Test in the IDE
         run: intellij/smoke/smoke.sh "$RUNNER_TEMP/idea" bazel-bin/cli/redvig bazel-bin/intellij/redvig-intellij-module.zip
 
