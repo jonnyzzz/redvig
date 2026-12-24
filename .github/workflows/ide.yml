@@ -36,8 +36,6 @@ jobs:
         ide: ${{ fromJSON(contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) && '["newest"]' || '["oldest", "current"]') }}
     outputs:
       version: ${{ steps.ide.outputs.version }}
-    env:
-      ARCHIVE: ${{ runner.temp }}/idea.tar.gz
     steps:
       - uses: actions/checkout@v7
         with:
@@ -64,14 +62,14 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         env:
           URL: ${{ steps.ide.outputs.url }}
-        run: curl -fsSL --retry 5 -o "$ARCHIVE" "$URL"
+        run: curl -fsSL --retry 5 -o "$RUNNER_TEMP/idea.tar.gz" "$URL"
       - name: Unpack the IDE
         env:
           SHA256: ${{ steps.ide.outputs.sha256 }}
         run: |
-          echo "$SHA256  $ARCHIVE" | sha256sum -c
+          echo "$SHA256  $RUNNER_TEMP/idea.tar.gz" | sha256sum -c
           mkdir "$RUNNER_TEMP/idea"
-          tar xzf "$ARCHIVE" -C "$RUNNER_TEMP/idea" --strip-components=1
+          tar xzf "$RUNNER_TEMP/idea.tar.gz" -C "$RUNNER_TEMP/idea" --strip-components=1
       - name: Test in the IDE
         run: intellij/smoke/smoke.sh "$RUNNER_TEMP/idea" bazel-bin/cli/redvig bazel-bin/intellij/redvig-intellij-module.zip
 
