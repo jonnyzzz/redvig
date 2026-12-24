@@ -41,7 +41,7 @@ Usage: ide [list]
            Steps, separated by commas or lines; points are those of the screenshot:
            click:Left@120,200  click:CTRL+Right@120,200  press:CTRL+SHIFT+A  press:ENTER
            type:text  delay:500 (ms)  stick:ALT (held until the end)
-           Leave trust, license, and similar questions of the IDE to the user
+           It refuses to answer trust, license, and similar questions: ask the user
 
 The code of `run` is the body of a suspend function on a background thread. In scope:
   project                             the open project (--project, or the working directory)

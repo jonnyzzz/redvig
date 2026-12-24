@@ -32,6 +32,18 @@ import kotlin.streams.asSequence
 /** For these a person must decide, even when the code caused them. Words, because the dialogs differ by IDE. */
 private val PERSONAL = Regex("agreement|eula|gdpr|privacy|consent|licen[sc]e|trust|onboarding|firstrun|import.*config", RegexOption.IGNORE_CASE)
 
+/** The same by title, for dialogs of a general class. Narrower: a project can have any words in its titles. */
+private val PERSONAL_TITLE = Regex("^trust\\b|user agreement|data sharing|^(manage )?(licenses|subscriptions)$", RegexOption.IGNORE_CASE)
+
+internal fun isPersonal(className: String, title: String?) =
+    PERSONAL.containsMatchIn(className) || PERSONAL_TITLE.containsMatchIn(title.orEmpty().trim())
+
+/** Whether only the user may answer this window. */
+internal fun isPersonal(window: Window): Boolean {
+    val wrapper = (window as? DialogWrapperDialog)?.dialogWrapper
+    return isPersonal((wrapper ?: window).javaClass.name, (window as? Dialog)?.title)
+}
+
 private const val ASK = "Ask the user to answer it in the IDE, and then run the code again"
 
 /**
@@ -80,7 +92,7 @@ internal class DialogWatch(private val context: RedvigContext) {
 private fun closeOwn(dialogs: List<Dialog>): Boolean {
     val dialog = dialogs.single().takeIf { modalDialogs() == dialogs } ?: return false
     val wrapper = (dialog as? DialogWrapperDialog)?.dialogWrapper
-    if (PERSONAL.containsMatchIn((wrapper ?: dialog).javaClass.name) || !openedByCode()) return false
+    if (isPersonal(dialog) || !openedByCode()) return false
     logger<DialogWatch>().info("redvig cancels the dialog '${dialog.title}' of the code that it runs")
     if (wrapper != null) wrapper.close(DialogWrapper.CANCEL_EXIT_CODE, ExitActionType.CANCEL) else dialog.dispose()
     return true
