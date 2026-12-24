@@ -66,6 +66,8 @@
 - Pages:
   - `layouts/baseof.html` holds the shared head, nav, and footer.
   - `layouts/home.html` is the homepage.
+  - `layouts/search.html` with `content/search.md` is `/search/`. The search times on it and on the homepage
+    come from `data/search_benchmark.toml`; never write a number into a layout.
   - `layouts/pricing.html` with `content/pricing.md` is `/pricing/`.
   - Build asset and page links with `relURL` so they work from any page.
 - Deploy: `.github/workflows/pages.yml` publishes to GitHub Pages on push to `main`. The custom domain is `redvig.dev`, behind Cloudflare DNS.

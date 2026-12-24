@@ -17,3 +17,32 @@ platform(
     ],
     visibility = ["//visibility:public"],
 )
+
+platform(
+    name = "macos_aarch64_zig",
+    constraint_values = [
+        "@//linker_config:zig",
+        "@platforms//cpu:aarch64",
+        "@platforms//os:osx",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# The macOS link on a Linux host. A build on a Mac uses Xcode's linker.
+[toolchain(
+    name = "macos_on_linux_" + cpu,
+    exec_compatible_with = [
+        "@platforms//cpu:" + cpu,
+        "@platforms//os:linux",
+    ],
+    target_compatible_with = [
+        "@//linker_config:zig",
+        "@platforms//cpu:aarch64",
+        "@platforms//os:osx",
+    ],
+    toolchain = "@zig_config-linux-%s//:aarch64-macos-none_cc" % arch,
+    toolchain_type = "@bazel_tools//tools/cpp:toolchain_type",
+) for cpu, arch in [
+    ("x86_64", "amd64"),
+    ("aarch64", "arm64"),
+]]

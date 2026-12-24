@@ -66,7 +66,8 @@ jobs:
         include:
           - { runner: ubuntu-24.04, platform: linux-x64, flags: "--platforms=//platforms:linux_x86_64_musl" }
           - { runner: ubuntu-24.04-arm, platform: linux-arm64, flags: "--platforms=//platforms:linux_aarch64_musl" }
-          - { runner: macos-15, platform: macos-arm64 }
+          # Linked with Zig (//tools/zig), because GitHub's Macs can take hours to start.
+          - { runner: ubuntu-24.04, platform: macos-arm64, flags: "--platforms=//platforms:macos_aarch64_zig" }
           - { runner: windows-2025, platform: windows-x64, ext: .exe }
           - { runner: windows-11-arm, platform: windows-arm64, ext: .exe }
     env:
@@ -94,11 +95,15 @@ jobs:
         if: runner.os == 'Windows'
         shell: cmd
         run: .\bazelw.cmd build //cli:redvig %FLAGS%
-      - name: Run it on its own platform
+      - name: Take the binary
         shell: bash
         run: |
           mkdir out && cp bazel-bin/cli/redvig${{ matrix.ext }} out/
           rm cli/release-ide-key.hex
+      - name: Run it on its own platform
+        if: matrix.platform != 'macos-arm64'
+        shell: bash
+        run: |
           test "$(out/redvig${{ matrix.ext }} --version)" = "${{ needs.version.outputs.version }}"
       - uses: actions/upload-artifact@v7
         with:

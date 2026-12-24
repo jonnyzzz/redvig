@@ -149,7 +149,14 @@ rust_binary(
     name = "redvig",
     srcs = _CORE_SRCS,
     crate_name = "redvig",
-    compile_data = _CORE_DATA,
+    compile_data = _CORE_DATA + select({
+        "//linker_config:zig": ["//tools/zig:macos_libs"],
+        "//conditions:default": [],
+    }),
+    rustc_flags = select({
+        "//linker_config:zig": ["-Lnative=tools/zig/macos"],
+        "//conditions:default": [],
+    }),
     rustc_env_files = [
         ":effective_version.env",
         ":ide_key.env",

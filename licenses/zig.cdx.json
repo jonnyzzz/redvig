@@ -1,0 +1,58 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "file",
+      "bom-ref": "zig",
+      "supplier": {
+        "name": "Zig Software Foundation",
+        "url": [
+          "https://ziglang.org"
+        ]
+      },
+      "authors": [
+        {
+          "name": "Zig Software Foundation"
+        }
+      ],
+      "name": "zig",
+      "version": "0.15.2",
+      "description": "The Zig toolchain; only its C compiler and linker are used, to link the macOS binary on Linux. None of its code is in the binary.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT",
+            "text": {
+              "contentType": "text/plain",
+              "content": "The MIT License (Expat)\n\nCopyright (c) Zig contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in\nall copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN\nTHE SOFTWARE.\n"
+            }
+          }
+        }
+      ],
+      "copyright": "Copyright (c) Zig contributors",
+      "purl": "pkg:generic/zig@0.15.2",
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://ziglang.org"
+        },
+        {
+          "type": "vcs",
+          "url": "https://codeberg.org/ziglang/zig"
+        }
+      ],
+      "properties": [
+        {
+          "name": "redvig:license-expression",
+          "value": "MIT"
+        },
+        {
+          "name": "redvig:usage",
+          "value": "build-tool"
+        }
+      ]
+    }
+  }
+}
