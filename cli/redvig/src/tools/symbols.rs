@@ -20,7 +20,7 @@ use crate::index::{bytes_path, git_root, path_bytes};
 use crate::symbols::extract::{Extractor, Parsed};
 use crate::symbols::languages::{self, Imports, LANGUAGES};
 use crate::symbols::table::{self, Around, BODY, Kind, LEFT_OUT, NONE, PRIVATE, RefKind, WILDCARD};
-use crate::symbols::packages::{Package, Packages};
+use crate::symbols::packages::{Naming, Package, Packages};
 use crate::symbols::Symbols;
 
 pub const OUTLINE_HELP: &str = "\
@@ -39,10 +39,10 @@ Declarations whose name matches, in the whole Git repository or below PATH:
   --camel      PATTERN has the beginnings of words: UsProv finds UserProvider, wUP wake_up_process
   --qualified  match a regex against the qualified name
   -i           ignore case
-  -k KIND,...  class interface enum record annotation struct union type
-               method constructor function macro field constant variable
+  -k KIND,...  class interface enum record annotation struct union trait type
+               method constructor function macro field constant variable module
   -p PACKAGE   in this package or below it, by any name that package takes
-  -t LANGUAGE  java c go python javascript
+  -t LANGUAGE  java c go python javascript rust
 ";
 pub const DEF_HELP: &str = "\
 Usage: def NAME | FILE:LINE:COL | FILE:LINE
@@ -58,7 +58,7 @@ Uses of a name, in the whole Git repository or below PATH:
   PATH:LINE: KIND in DECLARATION: SOURCE LINE
   -k KIND,...  call type inherit import other
   -p PACKAGE   uses in this package or below it, by any name that package takes
-  -t LANGUAGE  java c go python javascript
+  -t LANGUAGE  java c go python javascript rust
   -e, --glob, --camel  all names that match, as for symbols; -i ignores case
 Names are matched, not types: another declaration of the same name has its uses here too. Uses inside C macros
 are not found, and local variables are left out.
@@ -71,6 +71,7 @@ import. With a pattern, the packages that match.
   Java              org.keycloak.models
   Go                the import path, the directory, or the name in the source: several packages can have that one
   Python            a.b, from the directories with an __init__.py, or the directory
+  Rust              tokio::sync, from the Cargo.toml and the path, or the directory
   C, JavaScript     the directory
 In a glob, * stays in one part of the name, and ** does not: 'org.keycloak.**'.
 ";
@@ -481,7 +482,13 @@ fn rank(symbols: &Symbols, place: &Place, found: &Found) -> usize {
             let imported = place.parsed.imports.iter().any(|i| text(&i.path) == name);
             return if imported { 1 } else if same_dir { 2 } else { 4 };
         }
-        let imported = imports.map(|i| text(&i.path)).any(|import| reaches(style, import, dir, &path));
+        let imported = if LANGUAGES[place.language].naming == Naming::Cargo {
+            let own = rust_module(symbols.package_at(place.language, &place.path).name, &place.path);
+            let wanted = rust_module(symbols.package(found.part, found.file).and_then(|p| p.name), &path);
+            imports.map(|i| text(&i.path)).any(|import| reaches_rust(import, &own, &wanted, &found.chain[0]))
+        } else {
+            imports.map(|i| text(&i.path)).any(|import| reaches(style, import, &place.path, &path))
+        };
         return if imported { 1 } else if same_dir { 2 } else { 4 };
     }
     // The type that stands in its own file, and what an import can name in it.
@@ -500,9 +507,40 @@ fn rank(symbols: &Symbols, place: &Place, found: &Found) -> usize {
     }
 }
 
-/// Whether an import, as it is written in a file of `dir`, can mean the file `path`.
+/// `use a::b::C` in the module `own`: the module `a::b::C`, or the item `C` of the module `a::b`; `item` is what
+/// is looked for in the module `wanted`.
+fn reaches_rust(import: &[u8], own: &[String], wanted: &[String], item: &str) -> bool {
+    let text = String::from_utf8_lossy(import);
+    let all: Vec<&str> = text.split("::").map(str::trim).collect();
+    let is = |base: &[String], names: &[&str]| base.iter().map(String::as_str).chain(names.iter().copied()).eq(wanted.iter().map(String::as_str));
+    let below = |base: &[String], names: &[&str]| {
+        is(base, names) || names.split_last().is_some_and(|(last, names)| *last == item && is(base, names))
+    };
+    let ups = all.iter().take_while(|n| **n == "super").count();
+    match all[0] {
+        "super" => below(&own[..own.len().saturating_sub(ups)], &all[ups..]),
+        "self" => below(own, &all[1..]),
+        "crate" => below(&own[..own.iter().rposition(|n| n == "src").map_or(1, |i| i + 1).min(own.len())], &all[1..]),
+        // A module below this one, or a crate.
+        _ => below(own, &all) || below(&[], &all),
+    }
+}
+
+/// The module of a Rust file, by the names of its crate, or where that is not known by its path.
+fn rust_module(name: Option<Vec<u8>>, path: &[u8]) -> Vec<String> {
+    if let Some(name) = name {
+        return String::from_utf8_lossy(&name).split("::").map(String::from).collect();
+    }
+    let path = String::from_utf8_lossy(path.strip_suffix(b".rs").unwrap_or(path)).into_owned();
+    let mut parts: Vec<String> = path.split('/').map(String::from).collect();
+    parts.pop_if(|p| ["mod", "lib", "main"].contains(&p.as_str()));
+    parts
+}
+
+/// Whether an import, as it is written in the file `from`, can mean the file `path`.
 /// Where the build looks for what is not relative is not known, so then the end of a path counts.
-fn reaches(style: Imports, import: &[u8], dir: &[u8], path: &[u8]) -> bool {
+fn reaches(style: Imports, import: &[u8], from: &[u8], path: &[u8]) -> bool {
+    let dir = &from[..from.iter().rposition(|b| *b == b'/').map_or(0, |i| i + 1)];
     let ends = |long: &[u8], short: &[u8]| {
         !short.is_empty() && long.strip_suffix(short).is_some_and(|rest| rest.is_empty() || rest.ends_with(b"/"))
     };

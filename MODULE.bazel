@@ -291,6 +291,7 @@ crate.annotation(
         "tree-sitter-java",
         "tree-sitter-javascript",
         "tree-sitter-python",
+        "tree-sitter-rust",
     ]
 ]
 use_repo(crate, "crates")

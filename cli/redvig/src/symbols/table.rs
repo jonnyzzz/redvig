@@ -91,9 +91,9 @@ kinds! {
     /// What a declaration declares.
     Kind {
         Class = "class", Interface = "interface", Enum = "enum", Record = "record", Annotation = "annotation",
-        Struct = "struct", Union = "union", Type = "type",
+        Struct = "struct", Union = "union", Trait = "trait", Type = "type",
         Method = "method", Constructor = "constructor", Function = "function", Macro = "macro",
-        Field = "field", Constant = "constant", Variable = "variable"
+        Field = "field", Constant = "constant", Variable = "variable", Module = "module"
     }
 }
 

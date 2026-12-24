@@ -13,7 +13,7 @@ use super::languages::{Capture, LANGUAGES};
 use super::table::{Kind, NONE, RefKind};
 
 /// Raise it when this file reads the same source in another way.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 4;
 
 /// Larger files are generated tables: 59 of the 65 489 C files of Linux, with a
 /// quarter of all its bytes.
@@ -232,7 +232,8 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
                 if let Some(i) = out.imports.last_mut() {
                     i.wildcard = true;
                     // The last part of its path is a package.
-                    refs.pop_if(|r| r.0.kind == RefKind::Import);
+                    let path = i.path.clone();
+                    refs.pop_if(|r| r.0.kind == RefKind::Import && path.contains(&r.0.name.start));
                 }
             }
             Capture::Ref(kind, member) => {
@@ -254,8 +255,14 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
     });
 
     // Leaves out what got no name; its children go to the declaration around it.
+    // It can still say to which type they belong: `impl Shop { … }`.
     let mut place = Vec::with_capacity(decls.len());
+    let mut owners: Vec<Option<Range<usize>>> = Vec::with_capacity(decls.len());
     for (kind, mut d) in decls {
+        if d.owner.is_none() && d.parent != NONE {
+            d.owner = owners[d.parent as usize].clone();
+        }
+        owners.push(d.owner.clone().filter(|_| kind.is_none()));
         let parent = if d.parent == NONE { NONE } else { place[d.parent as usize] };
         if let Some(kind) = kind {
             (d.kind, d.parent) = (kind, parent);
@@ -340,6 +347,7 @@ mod tests {
             sample!("go", "go"),
             sample!("python", "py"),
             sample!("javascript", "js"),
+            sample!("rust", "rs"),
         ];
         assert!(samples.iter().map(|s| s.0).eq(LANGUAGES.iter().map(|l| l.name)));
         let mut wrong = String::new();

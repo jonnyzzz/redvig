@@ -1,7 +1,7 @@
 # Symbols
 
 `rg` finds text. An agent also asks: what does this file declare, where is this name declared, who uses it, and
-what is in this package. Five commands answer that from the syntax, for Java, C, Go, Python, and JavaScript:
+what is in this package. Five commands answer that from the syntax, for Java, C, Go, Python, JavaScript, and Rust:
 
 | Command | Answer |
 |---|---|
@@ -25,7 +25,7 @@ tree-sitter knows the syntax and no types. So:
 
 From a place in a file, `def` sorts by this reason:
 
-| Reason | Java | C | Go | Python, JavaScript |
+| Reason | Java | C | Go | Python, JavaScript, Rust |
 |---|---|---|---|---|
 | `[same file]` | the file itself | the file itself | the file itself | the file itself |
 | `[imported]` | the class is imported by name, or it is a member of such a class | the header is included, or it is the definition of what an included header declares | the directory is imported | the file is imported |
@@ -43,7 +43,11 @@ From a place in a file, `def` sorts by this reason:
   of a package that is in the repository leads to its directory and to no other, and none of the 39,953 imports of the
   standard library leads to one. `replace` in a `go.mod` is not read. Without a `go.mod`, the end of a path counts,
   as in the next point.
-- An `#include`, and a Python or JavaScript import that is not relative match the end of a path, since the setup of
+- A Rust `use` is compared with the names of modules: `crate`, `self`, and `super` from the module of the place, and
+  others from a module below it or a crate. What a crate passes on with `pub use`, and dependencies that `Cargo.toml`
+  renames, are `[elsewhere]`. In intellij-community, the 1,237 modules are named as Cargo names them, and 299 of 300
+  imported names lead to the right file alone.
+- An `#include`, and an import of the others that is not relative match the end of a path, since the setup of
   the build is not known: `package.json`, `tsconfig.json`, and the path of Python are not read.
   - Python: `a.b` is `a/b.py` or `a/b/__init__.py` in any directory. `import a` is only beside the file, at the root of the
     repository, or in a `src`.
@@ -59,6 +63,7 @@ From a place in a file, `def` sorts by this reason:
 | Java | the declared one |
 | Go | the import path, from the nearest `go.mod` above the file or below `vendor`; the directory; the declared name |
 | Python | the dotted name `a.b`, from the chain of directories with an `__init__.py`; the directory |
+| Rust | the module `tokio::sync::mutex`: the crate from the nearest `Cargo.toml`, the rest from the path; the directory |
 | C, JavaScript | the directory. The names in `package.json` are not read yet |
 
 - `package NAME` looks for a directory, an import path, or a dotted name first. Only when there is none is it the declared
@@ -66,7 +71,10 @@ From a place in a file, `def` sorts by this reason:
 - Tests in `package shop_test` are a package of their own, `example.org/shop_test`. The directory has both.
 - `outline` begins with the package: `package scheduler (k8s.io/kubernetes/pkg/scheduler)`. It has no such line where
   the directory is the only name.
-- The index has only what the file itself says. `go.mod` and `__init__.py` are read from the disk by each query that
+- A Rust file is a module of its own. The crate is the name in `[lib]`, or else in `[package]`, with `_` for `-`. Each file in
+  `src/bin`, `tests`, `examples`, and `benches` is a crate. Where `[lib]` has another path than `src/lib.rs`, and for files
+  outside of these directories, only the directory is known. An inline `mod x { }` is a declaration, and no package.
+- The index has only what the file itself says. `go.mod`, `Cargo.toml`, and `__init__.py` are read from the disk by each query that
   needs them, so an edit of one counts at once.
 
 ## Patterns
@@ -91,6 +99,7 @@ last part are taken first. A regex for qualified names looks at each declaration
 - Uses inside the body of a C macro, and declarations that a macro makes, such as `SYSCALL_DEFINE3(...)` or
   `DEVICE_ATTR_RO(...)`. For the parser these are calls.
 - Python fields that only `self.name = ...` declares; JavaScript properties that are no functions. Their uses are found.
+- The names in a Rust format string, as in `"{name}"`.
 - Go files with `new(expression)`: the grammar does not know it yet and skips a part. In Kubernetes that is 257 of
   18,390 files.
 - What the parser skips in a file with an error. Half of the C files of Linux have one, nearly always a macro that is
@@ -117,7 +126,7 @@ by number, little-endian `u32`:
 | header | magic, fingerprint, and the number of records of each section |
 | files | package, end of its declarations, end of its imports, flags (language, has errors, left out) |
 | names | text offset, length, end of its places in *named*, end of its references. Sorted by text |
-| decls | name, parent declaration or the name of the type it belongs to (`func (s *Shop) Open()`), start of the name, start and end of the signature, kind and flags |
+| decls | name, parent declaration or the name of the type it belongs to (`func (s *Shop) Open()`, `impl Shop`), start of the name, start and end of the signature, kind and flags |
 | named | declaration numbers, by name |
 | refs | kind and offset, and the declaration or file around it; by name |
 | imports | name, flags |
@@ -213,8 +222,9 @@ were added, to within the noise of the measurement.
 | C | 0.63 MB | 0.61 MB |
 | All of these | 5.12 MB | 5.96 MB |
 
-Each further grammar, compiled alone for macOS arm64 with `-Os`: Go 0.21 MB, JavaScript 0.41 MB, Python 0.45 MB. The
-three together take the macOS binary from 5.15 to 6.29 MB. A parser table packs to about a tenth in the download.
+Each further grammar, compiled alone for macOS arm64 with `-Os`: Go 0.21 MB, JavaScript 0.41 MB, Python 0.45 MB,
+Rust 1.11 MB. The first three take the macOS binary from 5.15 to 6.29 MB, and Rust to 7.45 MB. A parser table packs to
+about a tenth in the download.
 The start of redvig and `rg` take the same time with the larger binary.
 
 **Compared with universal-ctags 6.1.0**, 2,000 random files each, by file, name, and line:
@@ -225,8 +235,9 @@ The start of redvig and `rg` take the same time with the larger binary.
 | C (Linux) | 203,948 | 4,309 | 1,051 |
 | Go (Kubernetes) | 59,206 | 70 | 4,178 |
 | Python (intellij-community) | 11,849 | 142 | 339 |
+| Rust (intellij-community, 1,289 files) | 31,887 | 552 | 656 |
 
-Without what redvig leaves out by design: receivers, packages, import aliases, embedded fields, parameters, and local
+Without what redvig leaves out by design: receivers, `impl` blocks, packages, import aliases, embedded fields, parameters, and local
 variables.
 
 - Java, only ctags: 49 enum constants and 3 fields that are none, such as `DEFAULT.getOptions` and
@@ -234,6 +245,8 @@ variables.
 - Go, only ctags: after `new(expression)`. Only redvig: types and fields inside of functions and anonymous structs.
 - Python, only ctags: 61 lambdas in local variables, and files that are broken on purpose, which are test data of an
   IDE. Only redvig: fields without a value.
+- Rust, only ctags: 489 times `fn` as a constant, from `const fn`, and statics in functions. Only redvig: fields of enum
+  variants, and declarations in functions.
 - JavaScript, 195 files, was only read through: ctags lists each property of an object, and many of the files are
   minified.
 - C, only ctags: 3,520 "prototypes", in the sample calls of macros like `EXPORT_SYMBOL_GPL(...)`; 306 functions,
