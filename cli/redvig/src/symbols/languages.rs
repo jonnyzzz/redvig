@@ -53,11 +53,11 @@ pub static LANGUAGES: [Language; 10] = [
     language("c", &["c", "h"], Imports::Files, Naming::Directory, tree_sitter_c::LANGUAGE, include_str!("languages/c.scm")),
     language("go", &["go"], Imports::Directories, Naming::GoMod, tree_sitter_go::LANGUAGE, include_str!("languages/go.scm")),
     language("python", &["py", "pyi"], Imports::Modules, Naming::InitFiles, tree_sitter_python::LANGUAGE, include_str!("languages/python.scm")),
-    language("javascript", &["js", "jsx", "mjs", "cjs"], Imports::Modules, Naming::Directory, tree_sitter_javascript::LANGUAGE, include_str!("languages/javascript.scm")),
-    language("rust", &["rs"], Imports::Modules, Naming::Directory, tree_sitter_rust::LANGUAGE, include_str!("languages/rust.scm")),
+    language("javascript", &["js", "jsx", "mjs", "cjs"], Imports::Modules, Naming::Npm, tree_sitter_javascript::LANGUAGE, include_str!("languages/javascript.scm")),
+    language("rust", &["rs"], Imports::Modules, Naming::Cargo, tree_sitter_rust::LANGUAGE, include_str!("languages/rust.scm")),
     // Two grammars: `<T>x` is a cast in one, and an element in the other.
-    language("typescript", &["ts", "mts", "cts"], Imports::Modules, Naming::Directory, tree_sitter_typescript::LANGUAGE_TYPESCRIPT, include_str!("languages/typescript.scm")),
-    language("typescript", &["tsx"], Imports::Modules, Naming::Directory, tree_sitter_typescript::LANGUAGE_TSX, include_str!("languages/typescript.scm")),
+    language("typescript", &["ts", "mts", "cts"], Imports::Modules, Naming::Npm, tree_sitter_typescript::LANGUAGE_TYPESCRIPT, include_str!("languages/typescript.scm")),
+    language("typescript", &["tsx"], Imports::Modules, Naming::Npm, tree_sitter_typescript::LANGUAGE_TSX, include_str!("languages/typescript.scm")),
     language("cpp", &["cpp", "cc", "cxx", "c++", "hpp", "hh", "hxx", "h++", "inl", "ipp", "tpp"], Imports::Files, Naming::Directory, tree_sitter_cpp::LANGUAGE, include_str!("languages/cpp.scm")),
     language("kotlin", &["kt", "kts"], Imports::Packages, Naming::Source, tree_sitter_kotlin_ng::LANGUAGE, include_str!("languages/kotlin.scm")),
 ];

@@ -59,9 +59,10 @@ fn glob(text: &str) -> Result<String, String> {
         let (part, len) = match c {
             '*' if rest.starts_with("**.") => (r"(?:.*\.)?".into(), 3),
             '*' if rest.starts_with("**/") => ("(?:.*/)?".into(), 3),
+            '*' if rest.starts_with("**::") => ("(?:.*::)?".into(), 4),
             '*' if rest.starts_with("**") => (".*".into(), 2),
-            '*' => ("[^./]*".into(), 1),
-            '?' => ("[^./]".into(), 1),
+            '*' => ("[^./:]*".into(), 1),
+            '?' => ("[^./:]".into(), 1),
             '[' | ']' | '{' | '}' | '\\' => return Err(format!("a glob of names has only *, **, and ?, not {c}: use a regex")),
             c => (regex_syntax::escape(&c.to_string()), c.len_utf8()),
         };

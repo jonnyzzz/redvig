@@ -373,16 +373,19 @@ fn def_follows_the_imports_of_each_language() {
     repo.write("rs/app/src/main.rs", "use crate::shop::Shop;\nuse big_store::disk::{self, save};\nuse crate::Root;\nuse std::disk::load;\nmod shop;\nstruct Root;\nfn main() { Shop::open(save(Root)); load() }\n");
     repo.write("rs/app/src/shop/mod.rs", "use super::Root;\nuse self::inner::deep;\nmod inner;\npub struct Shop;\nimpl Shop { pub fn open(_: Root) { deep() } }\n");
     repo.write("rs/app/src/shop/inner.rs", "use super::Shop;\npub fn deep() -> Shop { Shop }\n");
-    repo.write("rs/big-store/src/disk.rs", "pub fn save() {}\npub fn load() {}\npub struct Shop;\n");
-    repo.write("rs/big-store/src/lib.rs", "pub mod disk;\npub struct Root;\nfn save() {}\nfn deep() {}\n");
+    repo.write("rs/warehouse/src/disk.rs", "pub fn save() {}\npub fn load() {}\npub struct Shop;\n");
+    repo.write("rs/warehouse/src/lib.rs", "pub mod disk;\npub struct Root;\nfn save() {}\nfn deep() {}\n");
+    repo.write("rs/app/Cargo.toml", "[package]\nname = \"app\"\n");
+    // The directory has another name than the crate.
+    repo.write("rs/warehouse/Cargo.toml", "[package]\nname = \"big-store\"\n");
     let main = "rs/app/src/main.rs";
     // `disk` is imported, and with it all that is in it.
-    assert_eq!(def(main, "Shop::open"), ["rs/app/src/shop/mod.rs [imported]", "rs/big-store/src/disk.rs [imported]"]);
-    assert_eq!(def(main, "save(Root)"), ["rs/big-store/src/disk.rs [imported]", "rs/big-store/src/lib.rs [elsewhere]"]);
-    assert_eq!(def(main, "load() }"), ["rs/big-store/src/disk.rs [imported]"]);
-    assert_eq!(def("rs/app/src/shop/inner.rs", "Shop {"), ["rs/app/src/shop/mod.rs [imported]", "rs/big-store/src/disk.rs [elsewhere]"]);
-    assert_eq!(def("rs/app/src/shop/mod.rs", "deep() }"), ["rs/app/src/shop/inner.rs [imported]", "rs/big-store/src/lib.rs [elsewhere]"]);
-    assert_eq!(def("rs/app/src/shop/mod.rs", "Root) {"), ["rs/app/src/main.rs [imported]", "rs/big-store/src/lib.rs [elsewhere]"]);
+    assert_eq!(def(main, "Shop::open"), ["rs/app/src/shop/mod.rs [imported]", "rs/warehouse/src/disk.rs [imported]"]);
+    assert_eq!(def(main, "save(Root)"), ["rs/warehouse/src/disk.rs [imported]", "rs/warehouse/src/lib.rs [elsewhere]"]);
+    assert_eq!(def(main, "load() }"), ["rs/warehouse/src/disk.rs [imported]"]);
+    assert_eq!(def("rs/app/src/shop/inner.rs", "Shop {"), ["rs/app/src/shop/mod.rs [imported]", "rs/warehouse/src/disk.rs [elsewhere]"]);
+    assert_eq!(def("rs/app/src/shop/mod.rs", "deep() }"), ["rs/app/src/shop/inner.rs [imported]", "rs/warehouse/src/lib.rs [elsewhere]"]);
+    assert_eq!(def("rs/app/src/shop/mod.rs", "Root) {"), ["rs/app/src/main.rs [imported]", "rs/warehouse/src/lib.rs [elsewhere]"]);
     assert_eq!(names(&repo.same(&["symbols", "-t", "rust", "^open$"])), ["Shop.open"]);
 
     // A member that is declared outside of its type.
@@ -616,6 +619,14 @@ fn packages_have_the_names_of_their_build() {
     repo.write("py/top/sub/__init__.py", "");
     repo.write("py/top/sub/work.py", "def work(): pass\n");
     repo.write("py/top/loose/script.py", "def script(): pass\n");
+    repo.write("rs/Cargo.toml", "[workspace]\nmembers = [\"*\"]\n");
+    repo.write("rs/one/Cargo.toml", "[package]\nname = \"big-one\"\n");
+    repo.write("rs/one/src/lib.rs", "pub mod sync;\n");
+    repo.write("rs/one/src/sync/mod.rs", "mod lock;\npub fn wait() {}\n");
+    repo.write("rs/one/src/sync/lock.rs", "pub fn lock() {}\n");
+    repo.write("rs/one/build.rs", "fn main() {}\n");
+    repo.write("rs/two/Cargo.toml", "[package]\nname = \"two\"\n");
+    repo.write("rs/two/src/main.rs", "use big_one::sync::wait;\nfn main() { wait() }\n");
     let packages = |args: &[&str]| repo.same(&[&["package"], args].concat());
 
     let go = "\
@@ -666,6 +677,42 @@ imports example.org/app/pkg/plan in 1 file
     assert_eq!(packages(&["top.sub"]), "top.sub: 2 files in py/top/sub\npy/top/sub/__init__.py: 0 declarations\npy/top/sub/work.py: 1 declaration\n");
     assert_eq!(packages(&["py/top/sub"]), packages(&["top.sub"]));
     assert!(packages(&["py/top/loose"]).starts_with("py/top/loose: 1 file\n"));
+
+    let wait = repo.place("rs/two/src/main.rs", "wait() }");
+    assert_eq!(packages(&["big_one::sync"]), "big_one::sync: 1 file in rs/one/src/sync\nrs/one/src/sync/mod.rs: 2 declarations\n");
+    assert!(packages(&["rs/one/src/sync"]).starts_with("rs/one/src/sync: 2 files\npackage big_one::sync: 1 file in"));
+    assert_eq!(packages(&["--glob", "big_one::**"]).lines().count(), 2);
+    assert_eq!(packages(&["--glob", "big_one::*"]).lines().count(), 1);
+    assert_eq!(names(&repo.same(&["symbols", "-p", "big_one::sync", "-k", "function", ""])), ["lock", "wait"]);
+    // No file is in the package itself.
+    assert_eq!(packages(&["example.org/app/pkg"]).lines().count(), 2);
+    assert_eq!(packages(&["pkg"]), packages(&["example.org/app/pkg"]));
+    assert!(packages(&["rs/one"]).starts_with("rs/one: 1 file\n"));
+    assert_eq!(repo.same(&["outline", "rs/one/src/sync/lock.rs"]).lines().next(), Some("package big_one::sync::lock"));
+    assert!(repo.same(&["def", &wait]).contains("[imported]"));
+    repo.write("rs/one/Cargo.toml", "[package]\nname = \"big-one\"\n[lib]\nname = \"small\"\n");
+    assert!(packages(&["small::sync"]).starts_with("small::sync: 1 file"));
+    assert!(repo.same(&["def", &wait]).contains("[elsewhere]"));
+
+    repo.write("js/package.json", "{ \"workspaces\": [\"*\"] }");
+    repo.write("js/ui/package.json", "{ \"name\": \"@shop/ui\", \"main\": \"dist/index.js\" }");
+    repo.write("js/ui/src/index.ts", "export * from './button';\n");
+    repo.write("js/ui/src/button.tsx", "export function Button() { return null; }\n");
+    repo.write("js/ui/src/defs/size.ts", "export type Size = number;\n");
+    repo.write("js/app/package.json", "{ \"name\": \"app\" }");
+    repo.write("js/app/main.js", "import { Button } from '@shop/ui';\nimport { Size } from '@shop/ui/lib/defs/size';\nButton(Size);\n");
+    repo.write("js/other/button.js", "function Button() {}\nclass Size {}\n");
+    assert_eq!(packages(&["@shop/ui/src/defs"]), "@shop/ui/src/defs: 1 file in js/ui/src/defs\njs/ui/src/defs/size.ts: 1 declaration\n");
+    assert_eq!(packages(&["@shop/ui"]), "@shop/ui/src: 2 files in js/ui/src\n@shop/ui/src/defs: 1 file in js/ui/src/defs\n");
+    assert_eq!(packages(&["js/other"]), "js/other: 1 file\njs/other/button.js: 2 declarations\n");
+    assert_eq!(repo.same(&["outline", "js/ui/src/button.tsx"]).lines().next(), Some("package @shop/ui/src"));
+    let (button, size) = (repo.place("js/app/main.js", "Button(Size"), repo.place("js/app/main.js", "Size)"));
+    let tags = |place: &str| repo.same(&["def", place]).lines().skip(1).map(|l| l[l.rfind('[').unwrap()..].to_string()).collect::<Vec<_>>();
+    assert_eq!((tags(&button), tags(&size)), (vec!["[imported]".into(), "[elsewhere]".into()], vec!["[imported]".to_string(), "[elsewhere]".into()]));
+    repo.write("js/ui/package.json", "{ \"name\": \"@shop/widgets\" }");
+    assert_eq!(tags(&button), ["[elsewhere]", "[elsewhere]"]);
+    assert_eq!(repo.run(&["package", "@shop/ui"]).status.code(), Some(1));
+    assert!(packages(&["@shop/widgets/src"]).starts_with("@shop/widgets/src: 2 files"));
 
     // Other files name the package, and none of the sources changes here.
     repo.write("go.mod", "module example.com/renamed\n");
