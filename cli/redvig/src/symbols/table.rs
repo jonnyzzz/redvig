@@ -11,7 +11,7 @@
 //! named    declaration numbers, by name
 //! refs     kind and offset, and the declaration or file around it, by name
 //! imports  name, flags
-//! text     the names, sorted, back to back
+//! text     the names, sorted, a line each, so that a regex can run over all of them at once
 //! ```
 //!
 //! All numbers are little-endian u32. Records are in the order of the files and
@@ -24,12 +24,14 @@ use std::ops::Range;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use grep_matcher::Matcher;
+use grep_regex::{RegexMatcher, RegexMatcherBuilder};
 use memmap2::Mmap;
 
 use super::extract::Parsed;
 use super::languages::{FINGERPRINT, LANGUAGES};
 
-const MAGIC: u64 = u64::from_le_bytes(*b"rvsymbl1");
+const MAGIC: u64 = u64::from_le_bytes(*b"rvsymbl2");
 const HEADER: usize = 64;
 /// Words per record of each section.
 const SIZES: [usize; 6] = [4, 4, 6, 1, 2, 2];
@@ -186,6 +188,7 @@ impl<'a> Builder<'a> {
             r += self.refs[r..].iter().take_while(|n| n.0 == i as u32).count();
             self.words[NAMES].extend([text.len(), name.len(), d, r].map(|n| n as u32));
             text.extend_from_slice(name);
+            text.push(b'\n');
         }
         self.words[NAMED] = named.iter().map(|n| n.1).collect();
         self.words[REFS] = self.refs.iter().flat_map(|r| [r.1, r.2]).collect();
@@ -358,6 +361,41 @@ impl Table {
         self.all().get(start..end).unwrap_or_else(|| self.damage(&[]))
     }
 
+    /// Runs of names, for `matching` on many threads.
+    pub fn runs(&self) -> Vec<Range<usize>> {
+        const RUN: usize = 8192;
+        (0..self.names()).step_by(RUN).map(|a| a..(a + RUN).min(self.names())).collect()
+    }
+
+    /// The names of a run that a matcher for lines finds. Only imports and packages, which
+    /// are not searched so, can have a line break inside.
+    pub fn matching(&self, run: Range<usize>, matcher: &impl Matcher) -> Vec<usize> {
+        let start = |i: usize| self.word(NAMES, i, 0) as usize;
+        let end = if run.end < self.names() { start(run.end) } else { self.all().len() - self.text };
+        let mut found = Vec::new();
+        let (mut next, mut at) = (run.start, start(run.start));
+        let Some(text) = self.all()[self.text..].get(..end) else { return self.damage(found) };
+        while next < run.end {
+            if at >= end || (next > run.start && at <= start(next - 1)) {
+                return self.damage(found);
+            }
+            let Ok(Some(m)) = matcher.find_at(text, at) else { break };
+            // The last name that does not begin after the match; often the next one.
+            let (mut lo, mut hi) = (next, run.end);
+            if lo + 1 < hi && start(lo + 1) > m.start() {
+                hi = lo + 1;
+            }
+            while lo + 1 < hi {
+                let mid = (lo + hi) / 2;
+                if start(mid) <= m.start() { lo = mid } else { hi = mid }
+            }
+            found.push(lo);
+            next = lo + 1;
+            at = if next < run.end { start(next) } else { end };
+        }
+        found
+    }
+
     /// The first name that is not before `text`.
     pub fn lower_bound(&self, text: &[u8]) -> usize {
         let (mut lo, mut hi) = (0, self.names());
@@ -423,6 +461,13 @@ impl Table {
     }
 }
 
+/// A matcher for `Table::matching`: `^` and `$` are the ends of a name.
+pub fn matcher(pattern: &str, ignore_case: bool) -> Result<RegexMatcher, String> {
+    let mut builder = RegexMatcherBuilder::new();
+    builder.case_insensitive(ignore_case).multi_line(true).line_terminator(Some(b'\n'));
+    builder.build(pattern).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::extract::Extractor;
@@ -442,6 +487,23 @@ mod tests {
             b.file(language, text.as_bytes(), parsed.as_ref());
         }
         b.encode()
+    }
+
+    #[test]
+    fn a_regex_over_all_names_finds_what_it_finds_in_each() {
+        let mut b = Builder::new();
+        let text: String = (0..20_000).map(|i| format!("int v{i}, {}x{};", ["A", "b_", "Zz"][i % 3], i / 2)).collect();
+        b.file(Some(1), text.as_bytes(), Extractor::default().parse(1, text.as_bytes()).as_ref());
+        let t = Table::from_memory(b.encode()).unwrap();
+        assert!(t.runs().len() > 2);
+        for pattern in ["", "^v1", "99$", "^Ax12$", "x.*7", "$", "^", "[^v]9", "b_|Z", "none", "(?i)^zZX5", "\\bv10\\b", "\\s"] {
+            let lines = matcher(pattern, false).unwrap();
+            let one = grep_regex::RegexMatcher::new(pattern).unwrap();
+            let expected: Vec<usize> = (0..t.names()).filter(|n| one.is_match(t.name(*n)).unwrap()).collect();
+            let found: Vec<usize> = t.runs().into_iter().flat_map(|r| t.matching(r, &lines)).collect();
+            assert_eq!(found, expected, "{pattern}");
+        }
+        assert!(!t.damaged());
     }
 
     /// Reads all that a query can read.

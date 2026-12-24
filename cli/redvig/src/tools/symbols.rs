@@ -9,8 +9,6 @@ use std::io::{ErrorKind, Write};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use grep_matcher::Matcher;
-use grep_regex::RegexMatcherBuilder;
 use lexopt::Arg::{Long, Short, Value};
 use rayon::prelude::*;
 
@@ -659,24 +657,22 @@ pub fn symbols(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, St
         }
     }
     let pattern = pattern.ok_or("a REGEX is missing")?;
-    let matcher = RegexMatcherBuilder::new().case_insensitive(ignore_case).build(&pattern).map_err(|e| e.to_string())?;
+    let matcher = table::matcher(&pattern, ignore_case)?;
     let repo = Repository::around(cx, &cx.cwd);
     files.paths = paths.iter().map(|p| repo.relative(cx, p)).collect::<Answer<_>>()?;
     let (symbols, hits) = repo.ask(cx, io, |symbols| {
         let one = |(p, n): (usize, usize)| {
             let part = &symbols.parts[p];
-            let mut decls = part.table.named(n).peekable();
-            if decls.peek().is_none() || !matcher.is_match(part.table.name(n)).unwrap_or(false) {
-                return Vec::new();
-            }
-            decls
+            part.table
+                .named(n)
                 .filter(|d| wanted.is_empty() || wanted.contains(&part.table.decl(*d).kind))
                 .map(|d| (part.table.file_of(d), d))
                 .filter(|(file, _)| symbols.counts(p, *file) && files.keep(part, *file))
                 .map(|(file, d)| Found::new(symbols, p, file, d).hit(symbols, ""))
-                .collect()
+                .collect::<Vec<_>>()
         };
-        let names = symbols.parts.par_iter().enumerate().flat_map(|(p, part)| (0..part.table.names()).into_par_iter().map(move |n| (p, n)));
+        let runs = symbols.parts.par_iter().enumerate().flat_map_iter(|(p, part)| part.table.runs().into_iter().map(move |r| (p, r)));
+        let names = runs.flat_map_iter(|(p, r)| symbols.parts[p].table.matching(r, &matcher).into_iter().map(move |n| (p, n)));
         let mut hits: Vec<Hit> = names.flat_map_iter(one).collect();
         sort(symbols, &mut hits);
         hits

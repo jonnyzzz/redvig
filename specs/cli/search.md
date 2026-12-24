@@ -49,7 +49,9 @@ One index per Git repository or worktree, in `~/.redvig/index/<name>-<hash of th
 - **Manifest** (`*.manifest`): all directories and files with size, times, and inode, and the place of the
   contents. `current` names the manifest in use.
 
-Both are memory-mapped: a one-shot command reads only the pages that it needs, and processes share them.
+- **Symbols** (`*.symbols`), next to a shard, only after a command asked for them: [symbols.md](symbols.md).
+
+All are memory-mapped: a one-shot command reads only the pages that it needs, and processes share them.
 Source files are never mapped, because others change them.
 
 **A query** turns the regex into trigrams that every match must contain, takes the chunks that have them, and
