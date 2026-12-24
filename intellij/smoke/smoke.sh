@@ -213,7 +213,8 @@ expect 'code runs in the new project' 0 "Module: 'two'" --project two \
   -e 'println(com.intellij.openapi.module.ModuleManager.getInstance(project).modules.toList())'
 expect 'the trust question is on' 0 'true' -e 'println(System.setProperty("idea.trust.all.projects", "false"))'
 act 'opening leaves the trust question to the user' 1 'Ask the user' open "$work/three"
-act 'a screenshot shows the dialog' 0 'modal dialog  "Trust and Open Project' screenshot "$work/dialog.png"
+case "$out" in *"Trust and Open Project 'three'?"*) ;; *) fail "the question is missing: $out" ;; esac
+act 'a screenshot shows the dialog' 0 "Trust and Open Project 'three'?" screenshot "$work/dialog.png"
 # This test is the user here.
 dialog=$(echo "$out" | sed -n 's/^\(w-[0-9a-f]*\)  modal dialog.*/\1/p')
 point=$(echo "$out" | sed -n 's/.*JButton "Trust Project" @\([0-9,]*\)/\1/p')

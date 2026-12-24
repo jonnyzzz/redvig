@@ -121,7 +121,7 @@ private suspend fun <T : Any> onEdt(action: () -> T): T? = withTimeoutOrNull(5.s
 }
 
 /** The texts and buttons of a dialog, but nothing that somebody typed into it. */
-private fun content(dialog: Dialog): String {
+internal fun content(dialog: Dialog): String {
     val texts = LinkedHashSet<String>()
     val buttons = LinkedHashSet<String>()
     fun visit(component: Component) {

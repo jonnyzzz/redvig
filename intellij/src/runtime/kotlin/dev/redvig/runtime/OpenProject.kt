@@ -11,6 +11,7 @@ import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.platform.PlatformProjectOpenProcessor
 import com.intellij.projectImport.ProjectOpenProcessor
 import dev.redvig.intellij.api.RedvigContext
+import java.awt.Dialog
 import java.nio.file.Path
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
@@ -39,7 +40,7 @@ class OpenProject : Action() {
         try {
             var seen: String? = null
             while (withTimeoutOrNull(1000.milliseconds) { opening.join() } == null) {
-                val dialog = onEventThread { modalDialog()?.describe() }
+                val dialog = onEventThread { modalDialog()?.let { it.describe() + content(it.window as Dialog) } }
                 // Twice, because the IDE may show one for a moment only.
                 if (dialog != null && dialog == seen) throw Failure(waiting(dialog))
                 seen = dialog
@@ -65,9 +66,6 @@ class OpenProject : Action() {
 
     private fun realPath(project: Project): Path? = project.basePath?.let { runCatching { Path.of(it).toRealPath() }.getOrNull() }
 
-    private fun waiting(dialog: String) = """
-        not open yet, the IDE waits for the user in a dialog:
-          $dialog
-        Ask the user to answer it in the IDE; `ide screenshot` shows it. The project then opens, and `ide windows` lists it.
-    """.trimIndent()
+    private fun waiting(dialog: String) = "not open yet, the IDE waits for the user in a dialog:\n$dialog\n" +
+        "Ask the user to answer it in the IDE. The project then opens, and `ide windows` lists it."
 }
