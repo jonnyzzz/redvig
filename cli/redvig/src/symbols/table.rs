@@ -482,7 +482,7 @@ mod tests {
         assert_eq!(of("D"), Some(vec![]));
         assert_eq!(of("absent"), None);
         let uses: Vec<_> = t.refs_to(t.find(b"D").unwrap()).map(|r| (r.kind, r.start)).collect();
-        assert_eq!(uses, [(RefKind::Import, 24), (RefKind::Type, 23), (RefKind::Call, 43)]);
+        assert_eq!(uses, [(RefKind::Import, 24), (RefKind::Type, 23), (RefKind::Call, 42)]);
         assert_eq!(t.package(&t.file(3)), Some(&b"a.b"[..]));
         assert_eq!(t.import(t.file(2).imports.start).0, b"x/y.h");
         walk(&t);

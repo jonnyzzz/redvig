@@ -265,6 +265,17 @@ rust_test(
     },
 )
 
+# The symbol commands, with the index and without it (specs/cli/symbols.md).
+rust_test(
+    name = "symbols_test",
+    srcs = ["redvig/tests/symbols.rs"],
+    crate_root = "redvig/tests/symbols.rs",
+    crate_name = "redvig_symbols_test",
+    data = [":redvig"],
+    deps = ["@crates//:serde_json", "@rules_rust//rust/runfiles"],
+    env = {"REDVIG_BIN": "$(rlocationpath :redvig)"},
+)
+
 # `redvig ide` screenshots, input, and opening projects, against a socket that answers like the plugin.
 rust_test(
     name = "ide_screen_test",

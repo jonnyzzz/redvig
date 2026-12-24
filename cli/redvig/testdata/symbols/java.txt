@@ -1,0 +1,102 @@
+package Some("org.example.shop"), partial false
+import java.util.List
+import java.util.function all
+import org.example.Util.check static
+import org.example.Names static all
+9-56 class Shop body: public class Shop<T extends Item> extends Base<T> implements Store, Comparable<Shop>
+12-12 field Shop.LIMIT private: private static final int LIMIT = 10, REST = Limits.REST;
+12-12 field Shop.REST private: private static final int LIMIT = 10, REST = Limits.REST;
+13-13 field Shop.items: protected List<Item> items;
+15-17 constructor Shop.Shop body: public Shop(List<Item> items) throws ShopError
+19-40 method Shop.visit body: public <R> R visit(Function<Item, R> f, int... more)
+36-36 field Shop.visit.count private: private int count;
+37-37 method Shop.visit.run body: public void run()
+42-42 method Shop.size: abstract int size();
+44-47 enum Shop.Color body: enum Color implements Named
+45-45 constant Shop.Color.RED: RED
+45-45 constant Shop.Color.GREEN body: GREEN
+45-45 method Shop.Color.GREEN.paint body: void paint()
+46-46 field Shop.Color.rank: int rank;
+49-51 record Shop.Point body: record Point(int x, int y)
+49-49 field Shop.Point.x: int x
+49-49 field Shop.Point.y: int y
+50-50 constructor Shop.Point.Point body: Point
+53-55 annotation Shop.Mark body: @interface Mark
+54-54 method Shop.Mark.value: String value() default NONE;
+58-58 interface Named body: interface Named
+58-58 field Named.NAME: String NAME = "n";
+58-58 method Named.name body: default String name()
+4 import List in ""
+6 import check in ""
+9 type Service in "Shop"
+10 type Deprecated in "Shop"
+11 type T in "Shop"
+11 type Item in "Shop"
+11 inherit Base in "Shop"
+11 type T in "Shop"
+11 inherit Store in "Shop"
+11 inherit Comparable in "Shop"
+11 type Shop in "Shop"
+12 other Limits in "Shop.LIMIT"
+12 other REST in "Shop.LIMIT"
+13 type Inject in "Shop.items"
+13 type List in "Shop.items"
+13 type Item in "Shop.items"
+15 type List in "Shop.Shop"
+15 type Item in "Shop.Shop"
+15 type ShopError in "Shop.Shop"
+16 other items in "Shop.Shop"
+19 type Override in "Shop.visit"
+20 type SuppressWarnings in "Shop.visit"
+21 type R in "Shop.visit"
+21 type R in "Shop.visit"
+21 type Function in "Shop.visit"
+21 type Item in "Shop.visit"
+21 type R in "Shop.visit"
+22 type Item in "Shop.visit"
+22 other items in "Shop.visit"
+22 call get in "Shop.visit"
+24 type Item in "Shop.visit"
+24 other items in "Shop.visit"
+25 type Sale in "Shop.visit"
+25 call open in "Shop.visit"
+26 call check in "Shop.visit"
+28 other items in "Shop.visit"
+28 call forEach in "Shop.visit"
+28 call touch in "Shop.visit"
+28 other LIMIT in "Shop.visit"
+29 other items in "Shop.visit"
+29 call forEach in "Shop.visit"
+29 other Item in "Shop.visit"
+29 call touch in "Shop.visit"
+30 type Lock in "Shop.visit"
+30 call lock in "Shop.visit"
+31 call hold in "Shop.visit"
+32 type ShopError in "Shop.visit"
+32 type Fault in "Shop.visit"
+33 call report in "Shop.visit"
+35 type Runnable in "Shop.visit"
+35 call Runnable in "Shop.visit"
+37 other count in "Shop.visit.run"
+37 other items in "Shop.visit.run"
+37 call clear in "Shop.visit.run"
+39 call apply in "Shop.visit"
+44 inherit Named in "Shop.Color"
+45 type Old in "Shop.Color.GREEN"
+50 call check in "Shop.Point.Point"
+50 other x in "Shop.Point.Point"
+54 type String in "Shop.Mark.value"
+54 other NONE in "Shop.Mark.value"
+58 type String in "Named.NAME"
+58 type String in "Named.name"
+58 other NAME in "Named.name"
+15 local items to 17
+21 local f to 40
+21 local more to 40
+22 local first to 40
+24 local item to 27
+25 local sale to 27
+28 local i to 28
+30 local lock to 34
+32 local e to 34
+35 local later to 40
