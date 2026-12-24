@@ -107,9 +107,9 @@ impl Source {
         for _ in 0..=MAX_REDIRECTS {
             self.check(&at)?;
             let answer = self.request(&at, to, max, progress).map_err(|e| format!("cannot download {url}: {e}"))?;
-            match answer.split_once(' ') {
-                Some(("200", _)) => return Ok(()),
-                Some(("301" | "302" | "303" | "307" | "308", next)) => at = next.to_string(),
+            match answer.split_once(' ').unwrap_or((&answer, "")) {
+                ("200", _) => return Ok(()),
+                ("301" | "302" | "303" | "307" | "308", next) => at = next.to_string(),
                 _ => return Err(format!("cannot download {url}: unexpected answer {answer}")),
             }
         }
