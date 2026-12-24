@@ -285,14 +285,14 @@ fn installer_command(file: &Path) -> Command {
 }
 
 #[cfg(windows)]
-fn system_dir() -> PathBuf {
+pub fn system_dir() -> PathBuf {
     let cmd = PathBuf::from(crate::commands::system_cmd_exe());
     cmd.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(r"C:\Windows\System32"))
 }
 
-/// The environment of the installer and of `curl`: an allowlist. An agent may
+/// The environment of the installer and of the system's tools: an allowlist. An agent may
 /// run in a checkout that controls `PATH`, `TAR_OPTIONS`, and the like.
-fn clean_env() -> Vec<(OsString, OsString)> {
+pub fn clean_env() -> Vec<(OsString, OsString)> {
     const COPIED: &[&str] = &[
         "HOME", "USER", "LOGNAME", "LANG", "TZ", "TMPDIR", "http_proxy", "https_proxy", "no_proxy", "HTTP_PROXY",
         "HTTPS_PROXY", "NO_PROXY",
@@ -403,7 +403,7 @@ fn same_path(a: &Path, b: &Path) -> bool {
 }
 
 /// Random enough for jitter and temporary names; nothing secret uses it.
-fn random() -> u64 {
+pub fn random() -> u64 {
     RandomState::new().build_hasher().finish()
 }
 

@@ -160,6 +160,44 @@ the permissions of the socket.
 
 `redvig ide install` copies the plugin into the installed IDEs, and an IDE loads it when it starts next.
 
+## Getting an IDE
+
+redvig connects the user's own IDE. When there is none, it downloads one from JetBrains and starts it, and
+nothing more: it changes no settings, sets no properties that skip a dialog, and accepts nothing for the user.
+Both commands print what the user has to do on the first start (the agreement, the license or the free mode,
+trusting the project), and that `redvig ide install` then adds the plugin, which needs a restart of the IDE.
+
+`redvig ide download [PRODUCT]` (default `idea`), only ever on this explicit command:
+
+1. Ask JetBrains' release feed, `https://data.services.jetbrains.com/products/releases`, for the newest release:
+   its version, build, size, link, and checksum link. Both links must begin with `https://download.jetbrains.com/`.
+2. If that build is already installed in a place that `redvig ide` lists, say so and stop.
+3. Print the version, the size, and the link, and check the free disk space: four times the archive and 1 GB.
+4. Download the SHA-256 and the archive with the system's `curl`. redvig follows redirects itself and asks only
+   HTTPS hosts below `jetbrains.com`; today the files redirect to `download-cdn.jetbrains.com`. Progress goes to stderr.
+5. Check the SHA-256, unpack, and move the result to `~/.redvig/ides/<code>-<build>`
+   ([home-layout.md](../distribution/home-layout.md)). `hdiutil` and `ditto` (macOS, `.dmg`) and `tar`
+   (Linux, `.tar.gz`; Windows, `.zip`) keep permissions and code signatures.
+
+- The products are IntelliJ IDEA, PyCharm, WebStorm, GoLand, Rider, CLion, PhpStorm, RubyMine, DataGrip,
+  RustRover, and DataSpell. Android Studio is not in the feed.
+- For some products the feed has no ZIP for Windows, mostly on arm64. The command then fails and points to the website.
+- One download runs at a time.
+- Cancelling the MCP call stops the download and deletes it. Clients also cancel a call that takes too long for them;
+  with such a client, run the command in a shell.
+
+`redvig ide start [IDE] [PROJECT]` starts an IDE as a process that outlives the CLI and the MCP server:
+
+- `IDE` is a path, or a product name for its newest installed build. Without it, there must be only one product.
+  A single argument that is no IDE is the project.
+- An IDE holds `.lock` with its pid in its settings directory. If that process still runs an IDE, the command names the
+  pid and starts nothing; with a `PROJECT` it exits 1 and names the `redvig ide open` command that opens it there.
+- macOS starts it with `open -na`, as JetBrains documents; elsewhere redvig runs the launcher that
+  `product-info.json` names, in a session of its own, with the caller's environment.
+
+`//cli:ide_download_end_to_end` tests both with a fake IDE and a local server, and `intellij/smoke/smoke.sh` starts
+the real IDE with `ide start`.
+
 ## Dialogs, logged exceptions, and cancelling
 
 A modal dialog blocks the IDE until somebody answers it, so code that opens one, or that needs the event
