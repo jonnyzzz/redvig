@@ -1,0 +1,36 @@
+# The search measurement shown on the homepage and on /search/. The pages take every number from here.
+# Replace the values with the final ones of benchmarks/search when that benchmark is published.
+source = "https://github.com/jonnyzzz/redvig/tree/main/benchmarks/search"
+machine = "Apple M5 Max"
+baseline = "ripgrep 16"
+# How many times faster a search for a very frequent word is.
+frequent_gain = "1.5 to 2"
+
+# Times of one search for a rare string with the index built, in milliseconds; index_s is the time to build it.
+[[repositories]]
+name = "keycloak"
+files = "14k"
+ripgrep_ms = 115
+redvig_ms = 10
+index_s = 0.4
+
+[[repositories]]
+name = "kubernetes"
+files = "32k"
+ripgrep_ms = 231
+redvig_ms = 16
+index_s = 0.7
+
+[[repositories]]
+name = "linux"
+files = "98k"
+ripgrep_ms = 575
+redvig_ms = 37
+index_s = 1.7
+
+[[repositories]]
+name = "intellij-community"
+files = "298k"
+ripgrep_ms = 3425
+redvig_ms = 832
+index_s = 6.4

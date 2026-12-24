@@ -2,22 +2,72 @@
     <section class="hero wrap" aria-labelledby="hero-title">
       <div>
         <h1 id="hero-title">Give your<br class="hero-break"> coding agent<br class="hero-break"> a <span class="underlined">real IDE.</span></h1>
-        <p>Use any coding agent with any model provider or subscription you already have. redvig gives it the project model, typed refactors, inspections, a debugger, and real test runs.</p>
+        <p>Use any coding agent with any model provider or subscription you already have. Today redvig gives it fast search and code reading across your whole repository.</p>
+        <p class="hero-next">In development: the project model, typed refactors, inspections, a debugger, and real test runs. <a href="#workflows">What comes next</a></p>
         <div class="hero-actions">
-          <a class="button button-primary" href="{{ "pricing/" | relURL }}">Try it free <span aria-hidden="true">↘</span></a>
+          <a class="button button-primary" href="#install">Install for free <span aria-hidden="true">↓</span></a>
           <a class="button" href="https://github.com/jonnyzzz/redvig">Open-source core <span aria-hidden="true">↗</span></a>
         </div>
       </div>
-      <figure class="example">
-        <div class="example-head"><span>Rename a Java symbol</span><span>Example workflow</span></div>
-        <div class="sketch"><img src="{{ "assets/rename-sketch.svg" | relURL }}" width="500" height="124" alt=""></div>
-        <ol class="trace">
-          <li><span>Resolve the declaration</span><code>Order.total()</code></li>
-          <li><span>Rename the symbol</span><code>Order.total<span class="changed">Amount</span>()</code></li>
-          <li><span>Verify the change</span><code>Run the affected tests</code></li>
+      {{ partial "search-times.html" . }}
+    </section>
+    <section class="install-band" id="install" aria-labelledby="install-title">
+      <div class="wrap install-layout install-steps">
+        <div>
+          <h2 id="install-title">Install redvig.</h2>
+          <p>For macOS on Apple silicon, and for Linux and Windows on x64 and arm64. It installs into <code>~/.redvig</code> and needs no administrator rights.</p>
+          <p>You connect your agent yourself for now, with one command. redvig is a stdio MCP server, so any MCP client can start it.</p>
+        </div>
+        <ol>
+          <li>
+            <h3>Run the installer</h3>
+            <p class="code-label">macOS and Linux</p>
+            <pre><code>curl -fsSL https://redvig.dev/install.sh | sh</code></pre>
+            <p class="code-label">Windows PowerShell</p>
+            <pre><code>irm https://redvig.dev/install.ps1 | iex</code></pre>
+          </li>
+          <li>
+            <h3>Connect your agent</h3>
+            <p class="code-label">Claude Code</p>
+            <pre><code>claude mcp add --scope user redvig -- ~/.redvig/bin/redvig mcp</code></pre>
+            <p class="code-label">Codex</p>
+            <pre><code>codex mcp add redvig -- ~/.redvig/bin/redvig mcp</code></pre>
+            <p class="code-label">Any other MCP client</p>
+            <pre><code>~/.redvig/bin/redvig mcp</code></pre>
+            <p>On Windows, use the MCP command that the installer prints.</p>
+          </li>
         </ol>
-        <figcaption>The IDE updates the references as part of the rename.</figcaption>
-      </figure>
+      </div>
+    </section>
+    <section class="workflows wrap" id="search" aria-labelledby="search-title">
+      <h2 id="search-title">What your agent gets today.</h2>
+      <div class="workflow-grid">
+        <article><h3>Commands it already knows</h3><p><code>rg</code>, <code>grep</code>, <code>find</code>, <code>ls</code>, <code>cat</code>, <code>head</code>, <code>tail</code>, <code>sed</code>, <code>wc</code>, and <code>index</code>, the same on the command line and as MCP tools. None of them changes your files.</p></article>
+        <article><h3>Answers that match the disk</h3><p>Each repository gets a memory-mapped index. redvig checks it against the disk before every answer, so a fresh edit is found too.</p></article>
+        <article><h3>Signed automatic updates</h3><p>redvig updates itself while your agent uses it. It runs only updates that carry our post-quantum hybrid signature.</p></article>
+      </div>
+      <a class="more" href="{{ "search/" | relURL }}">How search works, and where it gains less ↘</a>
+    </section>
+    <section class="workflows ide wrap" id="workflows" aria-labelledby="workflow-title">
+      <h2 id="workflow-title">IDE tools come next.</h2>
+      <p class="section-lede">We are building a plugin that connects your agent to JetBrains IDEs. It is in development and not in a release yet.</p>
+      <div class="ide-layout">
+        <figure class="example">
+          <div class="example-head"><span>Rename a Java symbol</span><span>In development</span></div>
+          <div class="sketch"><img src="{{ "assets/rename-sketch.svg" | relURL }}" width="500" height="124" alt=""></div>
+          <ol class="trace">
+            <li><span>Resolve the declaration</span><code>Order.total()</code></li>
+            <li><span>Rename the symbol</span><code>Order.total<span class="changed">Amount</span>()</code></li>
+            <li><span>Verify the change</span><code>Run the affected tests</code></li>
+          </ol>
+          <figcaption>The IDE will update the references as part of the rename.</figcaption>
+        </figure>
+        <div class="workflow-grid">
+          <article><h3>Find the right symbol</h3><p>Resolve declarations and follow their references across modules using the IDE’s project model.</p></article>
+          <article><h3>Change code structurally</h3><p>Run typed refactors and use IDE inspections to check the result.</p></article>
+          <article><h3>Check it by running it</h3><p>Use the IDE’s debugger and run configurations to investigate behavior and execute tests.</p></article>
+        </div>
+      </div>
     </section>
     <section class="install-band" id="editions" aria-labelledby="editions-title">
       <div class="wrap install-layout">
@@ -26,17 +76,9 @@
           <p>redvig is built on an open-source core. Bring the agent and the model subscription you already use.</p>
         </div>
         <ul class="edition-strip">
-          <li><span><strong>Personal</strong> Free. Try it on your own projects.</span><a href="{{ "pricing/" | relURL }}">Get started ↘</a></li>
+          <li><span><strong>Personal</strong> Free. Try it on your own projects.</span><a href="#install">Install ↑</a></li>
           <li><span><strong>Enterprise</strong> Tuned to your agents, IDEs, and providers.</span><a href="mailto:poc@redvig.dev?subject=redvig%20enterprise">Call us ↗</a></li>
         </ul>
-      </div>
-    </section>
-    <section class="workflows wrap" id="workflows" aria-labelledby="workflow-title">
-      <h2 id="workflow-title">What your agent can do.</h2>
-      <div class="workflow-grid">
-        <article><h3>Find the right symbol</h3><p>Resolve declarations and follow their references across modules using the IDE’s project model.</p></article>
-        <article><h3>Change code structurally</h3><p>Run typed refactors and use IDE inspections to check the result.</p></article>
-        <article><h3>Check it by running it</h3><p>Use the IDE’s debugger and run configurations to investigate behavior and execute tests.</p></article>
       </div>
     </section>
     <section class="evidence wrap" id="plugin-testing" aria-labelledby="plugin-testing-title">

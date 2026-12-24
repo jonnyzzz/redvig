@@ -1,0 +1,22 @@
+{{- $b := hugo.Data.search_benchmark -}}
+<figure class="example times">
+  <div class="example-head"><span>Finding a rare string</span><span>{{ $b.baseline }} and redvig</span></div>
+  <table aria-label="Time to find a rare string with {{ $b.baseline }} and redvig">
+    <thead><tr><th scope="col">Repository</th><th scope="col">Search time</th><th scope="col">Index build</th></tr></thead>
+    <tbody>
+      {{- range $b.repositories }}
+      <tr>
+        <th scope="row">{{ replace .name "-" "-<wbr>" | safeHTML }} <small>{{ .files }} files</small></th>
+        <td>
+          <span class="time"><span>ripgrep</span><span>{{ lang.FormatNumber 0 .ripgrep_ms }} ms</span></span>
+          <span class="bar" aria-hidden="true"></span>
+          <span class="time"><strong>redvig</strong><strong>{{ lang.FormatNumber 0 .redvig_ms }} ms</strong></span>
+          <span class="bar bar-redvig" style="width: {{ div (mul 100.0 .redvig_ms) .ripgrep_ms | printf "%.1f" }}%" aria-hidden="true"></span>
+        </td>
+        <td>{{ .index_s }} s</td>
+      </tr>
+      {{- end }}
+    </tbody>
+  </table>
+  <figcaption>Our measurement on an {{ $b.machine }}, with the index already built. Bars compare the two tools within one repository, not across repositories.</figcaption>
+</figure>
