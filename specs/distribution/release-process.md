@@ -25,9 +25,8 @@ development builds ([plugin.md](../intellij/plugin.md), § Keys).
    The candidate module table takes each archive's size and SHA-256 from the CI build outputs,
    recorded before upload, never from the published assets; download every published asset and
    check it against that record before signing or running anything from it.
-3. **Validate** the archived artifacts with `installgen validate`. Its Layer 5 target is
-   `manual` and `requires-network`. Run the checks against the candidate module table and published
-   assets. `tools/release/check.sh` does it.
+3. **Validate** the archives with `installgen validate`: the workflow does it before it publishes them, and
+   `tools/release/check.sh` does it again on the published assets.
 4. **Render** the scripts from the candidate inputs with `./bazelw build //dist/install:install_scripts`
    and sign those output files as they are, in a container without network, with OpenSSH 10.6p2 or later. `render` already
    writes the final bytes, line endings included ([signing.md](signing.md)), so no step between
