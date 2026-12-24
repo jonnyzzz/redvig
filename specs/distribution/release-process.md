@@ -25,9 +25,8 @@ development builds ([plugin.md](../intellij/plugin.md), § Keys).
    The candidate module table takes each archive's size and SHA-256 from the CI build outputs,
    recorded before upload, never from the published assets; download every published asset and
    check it against that record before signing or running anything from it.
-3. **Validate** the archived artifacts with `installgen validate`. Its Layer 5 target is
-   `manual` and `requires-network`. Run the checks against the candidate module table and published
-   assets. `tools/release/check.sh` does it.
+3. **Validate** the archives with `installgen validate`: the workflow does it before it publishes them, and
+   `tools/release/check.sh` does it again on the published assets.
 4. **Render** the scripts from the candidate inputs with `./bazelw build //dist/install:install_scripts`
    and sign those output files as they are, in a container without network, with OpenSSH 10.6p2 or later. `render` already
    writes the final bytes, line endings included ([signing.md](signing.md)), so no step between
@@ -74,6 +73,7 @@ Signatures cover exact bytes, so a change to the templates, the module table, or
 between releases would break the published signatures. Pull requests catch that, not the deploy:
 `//dist/install:release_match_test` (Layer 1, every OS, every PR) compares the IDs of the rendered
 scripts with `dist/install/release/script-ids.txt`, and fails with a message that names this section
-when they differ. A change that alters the rendered scripts therefore lands in a publication commit.
+when they differ. It also fails when a signature is missing or does not verify. A change that alters
+the rendered scripts therefore lands in a publication commit.
 Before the first published release, the file does not exist and the test checks only that no
 signature is committed without it.

@@ -267,6 +267,25 @@ mod tests {
     }
 
     #[test]
+    fn rejects_an_ed25519_signature() {
+        fn string(out: &mut Vec<u8>, part: &[u8]) {
+            out.extend_from_slice(&(part.len() as u32).to_be_bytes());
+            out.extend_from_slice(part);
+        }
+        // What `ssh-keygen -Y sign` writes for an ssh-ed25519 key.
+        let (mut key, mut signature) = (Vec::new(), Vec::new());
+        string(&mut key, b"ssh-ed25519");
+        string(&mut key, &[7; ED_PK]);
+        string(&mut signature, b"ssh-ed25519");
+        string(&mut signature, &[7; ED_SIG]);
+        let mut blob = b"SSHSIG\0\0\0\x01".to_vec();
+        for part in [&key[..], b"unittest", b"", b"sha512", &signature] {
+            string(&mut blob, part);
+        }
+        assert_eq!(verify(DATA, &armor(&blob), "unittest", &keys()).unwrap_err(), "not an ssh-mldsa44-ed25519 key");
+    }
+
+    #[test]
     fn rejects_ed25519_only_and_experimental_key_types() {
         let err = parse_allowed_signers("a ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA").unwrap_err();
         assert!(err.contains("no ssh-mldsa44-ed25519 key"));

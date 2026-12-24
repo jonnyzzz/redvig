@@ -46,6 +46,10 @@ launcher="$HOME_DIR/.redvig/bin/redvig"
 launcher_out=$("$launcher" --version)
 [ "$launcher_out" = "$version" ] || fail "launcher --version = '$launcher_out', expected '$version'"
 
+# -- the launcher passes on both modules: `ide` fails when it does not find the plugin's --
+ide_out=$(HOME="$HOME_DIR" "$launcher" ide 2>&1) || fail "launcher ide failed: $ide_out"
+case "$ide_out" in *"no IDE with the redvig plugin"*) ;; *) fail "launcher ide printed: $ide_out" ;; esac
+
 # -- no stderr messages outside the expected flow --
 grep -q "registering redvig" "$WORK_DIR/err.log" || fail "install log missing the handoff: $(cat "$WORK_DIR/err.log")"
 
