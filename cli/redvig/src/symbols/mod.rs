@@ -7,6 +7,7 @@
 
 pub mod extract;
 pub mod languages;
+pub mod packages;
 pub mod table;
 
 use std::collections::HashSet;
@@ -21,7 +22,8 @@ use crate::index::manifest::{LINK, LIVE};
 use crate::index::{self, Index, Snapshot, join, new_id, shard_files};
 use extract::{Extractor, MAX_SIZE, Parsed};
 use languages::{Imports, LANGUAGES};
-use table::{Builder, DeclRecord, FileRecord, Table};
+use packages::{Naming, Package, Packages};
+use table::{Builder, DeclRecord, Table};
 
 /// Whether the work is not wanted any more.
 pub type Stop<'a> = &'a (dyn Fn() -> bool + Sync);
@@ -44,6 +46,7 @@ pub struct Symbols {
     pub parts: Vec<Part>,
     /// Files of the index that the disk part has, or that are gone.
     changed: HashSet<usize>,
+    packages: Packages,
 }
 
 /// Parses files and writes their table. `None` when it was stopped.
@@ -151,7 +154,7 @@ impl Symbols {
         let Some(Snapshot { index, changes }) = snapshot else {
             let files = index::walk(root, root).files.into_iter().filter(|f| f.2 & LINK == 0);
             let part = disk_part(root, files.map(|(path, stat, _)| (path, stat.size)).collect(), stop)?;
-            return Ok(Symbols { parts: part.into_iter().collect(), changed: HashSet::new() });
+            return Ok(Symbols { parts: part.into_iter().collect(), changed: HashSet::new(), packages: Packages::new(root) });
         };
         let m = &index.manifest;
         let mut changed: HashSet<usize> = changes.files.keys().map(|i| *i as usize).collect();
@@ -172,7 +175,7 @@ impl Symbols {
             parts.push(Part { table, source: Source::Index { index: index.clone(), shard, first: run.start } });
         }
         parts.extend(fresh);
-        Ok(Symbols { parts, changed })
+        Ok(Symbols { parts, changed, packages: Packages::new(root) })
     }
 
     /// Whether a file of the index had something that cannot be: an answer made
@@ -200,6 +203,15 @@ impl Symbols {
         all.filter(|(p, f)| self.counts(*p, *f))
     }
 
+    /// The package of a file; `None` for one that is no source file.
+    pub fn package(&self, part: usize, file: usize) -> Option<Package> {
+        let part = &self.parts[part];
+        let record = part.table.file(file);
+        let naming = LANGUAGES[record.language?].naming;
+        let path = if naming == Naming::Source { Vec::new() } else { part.path(file) };
+        Some(self.packages.of(naming, &path, part.table.package(&record)))
+    }
+
     /// Whether a file of a part is as it is on the disk.
     pub fn counts(&self, part: usize, file: usize) -> bool {
         match &self.parts[part].source {
@@ -224,17 +236,6 @@ impl Part {
             Source::Index { index, first, .. } if first + file < index.manifest.files => index.content(first + file),
             Source::Index { .. } => &[],
             Source::Disk(files) => files.get(file).map_or(&[], |f| &f.1),
-        }
-    }
-
-    /// What the file says is its package, or its directory where a language has none.
-    pub fn package(&self, file: usize, record: &FileRecord) -> Vec<u8> {
-        match record.language.map(|l| LANGUAGES[l].imports) {
-            Some(Imports::Files | Imports::Directories | Imports::Modules) => {
-                let path = self.path(file);
-                path.iter().rposition(|b| *b == b'/').map_or_else(|| b".".to_vec(), |i| path[..i].to_vec())
-            }
-            _ => self.table.package(record).unwrap_or(b"").to_vec(),
         }
     }
 
