@@ -202,13 +202,29 @@ fn store_dir(home: &Path, root: &Path) -> PathBuf {
     home.join("index").join(format!("{name}-{hash}"))
 }
 
-/// Deletes the index of a repository. Returns whether there was one.
+/// Deletes the index of a repository. Returns whether there was one. A build that
+/// runs now ends first. The lock file stays: a new one would not exclude a
+/// process that waits for the old one.
 pub fn clear(home: &Path, root: &Path) -> io::Result<bool> {
     let store = store_dir(home, root);
-    if !store.exists() {
-        return Ok(false);
+    let lock = match fs::File::options().write(true).open(store.join("lock")) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        lock => lock?,
+    };
+    lock.lock()?;
+    // First, so that nobody opens an index of which a part is gone.
+    let had = match fs::remove_file(store.join("current")) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+        removed => removed.map(|()| true)?,
+    };
+    // `root` lets `sweep_gone` find what is left when the repository is gone.
+    for entry in fs::read_dir(&store)? {
+        let entry = entry?;
+        if entry.file_name() != "lock" && entry.file_name() != "root" {
+            fs::remove_file(entry.path())?;
+        }
     }
-    fs::remove_dir_all(store).map(|()| true)
+    Ok(had)
 }
 
 /// What decides about ignored files outside the tree itself: the repository's

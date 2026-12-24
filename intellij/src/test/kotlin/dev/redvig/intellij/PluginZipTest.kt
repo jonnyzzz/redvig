@@ -28,6 +28,7 @@ class PluginZipTest {
             }
             val version = Path.of(System.getProperty("redvig.test.version")).readText()
             assertTrue(xml, "<version>$version</version>" in xml)
+            assertTrue("the description names the socket, not a port", "socket" in xml && "127.0.0.1" !in xml)
             val foreign = entries.filter { it.endsWith(".class") && !it.startsWith("dev/redvig/") }
             assertEquals("classes the IDE already provides", emptyList<String>(), foreign)
         }

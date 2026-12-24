@@ -240,6 +240,9 @@ logged it, so it does not fail the run. After three, only the number of further 
 
 **Cancelling.** The code is cancelled when the connection closes: after `--timeout`, when the CLI ends or is killed,
 and when an MCP client sends `notifications/cancelled` for the call ([README.md](../cli/README.md) § `redvig mcp`).
+`--timeout` counts from the start of the command: finding the IDE and compiling are part of it. If the time is over
+or the call is cancelled before that is done, the compiler is stopped and nothing is sent. Output that is cut or that
+nobody reads does not cancel the code.
 Cancelling does not close a dialog that is open; the next run reports it.
 
 ## Tests in a real IDE

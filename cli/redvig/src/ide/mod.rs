@@ -55,6 +55,7 @@ Example:
   ide run -e 'println(readAction { com.intellij.openapi.roots.ProjectRootManager.getInstance(project).contentRoots.toList() })'
 A modal dialog blocks the IDE. If one is open, nothing runs; if one opens, the code stops. The output
 has its title and text. Only a dialog that the code opened is cancelled: ask the user to answer others.
+  --timeout        for the whole command, with compiling; 600 if not given
   --allow-dialogs  run in any case and leave dialogs alone, for code that opens and handles its own;
                    never answer an agreement, license, or trust dialog for the user
 Exceptions that the IDE logs meanwhile are printed too; the code may have caused them.
@@ -110,14 +111,14 @@ fn string<'a>(v: &'a Value, pointer: &str) -> &'a str {
 
 impl Running {
     /// Asks the IDE of a port file. `None` for a file that a crashed IDE left behind.
-    fn at(file: &Path, runtime: &[u8]) -> Option<Result<Self, String>> {
+    fn at(file: &Path, runtime: &[u8], deadline: Option<Instant>) -> Option<Result<Self, String>> {
         let port: Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
         if port.get("schema").and_then(Value::as_u64) != Some(1) {
             return None;
         }
         let (pid, socket) = (port.get("pid")?.as_u64()?, PathBuf::from(string(&port, "/socket")));
         let request = wire::Request { pid, class: DESCRIBE, jars: &[runtime], arguments: &[("classpath", "")] };
-        let events = wire::send(&socket, &request).ok()?;
+        let events = wire::send(&socket, &request, deadline).ok()?;
         let mut ide = Running { pid, socket, port, projects: vec![], classpath: vec![] };
         for event in events {
             let event = event.ok()?;
@@ -146,10 +147,10 @@ impl Running {
 }
 
 /// The IDEs that answer, and why others with the plugin do not work with this redvig.
-fn running(home: &Path, runtime: &[u8]) -> (Vec<Running>, Vec<String>) {
+fn running(home: &Path, runtime: &[u8], deadline: Option<Instant>) -> (Vec<Running>, Vec<String>) {
     let files = std::fs::read_dir(home.join("ide")).into_iter().flatten().flatten().map(|e| e.path());
     let (mut found, mut failed) = (vec![], vec![]);
-    for ide in files.filter(|f| f.extension().is_some_and(|e| e == "json")).filter_map(|f| Running::at(&f, runtime)) {
+    for ide in files.filter(|f| f.extension().is_some_and(|e| e == "json")).filter_map(|f| Running::at(&f, runtime, deadline)) {
         match ide {
             Ok(ide) => found.push(ide),
             Err(why) => failed.push(why),
@@ -177,7 +178,7 @@ pub fn ide(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String
 
 fn list(user: &Path, io: &mut Io) -> Result<i32, String> {
     let module = Module::find()?;
-    let (running, failed) = running(&user.join(home::HOME_DIR), &module.runtime()?);
+    let (running, failed) = running(&user.join(home::HOME_DIR), &module.runtime()?, None);
     let none = running.is_empty() && failed.is_empty();
     io.out.line(if none { b"running    no IDE with the redvig plugin" } else { b"running" });
     for ide in &running {
@@ -272,11 +273,15 @@ fn run(cx: &Context, user: &Path, args: Vec<OsString>, io: &mut Io) -> Result<i3
         }
     }
     let code = code.ok_or("no code: pass -e CODE, a file, or - for the input")?;
-    let deadline = Instant::now() + Duration::from_secs(timeout);
+    let deadline = Instant::now().checked_add(Duration::from_secs(timeout)).ok_or("--timeout is too long")?;
+    let late = || format!("cancelled after {timeout} s, and nothing was run; see --timeout");
 
     let module = Module::find()?;
     let runtime = module.runtime()?;
-    let (mut ides, failed) = running(&user.join(home::HOME_DIR), &runtime);
+    let (mut ides, failed) = running(&user.join(home::HOME_DIR), &runtime, Some(deadline));
+    if Instant::now() >= deadline {
+        return Err(late());
+    }
     ides.retain(|i| pid.is_none_or(|p| p == i.pid));
     if ides.is_empty() && !failed.is_empty() {
         return Err(failed.join("; "));
@@ -287,37 +292,43 @@ fn run(cx: &Context, user: &Path, args: Vec<OsString>, io: &mut Io) -> Result<i3
     let runtime_path = module.runtime.to_string_lossy();
     let classpath: Vec<&str> = std::iter::once(&*runtime_path).chain(ide.classpath.iter().map(String::as_str)).collect();
     let java = Path::new(string(&ide.port, "/ide/javaHome"));
-    let jar = match script::compile(&script::wrap(&code), &classpath, &kotlinc, java) {
+    let cancel = io.out.cancel.clone();
+    let stop = || cancel.cancelled() || Instant::now() >= deadline;
+    let jar = match script::compile(&script::wrap(&code), &classpath, &kotlinc, java, &stop) {
         Ok(jar) => jar,
         Err(script::Failure::Code(messages)) => {
             let _ = io.err.write_all(messages.as_bytes());
             return Ok(1);
         }
+        Err(script::Failure::Stopped) => return Err(late()),
         Err(script::Failure::Other(e)) => return Err(format!("the Kotlin compiler failed: {e}")),
     };
 
     let project = project.iter().map(|p| ("project", p.id.as_str()));
     let arguments: Vec<(&str, &str)> = project.chain(allow_dialogs.then_some(("dialogs", "allow"))).collect();
     let request = wire::Request { pid: ide.pid, class: script::CLASS, jars: &[&jar, &runtime], arguments: &arguments };
-    let events = wire::send(&ide.socket, &request).map_err(|e| format!("{}: {e}", ide.title()))?;
+    if stop() {
+        return Err(late());
+    }
+    let events = wire::send(&ide.socket, &request, Some(deadline)).map_err(|e| format!("{}: {e}", ide.title()))?;
     io.out.cancel.on_cancel(events.closer().map_err(|e| e.to_string())?);
     stream(events, deadline, timeout, io)
 }
 
-/// Prints the events of a run.
-fn stream(events: wire::Events, deadline: Instant, timeout: u64, io: &mut Io) -> Result<i32, String> {
+/// Prints the events of a run, until it ends. A reader that has enough does not end it: the
+/// code may be in the middle of a refactoring, and its result is reported in any case.
+fn stream(events: impl Iterator<Item = std::io::Result<wire::Event>>, deadline: Instant, timeout: u64, io: &mut Io) -> Result<i32, String> {
     for event in events {
-        if Instant::now() >= deadline {
+        // The last event may tell how the code ended, also when it comes late.
+        let ended = event.as_ref().is_ok_and(|e| matches!(e.kind.as_str(), "done" | "error" | "rejected"));
+        if !ended && Instant::now() >= deadline {
             let _ = writeln!(io.err, "ide: cancelled after {timeout} s; see --timeout");
             return Ok(1);
         }
         let Ok(event) = event else { break };
         match event.kind.as_str() {
             "output" => {
-                if !io.out.line(event.text.as_bytes()) {
-                    // The reader has enough. In MCP that is a cut output, which the answer says.
-                    return Ok(0);
-                }
+                io.out.line(event.text.as_bytes());
                 io.out.flush();
             }
             "dialog" | "exception" => {
@@ -390,4 +401,29 @@ fn kotlinc(ide_home: &Path, user: &Path) -> Result<PathBuf, String> {
     places.into_iter().find(|k| k.join("lib/kotlin-preloader.jar").is_file()).ok_or_else(|| {
         "no Kotlin compiler: it comes with IntelliJ IDEA and Android Studio, or set REDVIG_KOTLINC to the directory of a kotlinc".into()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tools::Out;
+
+    /// The exit code, whether the output was cut, and the errors.
+    fn run(events: &[(&str, &str)], limit: usize) -> (i32, bool, String) {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let mut io = Io { stdin: None, out: Out::new(&mut out, limit), err: &mut err };
+        let events = events.iter().map(|(kind, text)| Ok(wire::Event { kind: kind.to_string(), text: text.to_string() }));
+        let code = stream(events, Instant::now() + Duration::from_secs(60), 60, &mut io).unwrap();
+        let cut = io.out.cut;
+        (code, cut, String::from_utf8(err).unwrap())
+    }
+
+    #[test]
+    fn a_cut_output_does_not_hide_how_the_code_ended() {
+        let long = ("output", "a line that is too long");
+        assert_eq!(run(&[long, long, ("done", "")], 10), (0, true, String::new()));
+        assert_eq!(run(&[long, long, ("error", "it failed")], 10), (1, true, "it failed\n".into()));
+        let (code, cut, err) = run(&[long, long], 10);
+        assert!(code == 1 && cut && err.contains("went away"));
+    }
 }

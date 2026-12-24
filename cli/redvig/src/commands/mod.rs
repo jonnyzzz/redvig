@@ -181,8 +181,13 @@ fn run_tool(
     let mut stdout = std::io::BufWriter::with_capacity(1 << 16, stdout);
     let out = tools::Out::new(&mut stdout, usize::MAX);
     let args = args.iter().map(Into::into).collect();
-    let code = tools::run(tool, &cx, args, &mut tools::Io { stdin: Some(&mut stdin), out, err: stderr });
-    let _ = stdout.flush();
+    let mut io = tools::Io { stdin: Some(&mut stdin), out, err: stderr };
+    let code = tools::run(tool, &cx, args, &mut io);
+    io.out.flush();
+    if let Some(e) = io.out.failed.take() {
+        let _ = writeln!(io.err, "{}: cannot write the output: {e}", tool.name);
+        return 2;
+    }
     code
 }
 

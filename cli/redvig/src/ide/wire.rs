@@ -4,7 +4,7 @@
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::Path;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use ed25519_dalek::{Signer, SigningKey};
 use serde_json::Value;
@@ -39,8 +39,8 @@ pub struct Event {
 }
 
 /// The events of one request. Dropping it closes the connection, and the plugin
-/// then cancels the code.
-pub struct Events(BufReader<Stream>);
+/// then cancels the code. They end with an error at the deadline.
+pub struct Events(BufReader<Stream>, Option<Instant>);
 
 impl Events {
     /// Closes the connection from another thread, also while this one waits for an event.
@@ -50,10 +50,16 @@ impl Events {
     }
 }
 
-pub fn send(socket: &Path, request: &Request) -> io::Result<Events> {
+/// How long to wait for the other side at most.
+fn patience(deadline: Option<Instant>) -> io::Result<Duration> {
+    let left = deadline.map_or(SILENCE, |d| d.saturating_duration_since(Instant::now()));
+    if left.is_zero() { Err(io::ErrorKind::TimedOut.into()) } else { Ok(left.min(SILENCE)) }
+}
+
+/// Sends nothing once the deadline has passed.
+pub fn send(socket: &Path, request: &Request, deadline: Option<Instant>) -> io::Result<Events> {
     let mut stream = connect(socket)?;
-    stream.set_read_timeout(Some(SILENCE))?;
-    stream.set_write_timeout(Some(SILENCE))?;
+    stream.set_write_timeout(Some(patience(deadline)?))?;
     let header = header(request);
     let mut head = MAGIC.to_vec();
     head.extend(key()?.sign(header.as_bytes()).to_bytes());
@@ -63,7 +69,7 @@ pub fn send(socket: &Path, request: &Request) -> io::Result<Events> {
     let sent = stream.write_all(&head).and_then(|()| request.jars.iter().try_for_each(|j| stream.write_all(j)));
     match sent {
         Err(e) if !matches!(e.kind(), io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset) => Err(e),
-        _ => Ok(Events(BufReader::with_capacity(1 << 16, stream))),
+        _ => Ok(Events(BufReader::with_capacity(1 << 16, stream), deadline)),
     }
 }
 
@@ -71,6 +77,10 @@ impl Iterator for Events {
     type Item = io::Result<Event>;
 
     fn next(&mut self) -> Option<Self::Item> {
+        let wait = patience(self.1).and_then(|p| self.0.get_ref().set_read_timeout(Some(p)));
+        if let Err(e) = wait {
+            return Some(Err(e));
+        }
         let mut line = String::new();
         match self.0.read_line(&mut line) {
             Ok(0) => None,
@@ -195,7 +205,7 @@ mod tests {
         let path = std::path::PathBuf::from(format!("/tmp/redvig-wire-{}.sock", std::process::id()));
         let server = std::os::unix::net::UnixListener::bind(&path).unwrap();
         let plugin = std::thread::spawn(move || server.accept().unwrap().0.read_to_end(&mut Vec::new()));
-        let mut events = send(&path, &Request { pid: 7, class: "a.B", jars: &[], arguments: &[] }).unwrap();
+        let mut events = send(&path, &Request { pid: 7, class: "a.B", jars: &[], arguments: &[] }, None).unwrap();
         std::fs::remove_file(&path).unwrap();
         let close = events.closer().unwrap();
         let closing = std::thread::spawn(move || {
@@ -206,6 +216,21 @@ mod tests {
         closing.join().unwrap();
         // The plugin sees the end although `events` still exists.
         assert!(plugin.join().unwrap().unwrap() > 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_quiet_ide_does_not_outlast_the_deadline() {
+        let path = std::path::PathBuf::from(format!("/tmp/redvig-quiet-{}.sock", std::process::id()));
+        let _server = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let request = Request { pid: 7, class: "a.B", jars: &[], arguments: &[] };
+        let start = Instant::now();
+        let mut events = send(&path, &request, Some(start + Duration::from_millis(200))).unwrap();
+        assert!(events.next().unwrap().is_err());
+        assert!(start.elapsed() < Duration::from_secs(20));
+        // Too late: nothing is sent.
+        assert!(send(&path, &request, Some(start)).is_err_and(|e| e.kind() == io::ErrorKind::TimedOut));
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]
