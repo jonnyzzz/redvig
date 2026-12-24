@@ -37,7 +37,8 @@ Example:
   ide run -e 'println(findProjectFiles(\"src/**/*.java\").size)'
 A modal dialog blocks the IDE: nothing runs while one is open, and the code stops when one opens.
 The output has its text. Only a dialog that the code opened is cancelled: the user answers others.
-  --allow-dialogs  leave dialogs alone, for code that opens and handles its own
+  --allow-dialogs  leave dialogs alone, for code that opens and handles its own;
+                   never answer an agreement, license, or trust dialog for the user
 Exceptions that the IDE logs meanwhile are printed too; the code may have caused them.
 Exit codes: 0 done, 1 the code did not compile, threw, or was stopped by a dialog, 2 wrong usage or no IDE.
 ";

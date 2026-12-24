@@ -79,6 +79,7 @@ internal suspend fun ScriptContext.applyUnifiedDiff(diff: String, dryRun: Boolea
             }
         }
     }
+    finishWrites()
     return edits.map { (path, edit) ->
         PatchedFile(path, if (edit.after == null) "deleted" else if (edit.after == edit.before) "unchanged" else "changed")
     } + created.keys.map { PatchedFile(it, "created") }

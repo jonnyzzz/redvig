@@ -4,8 +4,14 @@ What a script has in scope when `redvig ide run` or the MCP tool `ide` runs it (
 The names and signatures are those of devrig, our previous version, where they fit.
 
 The code is the body of a `suspend` function with the receiver `dev.redvig.runtime.ScriptContext`. It runs on a
-background thread. Nothing happens before or after it: call `waitForSmartMode()` or `syncDocuments()` where
-you need them. An exception ends the run with exit code 1.
+background thread. An exception ends the run with exit code 1.
+
+- **Before it**, redvig does not wait for indexing: most code that needs indexes uses `smartReadAction`, and
+  code that looks at a busy IDE must not wait. Call `waitForSmartMode()` where you need it.
+- **After it**, redvig waits until the files that the IDE has saved are on the disk. IDEs newer than 2026.1 can
+  write them in the background, and `saveAllDocuments()` returns before that: a caller that reads the files
+  right away would see the old or an empty one. redvig does not save documents itself: call `syncDocuments()`.
+- **While it runs**, redvig watches dialogs and logged exceptions ([plugin.md](plugin.md)).
 
 The source is in `intellij/src/runtime`, and ships as `redvig-runtime.jar` with redvig, not with the plugin.
 It bundles no library, and uses only classes of the platform, so that it works in every JetBrains IDE. A
@@ -46,7 +52,7 @@ compile errors and stack traces. Compile errors also have the columns of the cod
 |---|---|
 | `suspend waitForSmartMode()` | Until indexing is over. It may start again right after, so prefer `smartReadAction` |
 | `suspend awaitConfiguration(): Boolean` | Until the import of the build and indexing are over. It only waits: start the import first. False if there was nothing to wait for |
-| `suspend syncDocuments()` | Commits and saves all documents, then reads changes of the project from the disk |
+| `suspend syncDocuments()` | Commits and saves all documents, waits until they are on the disk, then reads changes of the project from it. Call it before you start a process that reads the files |
 
 **Read and write actions.**
 

@@ -224,8 +224,7 @@ under Xvfb, on Linux x64:
 
 devrig (our previous version) ran an MCP server in the IDE, with tool handlers, bundled prompts, an
 in-IDE `kotlinc`, screenshots, dialog handling, and execution storage. redvig keeps only its port-file
-idea, its class loader over all plugins and content modules, and, in the runtime JAR, its handling of dialogs
-and logged exceptions. devrig closed every modal dialog, also one that a person had open; redvig cancels
-only those of the running code. The helpers of its scripts are in
-`redvig-runtime.jar` too ([script-api.md](script-api.md)). The port file moved from
+idea, its class loader over all plugins and content modules, and, in the runtime JAR, the helpers of its scripts
+([script-api.md](script-api.md)) and its handling of dialogs and logged exceptions. devrig closed every modal
+dialog, also one that a person had open; redvig cancels only those of the running code. The port file moved from
 `~/.mcp-steroid/markers/<pid>.mcp-steroid` to `~/.redvig/ide/<pid>.json`.

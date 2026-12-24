@@ -15,6 +15,7 @@ import com.intellij.psi.PsiFile
 import com.intellij.psi.search.GlobalSearchScope
 import dev.redvig.intellij.api.RedvigContext
 import dev.redvig.intellij.api.RedvigEntry
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -31,6 +32,12 @@ abstract class RedvigScript : RedvigEntry {
             ScriptContext(context, disposable).script()
         } finally {
             Disposer.dispose(disposable)
+            // The caller reads the files as soon as the run is over.
+            try {
+                finishWrites()
+            } catch (e: IOException) {
+                context.send("warning", "The IDE could not write a file: $e")
+            }
         }
     }
 }
