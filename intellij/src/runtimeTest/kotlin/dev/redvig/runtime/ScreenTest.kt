@@ -89,6 +89,18 @@ class ScreenTest {
     }
 
     @Test
+    fun `some questions are only for the user`() {
+        val general = "com.intellij.openapi.ui.messages.MessageDialog"
+        for (title in listOf("Trust and Open Project 'three'?", "JetBrains User Agreement", "Data Sharing", "Licenses", "Manage Subscriptions")) {
+            assertTrue(title, isPersonal(general, title))
+        }
+        for (title in listOf("Rename", "Edit License Header", "New Trust Store", "", null)) {
+            assertTrue("$title", !isPersonal(general, title))
+        }
+        assertTrue(isPersonal("com.intellij.ide.gdpr.Agreement", null))
+    }
+
+    @Test
     fun `a long list of components is cut`() {
         val root = JPanel(null).apply { setSize(100, 100) }
         repeat(1000) { root.add(JLabel("label $it").apply { setSize(10, 10) }) }

@@ -317,11 +317,33 @@ expect 'the trust question is on' 0 'true' -e 'println(System.setProperty("idea.
 act 'opening leaves the trust question to the user' 1 'Ask the user' open "$work/three"
 case "$out" in *"Trust and Open Project 'three'?"*) ;; *) fail "the question is missing: $out" ;; esac
 act 'a screenshot shows the dialog' 0 "Trust and Open Project 'three'?" screenshot "$work/dialog.png"
-# This test is the user here.
 dialog=$(echo "$out" | sed -n 's/^\(w-[0-9a-f]*\)  modal dialog.*/\1/p')
 point=$(echo "$out" | sed -n 's/.*JButton "Trust Project" @\([0-9,]*\)/\1/p')
-act 'a click answers the dialog' 0 'sent 2 steps' input --window "$dialog" "click:Left@$point, delay:3000"
+act 'input does not answer the trust question' 1 'only the user may answer' input --window "$dialog" "click:Left@$point"
+act 'nor through another window' 1 'only the user may answer' input --window "$frame" 'press:ENTER'
+act 'the question is still open' 0 "$dialog  modal dialog" windows
+# This test is the user here.
+expect 'the user trusts the project' 0 'clicked' --allow-dialogs -e '
+fun find(c: java.awt.Component): javax.swing.JButton? =
+  if (c is javax.swing.JButton && c.text == "Trust Project") c
+  else (c as? java.awt.Container)?.components?.firstNotNullOfOrNull { find(it) }
+val button = java.awt.Window.getWindows().filter { it.isShowing }.firstNotNullOf { find(it) }
+javax.swing.SwingUtilities.invokeLater { button.doClick() }
+delay(3000)
+println("clicked")'
 act 'the project opens after the answer' 0 'project three' windows
+case "$out" in *'modal dialog'*) fail "the dialog is still there: $out" ;; esac
+expect 'code opens a dialog and leaves it' 0 'opened' --allow-dialogs -e '
+com.intellij.openapi.application.ApplicationManager.getApplication().invokeLater {
+  com.intellij.openapi.ui.Messages.showOkCancelDialog(project, "Go on?", "Smoke Question", "Go", "Stop", null)
+}
+delay(2000)
+println("opened")'
+act 'a screenshot of that dialog' 0 'Smoke Question' screenshot "$work/question.png"
+dialog=$(echo "$out" | sed -n 's/^\(w-[0-9a-f]*\)  modal dialog.*/\1/p')
+point=$(echo "$out" | sed -n 's/.*JButton "Go" @\([0-9,]*\)/\1/p')
+act 'a click answers the dialog' 0 'sent 2 steps' input --window "$dialog" "click:Left@$point, delay:2000"
+act 'the dialog is closed' 0 'project demo' windows
 case "$out" in *'modal dialog'*) fail "the dialog is still there: $out" ;; esac
 
 request='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ide","arguments":{"args":["screenshot"],"cwd":"'$project'"}}}'

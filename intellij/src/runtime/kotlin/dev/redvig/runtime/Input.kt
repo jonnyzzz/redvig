@@ -6,6 +6,7 @@ import com.intellij.ide.IdeEventQueue
 import dev.redvig.intellij.api.RedvigContext
 import java.awt.AWTEvent
 import java.awt.Component
+import java.awt.Dialog
 import java.awt.KeyboardFocusManager
 import java.awt.Point
 import java.awt.Window
@@ -28,6 +29,8 @@ class SendInput : Action() {
         val keyboard = Keyboard(target.component)
         try {
             for (step in steps) {
+                // Each time, because a step can open one.
+                onEventThread { refusePersonal(target.window) }
                 when (step) {
                     is Step.Delay -> delay(step.ms)
                     is Step.Stick -> dispatching { keyboard.stick(step.keyCode) }
@@ -42,6 +45,14 @@ class SendInput : Action() {
         }
         context.send("output", "sent ${steps.size} ${if (steps.size == 1) "step" else "steps"} to $id")
     }
+}
+
+/** Keys and clicks go to the modal dialog in front, whatever window they are for. */
+private fun refusePersonal(window: Window) {
+    val question = (modalDialogs() + window).firstOrNull { it.isShowing && isPersonal(it) } ?: return
+    // Some IDEs have the title only inside the dialog.
+    val title = (question as? Dialog)?.title?.takeIf { it.isNotBlank() }?.let { "\"${oneLine(it)}\"" } ?: "the open dialog"
+    throw Failure("the rest was not sent: only the user may answer $title. Ask the user to do it in the IDE")
 }
 
 private val detached = CoroutineScope(SupervisorJob())
