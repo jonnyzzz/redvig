@@ -174,3 +174,21 @@ sh_test(
     ],
     target_compatible_with = _POSIX,
 )
+
+# CI runs these scripts with a real IDE (.github/workflows/ide.yml). Here they are only checked.
+sh_test(
+    name = "shellcheck",
+    size = "small",
+    srcs = ["smoke/shellcheck_test.sh"],
+    args = ["$(rootpaths :smoke_scripts)"],
+    data = [":smoke_scripts"],
+    env_inherit = ["PATH"],
+    local = True,
+    tags = ["requires-shellcheck"],
+    target_compatible_with = ["@platforms//os:linux"],
+)
+
+filegroup(
+    name = "smoke_scripts",
+    srcs = glob(["smoke/*.sh"]),
+)
