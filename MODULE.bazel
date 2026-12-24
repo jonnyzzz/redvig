@@ -287,7 +287,10 @@ crate.annotation(
     )
     for grammar in [
         "tree-sitter-c",
+        "tree-sitter-go",
         "tree-sitter-java",
+        "tree-sitter-javascript",
+        "tree-sitter-python",
     ]
 ]
 use_repo(crate, "crates")

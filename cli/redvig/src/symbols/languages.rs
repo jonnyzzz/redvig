@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 use tree_sitter::Query;
 use tree_sitter_language::LanguageFn;
 
+use super::packages::Naming;
 use super::table::Kind;
 
 /// What an import names, and so what a package is.
@@ -14,14 +15,19 @@ use super::table::Kind;
 pub enum Imports {
     /// Declarations and packages, as in Java.
     Packages,
-    /// Files, as in C. There the directory of a file stands for its package.
+    /// Files, as in C. Here and below, the directory of a file stands for its package.
     Files,
+    /// Directories, as in Go.
+    Directories,
+    /// Files without their extension, or directories with an index file, as in Python and JavaScript.
+    Modules,
 }
 
 pub struct Language {
     pub name: &'static str,
     extensions: &'static [&'static str],
     pub imports: Imports,
+    pub naming: Naming,
     grammar: LanguageFn,
     query: &'static str,
     compiled: OnceLock<Option<Compiled>>,
@@ -31,16 +37,20 @@ const fn language(
     name: &'static str,
     extensions: &'static [&'static str],
     imports: Imports,
+    naming: Naming,
     grammar: LanguageFn,
     query: &'static str,
 ) -> Language {
-    Language { name, extensions, imports, grammar, query, compiled: OnceLock::new() }
+    Language { name, extensions, imports, naming, grammar, query, compiled: OnceLock::new() }
 }
 
 /// The index stores a language by its place here.
-pub static LANGUAGES: [Language; 2] = [
-    language("java", &["java"], Imports::Packages, tree_sitter_java::LANGUAGE, include_str!("languages/java.scm")),
-    language("c", &["c", "h"], Imports::Files, tree_sitter_c::LANGUAGE, include_str!("languages/c.scm")),
+pub static LANGUAGES: [Language; 5] = [
+    language("java", &["java"], Imports::Packages, Naming::Source, tree_sitter_java::LANGUAGE, include_str!("languages/java.scm")),
+    language("c", &["c", "h"], Imports::Files, Naming::Directory, tree_sitter_c::LANGUAGE, include_str!("languages/c.scm")),
+    language("go", &["go"], Imports::Directories, Naming::GoMod, tree_sitter_go::LANGUAGE, include_str!("languages/go.scm")),
+    language("python", &["py", "pyi"], Imports::Modules, Naming::InitFiles, tree_sitter_python::LANGUAGE, include_str!("languages/python.scm")),
+    language("javascript", &["js", "jsx", "mjs", "cjs"], Imports::Modules, Naming::Directory, tree_sitter_javascript::LANGUAGE, include_str!("languages/javascript.scm")),
 ];
 
 /// What a capture of a query means.
@@ -51,12 +61,15 @@ pub enum Capture {
     /// A declaration that is never inside of another one, whatever the parser made of an error.
     Top,
     Param,
-    Scope,
+    /// `true` where a name counts from the beginning of the scope, and not only after its declaration.
+    Scope(bool),
     Skip,
     // Marks of the innermost declaration.
     Body,
     Annotation,
     Private,
+    /// The type that a declaration outside of it belongs to, as in `func (s *Shop) Open()`.
+    Owner,
     // Names.
     Name(Kind),
     Local,
@@ -73,7 +86,8 @@ pub enum Capture {
 pub struct Compiled {
     pub language: tree_sitter::Language,
     pub query: Query,
-    pub captures: Vec<Capture>,
+    /// `None` for a capture that only a predicate reads: its name begins with `_`.
+    pub captures: Vec<Option<Capture>>,
 }
 
 impl Language {
@@ -85,7 +99,7 @@ impl Language {
     fn compile(&self) -> Result<Compiled, String> {
         let language = tree_sitter::Language::new(self.grammar);
         let query = Query::new(&language, self.query).map_err(|e| e.to_string())?;
-        let captures = query.capture_names().iter().map(|n| capture(n).ok_or_else(|| format!("@{n}"))).collect::<Result<_, _>>()?;
+        let captures = query.capture_names().iter().map(|n| if n.starts_with('_') { Ok(None) } else { capture(n).map(Some).ok_or_else(|| format!("@{n}")) }).collect::<Result<_, _>>()?;
         Ok(Compiled { language, query, captures })
     }
 }
@@ -95,16 +109,19 @@ fn capture(name: &str) -> Option<Capture> {
     if let Some(kind) = name.strip_prefix("name.") {
         return Kind::named(kind).map(Capture::Name);
     }
+    if let Some(rest) = name.strip_prefix("scope") {
+        return ["", ".whole"].iter().position(|r| *r == rest).map(|whole| Capture::Scope(whole == 1));
+    }
     let (first, member) = name.strip_suffix(".member").map_or((name, false), |n| (n, true));
     Some(match first {
         "def" => Capture::Def,
         "top" => Capture::Top,
         "param" => Capture::Param,
-        "scope" => Capture::Scope,
         "skip" => Capture::Skip,
         "body" => Capture::Body,
         "annotation" => Capture::Annotation,
         "private" => Capture::Private,
+        "owner" => Capture::Owner,
         "local" => Capture::Local,
         "package" => Capture::Package,
         "path" => Capture::Path,

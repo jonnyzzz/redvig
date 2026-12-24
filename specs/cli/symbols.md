@@ -1,7 +1,7 @@
 # Symbols
 
 `rg` finds text. An agent also asks: what does this file declare, where is this name declared, who uses it, and
-what is in this package. Five commands answer that from the syntax, for Java and C:
+what is in this package. Five commands answer that from the syntax, for Java, C, Go, Python, and JavaScript:
 
 | Command | Answer |
 |---|---|
@@ -25,20 +25,49 @@ tree-sitter knows the syntax and no types. So:
 
 From a place in a file, `def` sorts by this reason:
 
-| Reason | Java | C |
-|---|---|---|
-| `[same file]` | the file itself | the file itself |
-| `[imported]` | the class is imported by name, or it is a member of such a class | the header is included, or it is the definition of what an included header declares |
-| `[same package]` | the same package | the same directory |
-| `[wildcard import]` | `import a.b.*` | |
-| `[elsewhere]` | | also a header that another header includes |
-| `[private there]` | `private` in another file | `static` in another `.c` file |
+| Reason | Java | C | Go | Python, JavaScript |
+|---|---|---|---|---|
+| `[same file]` | the file itself | the file itself | the file itself | the file itself |
+| `[imported]` | the class is imported by name, or it is a member of such a class | the header is included, or it is the definition of what an included header declares | the directory is imported | the file is imported |
+| `[same package]` | the same package | the same directory | the same directory | the same directory |
+| `[wildcard import]` | `import a.b.*` | | | |
+| `[elsewhere]` | | also a header that another header includes | | also what an imported file passes on |
+| `[private there]` | `private` in another file | `static` in another `.c` file | a small first letter, in another directory | |
+
+- Candidates are of the language of the place.
 
 - A place on a parameter or a local variable gives that variable, and the line where its scope ends.
 - For a call, only what can be called is shown, and for a type only types, unless no declaration of the name fits.
   In C, `a->f` is a field, and `f` alone is none.
-- An `#include` matches the end of a path, since the include directories of the build are not known.
+- A Go import is the package with this import path, see [below](#packages). In Kubernetes each of the 75,825 imports
+  of a package that is in the repository leads to its directory and to no other, and none of the 39,953 imports of the
+  standard library leads to one. `replace` in a `go.mod` is not read. Without a `go.mod`, the end of a path counts,
+  as in the next point.
+- An `#include`, and a Python or JavaScript import that is not relative match the end of a path, since the setup of
+  the build is not known: `package.json`, `tsconfig.json`, and the path of Python are not read.
+  - Python: `a.b` is `a/b.py` or `a/b/__init__.py` in any directory. `import a` is only beside the file, at the root of the
+    repository, or in a `src`.
+  - JavaScript: a name alone, as in `from 'react'`, is a package from elsewhere, also in a repository with many packages.
 - At most 20 candidates are shown for a place; the first line has the full number.
+
+## Packages
+
+`package NAME` and `-p PACKAGE` take each name that a package has:
+
+| Language | Names |
+|---|---|
+| Java | the declared one |
+| Go | the import path, from the nearest `go.mod` above the file or below `vendor`; the directory; the declared name |
+| Python | the dotted name `a.b`, from the chain of directories with an `__init__.py`; the directory |
+| C, JavaScript | the directory. The names in `package.json` are not read yet |
+
+- `package NAME` looks for a directory, an import path, or a dotted name first. Only when there is none is it the declared
+  name of Go. When several packages declare it, as with `package v1`, they are listed.
+- Tests in `package shop_test` are a package of their own, `example.org/shop_test`. The directory has both.
+- `outline` begins with the package: `package scheduler (k8s.io/kubernetes/pkg/scheduler)`. It has no such line where
+  the directory is the only name.
+- The index has only what the file itself says. `go.mod` and `__init__.py` are read from the disk by each query that
+  needs them, so an edit of one counts at once.
 
 ## Patterns
 
@@ -61,6 +90,9 @@ last part are taken first. A regex for qualified names looks at each declaration
 
 - Uses inside the body of a C macro, and declarations that a macro makes, such as `SYSCALL_DEFINE3(...)` or
   `DEVICE_ATTR_RO(...)`. For the parser these are calls.
+- Python fields that only `self.name = ...` declares; JavaScript properties that are no functions. Their uses are found.
+- Go files with `new(expression)`: the grammar does not know it yet and skips a part. In Kubernetes that is 257 of
+  18,390 files.
 - What the parser skips in a file with an error. Half of the C files of Linux have one, nearly always a macro that is
   no C by itself; the parser goes on behind it. `outline` says so.
 - Anything in a file over 2 MB, a binary one, or one that the parser cannot handle in time. When nothing is
@@ -85,7 +117,7 @@ by number, little-endian `u32`:
 | header | magic, fingerprint, and the number of records of each section |
 | files | package, end of its declarations, end of its imports, flags (language, has errors, left out) |
 | names | text offset, length, end of its places in *named*, end of its references. Sorted by text |
-| decls | name, parent declaration, start of the name, start and end of the signature, kind and flags |
+| decls | name, parent declaration or the name of the type it belongs to (`func (s *Shop) Open()`), start of the name, start and end of the signature, kind and flags |
 | named | declaration numbers, by name |
 | refs | kind and offset, and the declaration or file around it; by name |
 | imports | name, flags |
@@ -96,7 +128,7 @@ regex runs over the text of all names at once, as `rg` does over a file, and eac
 so it reads a small part of the file.
 Nothing is read into a graph in memory first.
 
-- **Package** is the declared one in Java, and the directory in C. Only the declared name is stored.
+- **Package.** Only the name that is declared in the file is stored. The rest depends on other files: [Packages](#packages).
 - **Edges.** A reference points to the declaration around it, a declaration to its parent, and a file to its
   imports. There is no edge from a reference to its declaration: that depends on other shards, and one edit
   would make it wrong. `def` and `refs` find it by name when they are asked.
@@ -122,8 +154,8 @@ A language is a grammar, a query file, and a sample; the code has no rule about 
 1. Add the crate of the grammar to `cli/redvig/Cargo.toml` and `cli/BUILD.bazel`, and to the list of grammars in
    `MODULE.bazel`, which compiles its C code with Bazel's own toolchain. Add `licenses/<crate>.cdx.json`.
 2. Write `cli/redvig/src/symbols/languages/<name>.scm`, and one line in `languages.rs`: name, extensions, and
-   whether imports name packages or files.
-3. Write `cli/redvig/testdata/symbols/<name>.<extension>` and read the result, `<name>.txt`, line by line.
+   what an import names (`Imports`): a package, a file, a directory, or a module.
+3. Write `cli/redvig/testdata/symbols/<name>.<extension>`, add it to the `samples` test, and read the result, `<name>.txt`, line by line.
 4. Compare a large repository with universal-ctags, and measure the binary.
 
 The captures of a query:
@@ -133,12 +165,14 @@ The captures of a query:
 | `@def` | a declaration; the names inside belong to it |
 | `@name.<kind>` | the name of a declaration, and its kind |
 | `@body`, `@annotation` | not part of the signature |
-| `@private` | other files cannot name it |
+| `@private` | other files, or in Go other packages, cannot name it. On the name itself, it is for that name alone |
+| `@owner` | the type that a declaration outside of it belongs to |
 | `@top` | a declaration that is never local |
-| `@scope`, `@param`, `@local` | where local names end; a parameter; the name of a local |
+| `@scope`, `@param`, `@local` | where local names end; a parameter; the name of a local. In a `@scope.whole` a name counts from the beginning |
 | `@package`, `@path`, `@static`, `@wildcard` | the package, and the parts of an import |
 | `@call`, `@type`, `@inherit`, `@import`, `@other` | a reference. With `.member` it is never a local variable |
 | `@skip`, `@ignore` | nothing inside counts; this name does not count |
+| `@_...` | only for a predicate |
 
 When two patterns name the same node, the first in the file counts.
 
@@ -164,6 +198,10 @@ Release build, Apple M-series with 18 cores, other work running; medians of 11 r
 | `symbols` after the edit of one file | 24 ms | 89 ms |
 | `symbols` after a renewal for 300 new files | 0.24 s | 0.24 s |
 
+Kubernetes, 18,390 Go files: 487,054 declarations and 4,855,416 references; the symbols are built in 1.3 s and take
+64 MB, next to a text index of 303 MB; `def` and `symbols` take 18 ms, `def` from a place 22 ms, and `refs` with 30,000
+uses 29 ms. `package` takes 32 ms: it looks for a `go.mod` in 5,000 directories.
+
 Most of each time is the check of the disk. The text index is built and searched as fast as before the symbols
 were added, to within the noise of the measurement.
 
@@ -173,7 +211,11 @@ were added, to within the noise of the measurement.
 | tree-sitter, its query engine, and the commands | 0.42 MB | 0.49 MB |
 | Java | 0.41 MB | 0.43 MB |
 | C | 0.63 MB | 0.61 MB |
-| All | 5.12 MB | 5.96 MB |
+| All of these | 5.12 MB | 5.96 MB |
+
+Each further grammar, compiled alone for macOS arm64 with `-Os`: Go 0.21 MB, JavaScript 0.41 MB, Python 0.45 MB. The
+three together take the macOS binary from 5.15 to 6.29 MB. A parser table packs to about a tenth in the download.
+The start of redvig and `rg` take the same time with the larger binary.
 
 **Compared with universal-ctags 6.1.0**, 2,000 random files each, by file, name, and line:
 
@@ -181,9 +223,19 @@ were added, to within the noise of the measurement.
 |---|---|---|---|
 | Java (keycloak) | 29,123 | 52 | 786 |
 | C (Linux) | 203,948 | 4,309 | 1,051 |
+| Go (Kubernetes) | 59,206 | 70 | 4,178 |
+| Python (intellij-community) | 11,849 | 142 | 339 |
+
+Without what redvig leaves out by design: receivers, packages, import aliases, embedded fields, parameters, and local
+variables.
 
 - Java, only ctags: 49 enum constants and 3 fields that are none, such as `DEFAULT.getOptions` and
   `File.separator`. Only redvig: members of anonymous classes, and records.
+- Go, only ctags: after `new(expression)`. Only redvig: types and fields inside of functions and anonymous structs.
+- Python, only ctags: 61 lambdas in local variables, and files that are broken on purpose, which are test data of an
+  IDE. Only redvig: fields without a value.
+- JavaScript, 195 files, was only read through: ctags lists each property of an object, and many of the files are
+  minified.
 - C, only ctags: 3,520 "prototypes", in the sample calls of macros like `EXPORT_SYMBOL_GPL(...)`; 306 functions,
   mostly made by macros like `SYSCALL_DEFINE5`; the rest is near a macro that the parser cannot read, and real: 191
   variables, 121 enumerators, 73 macros, 62 members, and 36 others. Only redvig: declarations behind attributes

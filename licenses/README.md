@@ -111,8 +111,11 @@ generates `THIRD-PARTY-NOTICES.txt` from these files.
 | [streaming-iterator.cdx.json](streaming-iterator.cdx.json) | streaming-iterator 0.1.9 (Streaming iterators, used by tree-sitter) | MIT OR Apache-2.0 | `bundled` |
 | [tree-sitter.cdx.json](tree-sitter.cdx.json) | tree-sitter 0.27.3 (the parser of the symbol index, in C, with its Rust bindings) | MIT AND Unicode-DFS-2016 | `bundled` |
 | [tree-sitter-c.cdx.json](tree-sitter-c.cdx.json) | tree-sitter-c 0.24.2 (C grammar for tree-sitter) | MIT | `bundled` |
+| [tree-sitter-go.cdx.json](tree-sitter-go.cdx.json) | tree-sitter-go 0.25.0 (Go grammar for tree-sitter) | MIT | `bundled` |
 | [tree-sitter-java.cdx.json](tree-sitter-java.cdx.json) | tree-sitter-java 0.23.5 (Java grammar for tree-sitter) | MIT | `bundled` |
+| [tree-sitter-javascript.cdx.json](tree-sitter-javascript.cdx.json) | tree-sitter-javascript 0.25.0 (JavaScript grammar for tree-sitter) | MIT | `bundled` |
 | [tree-sitter-language.cdx.json](tree-sitter-language.cdx.json) | tree-sitter-language 0.1.9 (connects a grammar to the library) | MIT | `bundled` |
+| [tree-sitter-python.cdx.json](tree-sitter-python.cdx.json) | tree-sitter-python 0.25.0 (Python grammar for tree-sitter) | MIT | `bundled` |
 | [checkout.cdx.json](checkout.cdx.json) | checkout 7.0.1 (actions/checkout, checks out this repository in every workflow) | MIT | `build-tool` |
 | [upload-artifact.cdx.json](upload-artifact.cdx.json) | upload-artifact 7.0.2 (actions/upload-artifact, hands files from one job to the next) | MIT | `build-tool` |
 | [download-artifact.cdx.json](download-artifact.cdx.json) | download-artifact 7.0.0 (actions/download-artifact, takes the files that another job uploaded) | MIT | `build-tool` |

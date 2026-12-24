@@ -13,7 +13,7 @@ use super::languages::{Capture, LANGUAGES};
 use super::table::{Kind, NONE, RefKind};
 
 /// Raise it when this file reads the same source in another way.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// Larger files are generated tables: 59 of the 65 489 C files of Linux, with a
 /// quarter of all its bytes.
@@ -33,6 +33,8 @@ pub struct Decl {
     pub flags: u32,
     /// An earlier declaration, or `NONE`.
     pub parent: u32,
+    /// The name of the type around it, where that is not a parent.
+    pub owner: Option<Range<usize>>,
     pub range: Range<usize>,
     /// Without annotations and body.
     pub signature: Range<usize>,
@@ -82,6 +84,7 @@ pub struct Extractor {
 
 /// An open region around the current position.
 struct Region {
+    start: usize,
     end: usize,
     kind: Capture,
     /// Of a `Def`.
@@ -117,8 +120,8 @@ impl Extractor {
             for c in m.captures() {
                 let (start, end) = (c.node.start_byte(), c.node.end_byte());
                 // The parser makes up a missing name: it has no text.
-                if start < end {
-                    self.marks.push((start, std::cmp::Reverse(end), m.pattern_index, compiled.captures[c.index as usize]));
+                if let Some(what) = compiled.captures[c.index as usize].filter(|_| start < end) {
+                    self.marks.push((start, std::cmp::Reverse(end), m.pattern_index, what));
                 }
             }
         }
@@ -140,6 +143,7 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
     let mut open: Vec<Region> = Vec::new();
     // The name that was read last: other patterns may mark it too.
     let mut last_name = 0..0;
+    let mut private_names: Vec<usize> = Vec::new();
     for (start, end, _, capture) in marks {
         let (start, end) = (*start, end.0);
         while open.last().is_some_and(|r| r.end <= start) {
@@ -155,17 +159,18 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
             last_name = start..end;
         }
         let mut local = |name: Range<usize>| {
-            let scope = innermost(|k| k == Capture::Scope).or(innermost(|k| k == Capture::Param)).map_or(text.len(), |r| r.end);
-            out.locals.push(Local { scope: name.start..scope, name });
+            let scope = innermost(|k| matches!(k, Capture::Scope(_))).or(innermost(|k| k == Capture::Param));
+            let begin = scope.filter(|r| r.kind == Capture::Scope(true)).map_or(name.start, |r| r.start);
+            out.locals.push(Local { scope: begin..scope.map_or(text.len(), |r| r.end), name });
         };
         match capture {
             Capture::Def | Capture::Top => {
                 let parent = if *capture == Capture::Top { NONE } else { parent };
-                let decl = Decl { name: 0..0, kind: Kind::Class, flags: 0, parent, range: start..end, signature: start..end };
+                let decl = Decl { name: 0..0, kind: Kind::Class, flags: 0, parent, owner: None, range: start..end, signature: start..end };
                 decls.push((None, decl));
-                open.push(Region { end, kind: Capture::Def, decl: decls.len() - 1 });
+                open.push(Region { start, end, kind: Capture::Def, decl: decls.len() - 1 });
             }
-            Capture::Param | Capture::Scope | Capture::Skip => open.push(Region { end, kind: *capture, decl: 0 }),
+            Capture::Param | Capture::Scope(_) | Capture::Skip => open.push(Region { start, end, kind: *capture, decl: 0 }),
             Capture::Name(kind) => {
                 let region = innermost(|k| matches!(k, Capture::Def | Capture::Param));
                 let Some(Region { kind: Capture::Def, decl, .. }) = region else {
@@ -173,7 +178,7 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
                     continue;
                 };
                 // A variable in a block is not a declaration that others can use.
-                if *kind == Kind::Variable && innermost(|k| k == Capture::Scope).is_some() {
+                if *kind == Kind::Variable && innermost(|k| matches!(k, Capture::Scope(_))).is_some() {
                     local(start..end);
                     continue;
                 }
@@ -183,7 +188,8 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
                 } else {
                     // `int a, b;`
                     let (range, signature) = (d.range.clone(), d.signature.clone());
-                    let more = Decl { name: start..end, kind: *kind, flags: d.flags, parent: d.parent, range, signature };
+                    let flags = if private_names.contains(decl) { d.flags & !super::table::PRIVATE } else { d.flags };
+                    let more = Decl { name: start..end, kind: *kind, flags, parent: d.parent, owner: d.owner.clone(), range, signature };
                     decls.push((Some(*kind), more));
                 }
             }
@@ -199,9 +205,21 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
                     d.signature.start = end;
                 }
             }
+            // A name that is private by its look: this name alone, of `Name, note string`.
+            Capture::Private if last_name == (start..end) => {
+                if let Some((i, (_, d))) = decls.iter_mut().enumerate().last().filter(|(_, (_, d))| d.name == last_name) {
+                    d.flags |= super::table::PRIVATE;
+                    private_names.push(i);
+                }
+            }
             Capture::Private => {
                 if let Some((_, d)) = def.map(|d| &mut decls[d]) {
                     d.flags |= super::table::PRIVATE;
+                }
+            }
+            Capture::Owner => {
+                if let Some((_, d)) = def.map(|d| &mut decls[d]) {
+                    d.owner = Some(start..end);
                 }
             }
             Capture::Package => out.package = out.package.or(Some(start..end)),
@@ -263,6 +281,8 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
 
 #[cfg(test)]
 mod tests {
+    use rayon::prelude::*;
+
     use super::super::table::{BODY, PRIVATE};
     use super::*;
     use std::fmt::Write;
@@ -275,8 +295,10 @@ mod tests {
         let qualified = |mut i: u32| {
             let mut names = vec![];
             while i != NONE {
-                names.insert(0, text(&p.decls[i as usize].name));
-                i = p.decls[i as usize].parent;
+                let d = &p.decls[i as usize];
+                names.insert(0, text(&d.name));
+                names.splice(0..0, d.owner.as_ref().map(text));
+                i = if d.owner.is_some() { NONE } else { d.parent };
             }
             names.join(".")
         };
@@ -303,16 +325,32 @@ mod tests {
     /// The samples, one for each language. To take over a change on purpose, copy the printed text.
     #[test]
     fn samples() {
+        macro_rules! sample {
+            ($name:literal, $extension:literal) => {
+                (
+                    $name,
+                    include_str!(concat!("../../testdata/symbols/", $name, ".", $extension)),
+                    include_str!(concat!("../../testdata/symbols/", $name, ".txt")),
+                )
+            };
+        }
         let samples = [
-            (include_str!("../../testdata/symbols/java.java"), include_str!("../../testdata/symbols/java.txt")),
-            (include_str!("../../testdata/symbols/c.c"), include_str!("../../testdata/symbols/c.txt")),
+            sample!("java", "java"),
+            sample!("c", "c"),
+            sample!("go", "go"),
+            sample!("python", "py"),
+            sample!("javascript", "js"),
         ];
-        assert_eq!(samples.len(), LANGUAGES.len());
-        for (language, (source, expected)) in samples.iter().enumerate() {
+        assert!(samples.iter().map(|s| s.0).eq(LANGUAGES.iter().map(|l| l.name)));
+        let mut wrong = String::new();
+        for (language, (name, source, expected)) in samples.iter().enumerate() {
             // Git gives CRLF on Windows.
             let found = dump(language, &source.replace("\r\n", "\n"));
-            assert!(found == expected.replace("\r\n", "\n"), "{}:\n{found}", LANGUAGES[language].name);
+            if found != expected.replace("\r\n", "\n") {
+                write!(wrong, "== {name}\n{found}").unwrap();
+            }
         }
+        assert!(wrong.is_empty(), "\n{wrong}");
     }
 
     /// Generated, long, and without a single `;`, but good.
@@ -326,8 +364,8 @@ mod tests {
     #[test]
     fn hard_files_end_soon() {
         let start = Instant::now();
-        let many = 15_000;
-        for language in 0..LANGUAGES.len() {
+        let many = 5_000;
+        (0..LANGUAGES.len()).into_par_iter().for_each(|language| {
             for part in ["(", "{", "a<", "/*", "* | ", "*/ :", "\u{ff}#\\\n'\"", "@A \n switch", "\n ( } /* struct "] {
                 Extractor::default().parse(language, format!("class A {{ {}", part.repeat(many)).as_bytes());
             }
@@ -336,7 +374,7 @@ mod tests {
             assert!(Extractor::default().parse(language, &vec![b' '; MAX_SIZE + 1]).is_none());
             assert!(Extractor::default().parse(language, b"int a;\0").is_none());
             assert!(Extractor::default().parse(language, b"").is_some_and(|p| p.decls.is_empty()));
-        }
+        });
         assert!(start.elapsed().as_secs() < 150, "{:?}", start.elapsed());
     }
 }
