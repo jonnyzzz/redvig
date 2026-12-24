@@ -3,6 +3,7 @@
 //! The query of a language marks nodes; this turns the marks, in the order of
 //! the text, into records. It holds no rules about any single language.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ops::{ControlFlow, Range};
 use std::time::{Duration, Instant};
@@ -102,7 +103,15 @@ impl Extractor {
     }
 
     fn parse_in_time(&mut self, language: usize, text: &[u8]) -> Option<Parsed> {
-        let compiled = LANGUAGES.get(language)?.compiled()?;
+        let language = LANGUAGES.get(language)?;
+        let compiled = language.compiled()?;
+        let hidden = language.hidden(text);
+        let source = text;
+        let mut seen = Cow::Borrowed(text);
+        for range in &hidden {
+            seen.to_mut()[range.clone()].iter_mut().filter(|b| **b != b'\n').for_each(|b| *b = b' ');
+        }
+        let text = &seen[..];
         let end = Instant::now() + TIME + TIME_PER_BYTE * text.len() as u32;
         let go_on = || if Instant::now() > end { ControlFlow::Break(()) } else { ControlFlow::Continue(()) };
         self.parser.set_language(&compiled.language).ok()?;
@@ -121,6 +130,10 @@ impl Extractor {
                 let (start, end) = (c.node.start_byte(), c.node.end_byte());
                 // The parser makes up a missing name: it has no text.
                 if let Some(what) = compiled.captures[c.index as usize].filter(|_| start < end) {
+                    // One name is one line of the table; `operator` can stand apart from its sign.
+                    if matches!(what, Capture::Name(_) | Capture::Ref(..)) && text[start..end].contains(&b'\n') {
+                        continue;
+                    }
                     self.marks.push((start, std::cmp::Reverse(end), m.pattern_index, what));
                 }
             }
@@ -129,9 +142,21 @@ impl Extractor {
         if go_on().is_break() {
             return None;
         }
+        // What was hidden is still a use of these names.
+        let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+        for range in hidden {
+            let mut at = range.start;
+            for name in source[range].split_inclusive(|b| !word(*b)) {
+                let end = at + name.iter().take_while(|b| word(**b)).count();
+                if end > at && !source[at].is_ascii_digit() {
+                    self.marks.push((at, std::cmp::Reverse(end), usize::MAX, Capture::Ref(RefKind::Other, true)));
+                }
+                at += name.len();
+            }
+        }
         let partial = tree.root_node().has_error() || self.cursor.did_exceed_match_limit();
         self.marks.sort_by_key(|m| (m.0, m.1, m.2));
-        Some(read(&self.marks, text, partial))
+        Some(read(&self.marks, source, partial))
     }
 }
 
@@ -353,6 +378,7 @@ mod tests {
             sample!("rust", "rs"),
             sample!("typescript", "ts"),
             sample!("typescript-tsx", "tsx"),
+            sample!("cpp", "cc"),
         ];
         assert!(samples.iter().map(|s| s.0.split('-').next().unwrap()).eq(LANGUAGES.iter().map(|l| l.name)));
         let mut wrong = String::new();

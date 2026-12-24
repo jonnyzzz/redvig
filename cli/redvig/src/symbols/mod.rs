@@ -83,8 +83,9 @@ fn shard_table(index: &Index, shard: usize, stop: Stop) -> io::Result<Table> {
     let files: Vec<_> = shard_files(index, shard)
         .map(|i| {
             m.write_path(i, &mut name);
-            let language = if m.flags(i) & LINK == 0 { languages::of(&name) } else { None };
-            (language, if language.is_some() { index.content(i) } else { &[] }, m.flags(i) & LIVE == 0)
+            let text = if m.flags(i) & LINK == 0 && languages::is_source(&name) { index.content(i) } else { &[] };
+            let language = if m.flags(i) & LINK == 0 { languages::of(&name, text) } else { None };
+            (language, text, m.flags(i) & LIVE == 0)
         })
         .collect();
     let bytes = table(&files, stop).ok_or_else(stopped)?;
@@ -132,7 +133,9 @@ fn disk_part(root: &Path, paths: Vec<(Vec<u8>, u64)>, stop: Stop) -> io::Result<
     let files: Vec<(Vec<u8>, Vec<u8>, bool)> = paths
         .into_par_iter()
         .filter_map(|(path, size)| {
-            languages::of(&path)?;
+            if !languages::is_source(&path) {
+                return None;
+            }
             let small = size <= MAX_SIZE as u64;
             let text = if !small || stop() { Vec::new() } else { fs::read(join(root, &path)).ok()? };
             Some((path, text, small))
@@ -141,7 +144,7 @@ fn disk_part(root: &Path, paths: Vec<(Vec<u8>, u64)>, stop: Stop) -> io::Result<
     if files.is_empty() {
         return Ok(None);
     }
-    let all: Vec<_> = files.iter().map(|(path, text, small)| (languages::of(path), &text[..], *small)).collect();
+    let all: Vec<_> = files.iter().map(|(path, text, small)| (languages::of(path, text), &text[..], *small)).collect();
     let table = Arc::new(Table::from_memory(table(&all, stop).ok_or_else(stopped)?)?);
     let files = files.into_iter().map(|(path, text, _)| (path, text)).collect();
     Ok(Some(Part { table, source: Source::Disk(files) }))

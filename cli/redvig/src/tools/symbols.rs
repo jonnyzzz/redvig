@@ -42,7 +42,7 @@ Declarations whose name matches, in the whole Git repository or below PATH:
   -k KIND,...  class interface enum record annotation struct union trait type
                method constructor function macro field constant variable module
   -p PACKAGE   in this package or below it, by any name that package takes
-  -t LANGUAGE  java c go python javascript rust typescript
+  -t LANGUAGE  java c go python javascript rust typescript cpp
 ";
 pub const DEF_HELP: &str = "\
 Usage: def NAME | FILE:LINE:COL | FILE:LINE
@@ -58,7 +58,7 @@ Uses of a name, in the whole Git repository or below PATH:
   PATH:LINE: KIND in DECLARATION: SOURCE LINE
   -k KIND,...  call type inherit import other
   -p PACKAGE   uses in this package or below it, by any name that package takes
-  -t LANGUAGE  java c go python javascript rust typescript
+  -t LANGUAGE  java c go python javascript rust typescript cpp
   -e, --glob, --camel  all names that match, as for symbols; -i ignores case
 Names are matched, not types: another declaration of the same name has its uses here too. Uses inside C macros
 are not found, and local variables are left out.
@@ -384,14 +384,16 @@ impl Place {
 /// Reads and parses one file.
 fn parse(cx: &Context, arg: &str) -> Answer<(PathBuf, usize, Vec<u8>, Parsed)> {
     let path = tree::real_path(&cx.cwd.join(arg)).map_err(|e| format!("{arg}: {}", reason(&e)))?;
-    let language = languages::of(&path_bytes(&path)).ok_or_else(|| {
+    let name = path_bytes(&path);
+    if !languages::is_source(&name) {
         let mut known: Vec<_> = LANGUAGES.iter().map(|l| l.name).collect();
         known.dedup();
-        format!("{arg}: not a source file of a known language ({})", known.join(", "))
-    })?;
+        return Err(format!("{arg}: not a source file of a known language ({})", known.join(", ")));
+    }
     let text = std::fs::read(&path).map_err(|e| format!("{arg}: {}", reason(&e)))?;
-    let parsed = Extractor::default().parse(language, &text);
-    let parsed = parsed.ok_or_else(|| format!("{arg}: too large or too complicated for symbols; use rg and sed"))?;
+    let language = languages::of(&name, &text);
+    let parsed = language.and_then(|l| Some((l, Extractor::default().parse(l, &text)?)));
+    let (language, parsed) = parsed.ok_or_else(|| format!("{arg}: too large or too complicated for symbols; use rg and sed"))?;
     Ok((path, language, text, parsed))
 }
 
@@ -459,6 +461,10 @@ fn local(repo: &Repository, place: &Place) -> Option<String> {
 /// How near a candidate is to the place that names it: the smaller the nearer.
 const RANKS: [&str; 6] = [" [same file]", " [imported]", " [same package]", " [wildcard import]", " [elsewhere]", " [private there]"];
 
+fn is_header(path: &[u8]) -> bool {
+    [&b".h"[..], b".hpp", b".hh", b".hxx", b".h++", b".inl", b".ipp", b".tpp"].iter().any(|e| path.ends_with(e))
+}
+
 fn rank(symbols: &Symbols, place: &Place, found: &Found) -> usize {
     let part = &symbols.parts[found.part];
     let path = part.path(found.file);
@@ -471,7 +477,7 @@ fn rank(symbols: &Symbols, place: &Place, found: &Found) -> usize {
     let dir = place.path.iter().rposition(|b| *b == b'/').map_or(&b""[..], |i| &place.path[..i + 1]);
     let same_dir = path.strip_prefix(dir).is_some_and(|rest| !rest.contains(&b'/'));
     // A header is there to be included, `static` or not. In Go, private is what a package keeps.
-    let shared = path.ends_with(b".h") || (style == Imports::Directories && same_dir);
+    let shared = is_header(&path) || (style == Imports::Directories && same_dir);
     if found.decl.flags & PRIVATE != 0 && !shared {
         return 5;
     }
@@ -613,12 +619,14 @@ fn candidates(symbols: &Symbols, place: &Place) -> Vec<(usize, Found)> {
             .filter(|f| symbols.parts[f.part].table.file(f.file).language.is_some_and(|l| LANGUAGES[l].goes_with(&LANGUAGES[place.language])))
             .map(|f| (rank(symbols, place, &f), f))
             .collect();
-    // In C, `a->f` and `a.f` are fields, and `f` is none.
+    // In C, `a->f` and `a.f` are fields, and `f` is none. In C++, `f` can be one of `this`.
+    let cpp = LANGUAGES[place.language].name == "cpp";
     if LANGUAGES[place.language].imports == Imports::Files && place.kind.is_some_and(|k| k != RefKind::Type) {
         let before = place.text[..place.name.start].trim_ascii_end();
         let member = before.ends_with(b"->") || before.ends_with(b".");
-        if all.iter().any(|c| (c.1.decl.kind == Kind::Field) == member) {
-            all.retain(|c| (c.1.decl.kind == Kind::Field) == member);
+        let fits = |f: &Found| (cpp && !member) || matches!(f.decl.kind, Kind::Field | Kind::Method) == member;
+        if all.iter().any(|c| fits(&c.1)) {
+            all.retain(|c| fits(&c.1));
         }
     }
     // The kind of the use narrows them, unless that leaves nothing.
@@ -631,9 +639,10 @@ fn candidates(symbols: &Symbols, place: &Place) -> Vec<(usize, Found)> {
         all.retain(|c| fits(c.1.decl.kind));
     }
     // An included header declares a function that another file defines.
-    let bare = |f: &Found| f.decl.kind == Kind::Function && f.decl.parent.is_none() && f.decl.flags & BODY == 0;
+    let function = |f: &Found| if cpp { f.decl.kind.is_callable() } else { f.decl.kind == Kind::Function };
+    let bare = |f: &Found| function(f) && (cpp || f.decl.parent.is_none()) && f.decl.flags & BODY == 0;
     if LANGUAGES[place.language].imports == Imports::Files && all.iter().any(|(r, f)| *r == 1 && bare(f)) {
-        all.iter_mut().filter(|(r, f)| *r == 4 && f.decl.kind == Kind::Function && !bare(f)).for_each(|c| c.0 = 1);
+        all.iter_mut().filter(|(r, f)| matches!(r, 2 | 4) && function(f) && !bare(f)).for_each(|c| c.0 = 1);
     }
     let path = |f: &Found| symbols.parts[f.part].path(f.file);
     all.sort_by(|(a, f), (b, g)| {

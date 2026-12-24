@@ -1,8 +1,11 @@
 //! The languages of the symbol index. One is a grammar, a query file, and a line in [`LANGUAGES`];
 //! what the captures of a query mean is in specs/cli/symbols.md, § A language.
 
+use std::ops::Range;
 use std::sync::{LazyLock, OnceLock};
 
+use grep_matcher::{Captures, Matcher};
+use grep_regex::{RegexMatcher, RegexMatcherBuilder};
 use sha2::{Digest, Sha256};
 use tree_sitter::Query;
 use tree_sitter_language::LanguageFn;
@@ -45,7 +48,7 @@ const fn language(
 }
 
 /// The index stores a language by its place here.
-pub static LANGUAGES: [Language; 8] = [
+pub static LANGUAGES: [Language; 9] = [
     language("java", &["java"], Imports::Packages, Naming::Source, tree_sitter_java::LANGUAGE, include_str!("languages/java.scm")),
     language("c", &["c", "h"], Imports::Files, Naming::Directory, tree_sitter_c::LANGUAGE, include_str!("languages/c.scm")),
     language("go", &["go"], Imports::Directories, Naming::GoMod, tree_sitter_go::LANGUAGE, include_str!("languages/go.scm")),
@@ -55,7 +58,14 @@ pub static LANGUAGES: [Language; 8] = [
     // Two grammars: `<T>x` is a cast in one, and an element in the other.
     language("typescript", &["ts", "mts", "cts"], Imports::Modules, Naming::Directory, tree_sitter_typescript::LANGUAGE_TYPESCRIPT, include_str!("languages/typescript.scm")),
     language("typescript", &["tsx"], Imports::Modules, Naming::Directory, tree_sitter_typescript::LANGUAGE_TSX, include_str!("languages/typescript.scm")),
+    language("cpp", &["cpp", "cc", "cxx", "c++", "hpp", "hh", "hxx", "h++", "inl", "ipp", "tpp"], Imports::Files, Naming::Directory, tree_sitter_cpp::LANGUAGE, include_str!("languages/cpp.scm")),
 ];
+
+/// A line that only C++ has. Without one, as with macros alone, a header is read as C.
+static CPP_HEADER: LazyLock<Option<RegexMatcher>> = LazyLock::new(|| {
+    let line = r"(?m)^[ \t]*(namespace([ \t]+[A-Za-z_][\w:]*)?[ \t\r]*(\{|$)|template[ \t]*<|class[ \t]+([A-Z_]+[ \t]+)?[A-Za-z_][\w:]*([ \t]+final)?[ \t\r]*(;|:|\{|$)|(public|private|protected)[ \t]*:|using[ \t]+(namespace[ \t]|\w+[ \t]*=))";
+    RegexMatcherBuilder::new().unicode(false).build(line).ok()
+});
 
 /// What a capture of a query means.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -96,8 +106,24 @@ pub struct Compiled {
     pub captures: Vec<Option<Capture>>,
 }
 
+/// Macros at places where the grammar of C++ has none, each in the only group:
+/// `class EXPORT Shop {`, `NAMESPACE_BEGIN` before a declaration, and `int size GUARDED_BY(lock);`.
+static CPP_MACROS: LazyLock<Vec<RegexMatcher>> = LazyLock::new(|| {
+    let name = r"[A-Z][A-Z0-9]*_[A-Z0-9_]*(?:\([^()\n]*\))?";
+    let gap = r"(?:\s|//[^\n]*\n|/\*(?:[^*]|\*+[^*/])*\*+/)+";
+    let first = "extern|static|inline|constexpr|virtual|explicit|class|struct|union|enum|template|friend|using|typedef|namespace|public|private|protected|void|bool|int|char|auto|unsigned";
+    [
+        format!(r"\b(?:class|struct|union)\s+({name}(?:\s+{name})*)\s+[A-Za-z_]\w*(?:<[^\n{{;]*>)?(?:\s+final)?\s*(?::[^:]|\{{)"),
+        format!(r"(?m)^[ \t]*({name}(?:\s+{name})*){gap}(?:{first})\b"),
+        r"\w[\]\w]*\s+([A-Z_]*GUARDED_BY\([^()\n]*\))".to_string(),
+    ]
+    .iter()
+    .filter_map(|r| RegexMatcherBuilder::new().unicode(false).build(r).ok())
+    .collect()
+});
+
 /// Languages that use the declarations of each other.
-const TOGETHER: [&[&str]; 1] = [&["javascript", "typescript"]];
+const TOGETHER: [&[&str]; 2] = [&["javascript", "typescript"], &["c", "cpp"]];
 
 impl Language {
     pub fn goes_with(&self, other: &Language) -> bool {
@@ -107,6 +133,21 @@ impl Language {
     /// `None` for a query that does not fit its grammar, which the tests exclude.
     pub fn compiled(&self) -> Option<&Compiled> {
         self.compiled.get_or_init(|| self.compile().ok()).as_ref()
+    }
+
+    /// What the parser must not see, because it would not understand the declaration around it.
+    pub fn hidden(&self, text: &[u8]) -> Vec<Range<usize>> {
+        let mut out = Vec::new();
+        for macros in CPP_MACROS.iter().filter(|_| self.name == "cpp") {
+            let Ok(mut groups) = macros.new_captures() else { continue };
+            let mut at = 0;
+            while macros.captures_at(text, at, &mut groups).unwrap_or(false) {
+                let Some(found) = groups.get(1) else { break };
+                out.push(found.start()..found.end());
+                at = found.end();
+            }
+        }
+        out
     }
 
     fn compile(&self) -> Result<Compiled, String> {
@@ -146,8 +187,18 @@ fn capture(name: &str) -> Option<Capture> {
     })
 }
 
-/// The number of the language of a file, by its extension.
-pub fn of(path: &[u8]) -> Option<usize> {
+/// The number of the language of a file, by its extension; the text tells whether a `.h` is C++.
+pub fn of(path: &[u8], text: &[u8]) -> Option<usize> {
+    let cpp = || CPP_HEADER.as_ref().is_some_and(|m| m.is_match(text).unwrap_or(false));
+    if path.ends_with(b".h") && cpp() { by_extension(b".cpp") } else { by_extension(path) }
+}
+
+/// Whether a file has a known language.
+pub fn is_source(path: &[u8]) -> bool {
+    by_extension(path).is_some()
+}
+
+fn by_extension(path: &[u8]) -> Option<usize> {
     let name = path.rsplit(|b| *b == b'/').next()?;
     let dot = name.iter().rposition(|b| *b == b'.')?;
     LANGUAGES.iter().position(|l| l.extensions.iter().any(|e| e.as_bytes() == &name[dot + 1..]))
@@ -174,7 +225,14 @@ mod tests {
         for l in &LANGUAGES {
             assert_eq!(l.compile().err(), None, "{}", l.name);
         }
-        assert_eq!(of(b"a.b/C.java"), Some(0));
-        assert_eq!((of(b"x/y.h"), of(b"java"), of(b"a.java/b")), (Some(1), None, None));
+        assert_eq!(by_extension(b"a.b/C.java"), Some(0));
+        assert_eq!((by_extension(b"x/y.h"), by_extension(b"java"), by_extension(b"a.java/b")), (Some(1), None, None));
+        let header = |text: &str| of(b"x/y.h", text.as_bytes()).map(|l| LANGUAGES[l].name);
+        for c in ["", "struct class { int template; };\n", " * class of\n", "#ifdef __cplusplus\nextern \"C\" {\n#endif\n", "int private;\n"] {
+            assert_eq!(header(c), Some("c"), "{c}");
+        }
+        for cpp in ["\nnamespace a::b {\r\n", "namespace\n{\n", "template <class T>\n", "class EXPORT Shop final : Base {\n", " class Later;\r\n", "using Items = int;\n", "public:\n"] {
+            assert_eq!(header(cpp), Some("cpp"), "{cpp}");
+        }
     }
 }

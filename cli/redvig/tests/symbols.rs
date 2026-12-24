@@ -355,6 +355,21 @@ fn def_follows_the_imports_of_each_language() {
     assert_eq!(def(app, "Tax ="), ["ts/types.d.ts [imported]", "ts/other/shop.ts [elsewhere]"]);
     assert_eq!(names(&repo.same(&["symbols", "-t", "typescript", "^(till|tax)$"])), ["tax", "Shop.till"]);
 
+    // A `.h` with a class is C++, and C++ uses the functions of C.
+    repo.write("cpp/include/till/till.h", "#pragma once\nnamespace till {\nclass Till {\n public:\n  void ring(int times);\n  int size;\n};\n}\n");
+    repo.write("cpp/include/till/bell.h", "int bell_ring(int times);\n");
+    repo.write("cpp/src/till.cc", "#include \"till/till.h\"\nnamespace till {\nvoid Till::ring(int times) {}\n}\n");
+    repo.write("cpp/src/bell.c", "#include <till/bell.h>\nint bell_ring(int times) { return times; }\n");
+    repo.write("cpp/src/main.cpp", "#include <till/till.h>\n#include <till/bell.h>\nint main() {\n  till::Till t;\n  t.ring(t.size + bell_ring(2));\n}\n");
+    repo.write("cpp/other/ring.h", "void ring(void);\nint size;\n");
+    let main = "cpp/src/main.cpp";
+    // The definition before the declaration, and no function: it is called with `t.`.
+    assert_eq!(def(main, "ring(t"), ["cpp/src/till.cc [imported]", "cpp/include/till/till.h [imported]"]);
+    assert_eq!(def(main, "size +"), ["cpp/include/till/till.h [imported]", "c/include/shop/list.h [elsewhere]"]);
+    assert_eq!(def(main, "bell_ring"), ["cpp/src/bell.c [imported]", "cpp/include/till/bell.h [imported]"]);
+    assert_eq!(names(&repo.same(&["symbols", "-t", "cpp", "^(ring|size)$"])), ["till.Till.ring", "till.Till.size", "Till.ring"]);
+    assert_eq!(names(&repo.same(&["symbols", "-t", "c", "^(ring|size)$"])), ["list.size", "ring", "size"]);
+
     repo.write("rs/app/src/main.rs", "use crate::shop::Shop;\nuse big_store::disk::{self, save};\nuse crate::Root;\nuse std::disk::load;\nmod shop;\nstruct Root;\nfn main() { Shop::open(save(Root)); load() }\n");
     repo.write("rs/app/src/shop/mod.rs", "use super::Root;\nuse self::inner::deep;\nmod inner;\npub struct Shop;\nimpl Shop { pub fn open(_: Root) { deep() } }\n");
     repo.write("rs/app/src/shop/inner.rs", "use super::Shop;\npub fn deep() -> Shop { Shop }\n");
