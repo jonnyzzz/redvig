@@ -32,6 +32,11 @@ Search and view, also as MCP tools (redvig COMMAND --help lists the options):
   redvig ls|cat|head|tail   list a directory, print files or parts of them
   redvig sed -n SCRIPT FILE print chosen lines of files
   redvig wc FILE            count lines, words, and bytes
+  redvig outline FILE       list the declarations of a Java or C file
+  redvig symbols REGEX      find declarations by name
+  redvig def NAME           find where a name is declared; also: def FILE:LINE:COL
+  redvig refs NAME          find the uses of a name
+  redvig package [NAME]     list packages, or the files and imports of one
   redvig index [status]     build, show, or delete the index of a repository
 
 JetBrains IDEs, also as an MCP tool:

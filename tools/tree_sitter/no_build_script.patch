@@ -1,0 +1,12 @@
+MODULE.bazel builds the C code without the crate's build script, which would also copy this file.
+--- a/binding_rust/lib.rs
++++ b/binding_rust/lib.rs
+@@ -4047,7 +4047,7 @@
+ }
+ 
+ pub fn wasm_stdlib_symbols() -> impl Iterator<Item = &'static str> {
+-    const WASM_STDLIB_SYMBOLS: &str = include_str!(concat!(env!("OUT_DIR"), "/stdlib-symbols.txt"));
++    const WASM_STDLIB_SYMBOLS: &str = include_str!("../src/wasm-stdlib/imports.txt");
+ 
+     WASM_STDLIB_SYMBOLS
+         .lines()

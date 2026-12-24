@@ -11,6 +11,7 @@ mod path_posix;
 mod path_windows;
 mod script;
 mod sshsig;
+mod symbols;
 mod tools;
 mod updater;
 mod version;

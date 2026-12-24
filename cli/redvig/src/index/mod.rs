@@ -15,26 +15,32 @@ use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use memmap2::Mmap;
 use rayon::prelude::*;
 use sha2::{Digest, Sha256};
 
-pub use build::{Shown, walk_builder};
+pub use build::{Shown, new_id, shard_files, walk, walk_builder};
 use manifest::{Manifest, Stat, order};
 use shard::Shard;
+
+use crate::symbols::table::Table;
 
 /// More changes than this, in files, directories, or bytes, are written to the
 /// index; fewer are read again by each query.
 const MAX_CHANGES: usize = 256;
 const MAX_CHANGED_BYTES: u64 = 16 * 1024 * 1024;
 
+/// The extension of the files that hold symbols, and the lock for writing them.
+const SYMBOLS: &str = "symbols";
+const SYMBOLS_LOCK: &str = "symbols.lock";
+
 /// Files that change which files belong to the tree.
 const IGNORE_FILES: [&[u8]; 3] = [b".gitignore", b".ignore", b".rgignore"];
 
 /// Maps a file of the index.
-fn map(path: &Path) -> io::Result<Mmap> {
+pub fn map(path: &Path) -> io::Result<Mmap> {
     let file = fs::File::open(path)?;
     // SAFETY: index files are written once under a new name and never changed,
     // only deleted, so the mapped bytes stay as they are. Source files, which
@@ -100,6 +106,8 @@ pub struct Index {
     pub live: Vec<u32>,
     /// Files stored up to their first NUL byte.
     pub binary: Vec<u32>,
+    /// The symbols of each shard, once a symbol query needed them.
+    pub symbols: Mutex<HashMap<usize, Arc<Table>>>,
 }
 
 /// How the disk differs from the index.
@@ -155,7 +163,7 @@ impl Snapshot {
         }
         create_private(&home.join("index"))?;
         create_private(&store)?;
-        let lock = fs::File::options().create(true).truncate(false).write(true).open(store.join("lock"))?;
+        let lock = open_lock(&store, "lock")?;
         lock.lock()?;
         // Another process may have done the work while this one waited.
         let newer = current(&index).ok().flatten();
@@ -175,6 +183,10 @@ impl Snapshot {
         let changes = index.racy();
         Ok(Snapshot { index: Arc::new(index), changes })
     }
+}
+
+fn open_lock(store: &Path, name: &str) -> io::Result<fs::File> {
+    fs::File::options().create(true).truncate(false).write(true).open(store.join(name))
 }
 
 /// The index holds the sources of private repositories: for their owner only.
@@ -203,7 +215,7 @@ fn store_dir(home: &Path, root: &Path) -> PathBuf {
 }
 
 /// Deletes the index of a repository. Returns whether there was one. A build that
-/// runs now ends first. The lock file stays: a new one would not exclude a
+/// runs now ends first. The lock files stay: a new one would not exclude a
 /// process that waits for the old one.
 pub fn clear(home: &Path, root: &Path) -> io::Result<bool> {
     let store = store_dir(home, root);
@@ -212,6 +224,11 @@ pub fn clear(home: &Path, root: &Path) -> io::Result<bool> {
         lock => lock?,
     };
     lock.lock()?;
+    // Nothing to wait for where no symbols were ever built.
+    let symbols = fs::File::options().write(true).open(store.join(SYMBOLS_LOCK)).ok();
+    if let Some(symbols) = &symbols {
+        symbols.lock()?;
+    }
     // First, so that nobody opens an index of which a part is gone.
     let had = match fs::remove_file(store.join("current")) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => false,
@@ -220,7 +237,7 @@ pub fn clear(home: &Path, root: &Path) -> io::Result<bool> {
     // `root` lets `sweep_gone` find what is left when the repository is gone.
     for entry in fs::read_dir(&store)? {
         let entry = entry?;
-        if entry.file_name() != "lock" && entry.file_name() != "root" {
+        if !["lock", SYMBOLS_LOCK, "root"].iter().any(|n| entry.file_name() == *n) {
             fs::remove_file(entry.path())?;
         }
     }
@@ -271,7 +288,7 @@ impl Index {
             let with = |flag| (0..manifest.files).filter(|i| manifest.flags(*i) & flag != 0).map(|i| i as u32).collect();
             let (live, binary) = (with(manifest::LIVE), with(manifest::BINARY));
             let (root, store) = (root.to_path_buf(), store.to_path_buf());
-            Ok(Index { root, store, name: name.clone(), manifest, shards, live, binary })
+            Ok(Index { root, store, name: name.clone(), manifest, shards, live, binary, symbols: Mutex::default() })
         };
         match open() {
             Ok(i) => Ok(Some(i)),
@@ -302,6 +319,24 @@ impl Index {
     pub fn content(&self, file: usize) -> &[u8] {
         let (offset, len) = self.manifest.stored(file);
         self.shards.get(self.shard_of(file)).map_or(&[], |s| s.content(offset, len))
+    }
+
+    /// The file with the symbols of a shard.
+    pub fn symbols_path(&self, shard: usize) -> PathBuf {
+        self.store.join(shard_name(self.manifest.shard(shard).id)).with_extension(SYMBOLS)
+    }
+
+    /// Whether a shard still belongs to the index on the disk.
+    pub fn has_shard(&self, shard: usize) -> bool {
+        self.store.join(shard_name(self.manifest.shard(shard).id)).exists()
+    }
+
+    /// One process at a time writes symbols. This is not the lock of the text
+    /// index: a search never waits for a build of symbols.
+    pub fn lock_symbols(&self) -> io::Result<fs::File> {
+        let lock = open_lock(&self.store, SYMBOLS_LOCK)?;
+        lock.lock()?;
+        Ok(lock)
     }
 
     /// The bytes on disk of this index.

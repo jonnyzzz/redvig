@@ -1,0 +1,443 @@
+//! `outline`, `symbols`, `def`, `refs`, and `package` on real trees (specs/cli/symbols.md): the same
+//! answers with and without the index, after any change on the disk, and over MCP.
+
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
+use std::process::{Command, Output, Stdio};
+
+use serde_json::{Value, json};
+
+fn redvig() -> PathBuf {
+    let Ok(p) = std::env::var("REDVIG_BIN") else {
+        return option_env!("CARGO_BIN_EXE_redvig").expect("the redvig binary").into();
+    };
+    let r = runfiles::Runfiles::create().expect("runfiles");
+    r.rlocation_from(&p, option_env!("REPOSITORY_NAME").expect("REPOSITORY_NAME")).expect("a runfile")
+}
+
+/// A repository and a home directory, deleted at the end.
+struct Repo {
+    base: PathBuf,
+    root: PathBuf,
+}
+
+impl Drop for Repo {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.base);
+    }
+}
+
+const SHOP: &str = "\
+package shop;
+
+import shop.model.Item;
+import shop.store.*;
+
+public class Shop implements Closeable {
+    private int count;
+    public void sell(Item item) {
+        int size = item.size();
+        audit(size, count);
+        Store store = open(item);
+        Hidden hidden = null;
+    }
+    void audit(int size, int count) {}
+    public void close() {}
+}
+";
+
+impl Repo {
+    fn new(name: &str) -> Repo {
+        let base = std::env::temp_dir().join(format!("redvig-symbols-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("home")).unwrap();
+        fs::create_dir_all(base.join("repo/.git")).unwrap();
+        let base = if cfg!(windows) { base } else { fs::canonicalize(base).unwrap() };
+        let repo = Repo { root: base.join("repo"), base };
+        repo.write(".gitignore", "/out/\n");
+        repo.write("README.md", "class Shop {}\n");
+        repo.write("java/shop/Shop.java", SHOP);
+        repo.write("java/shop/Closeable.java", "package shop;\ninterface Closeable { void close(); }\n");
+        repo.write("java/shop/model/Item.java", "package shop.model;\npublic class Item {\n    public int size() { return 1; }\n}\n");
+        repo.write("java/shop/store/Store.java", "package shop.store;\npublic interface Store { Store open(shop.model.Item item); }\n");
+        repo.write("java/other/Store.java", "package other;\nclass Store { private void audit() {} }\n");
+        repo.write("java/other/Item.java", "package other;\nclass Item { private static class Hidden {} }\n");
+        repo.write("c/include/shop/list.h", "#define LIST 1\nstruct list { int size; };\nint list_add(struct list *l);\nstatic inline int list_one(void) { return 1; }\n");
+        repo.write("c/lib/list.c", "#include <shop/list.h>\nint list_add(struct list *l)\n{\n\treturn l->size++;\n}\nstatic int helper(void) { return 0; }\n");
+        repo.write("c/main.c", "#include <shop/list.h>\n#include \"lib/extra.h\"\nint main(void)\n{\n\tstruct list l = { .size = LIST };\n\thelper();\n\treturn list_add(&l) + list_one() + extra();\n}\n");
+        repo.write("c/lib/extra.h", "int extra(void);\n");
+        repo.write("out/Generated.java", "class Generated { Shop shop; }\n");
+        repo
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        let path = self.root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn command(&self, dir: &str) -> Command {
+        let mut c = Command::new(redvig());
+        let home = self.base.join("home");
+        c.current_dir(self.root.join(dir)).env("HOME", &home).env("USERPROFILE", &home);
+        c.env_remove("XDG_CONFIG_HOME").env_remove("REDVIG_NO_INDEX").stdin(Stdio::null());
+        c
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        self.command("").args(args).output().unwrap()
+    }
+
+    fn ok(&self, args: &[&str]) -> String {
+        let o = self.run(args);
+        assert!(o.status.success(), "{args:?}: {o:?}");
+        String::from_utf8(o.stdout).unwrap()
+    }
+
+    /// Checks that the index and the disk give the same, and returns it.
+    fn same(&self, args: &[&str]) -> String {
+        let index = self.run(args);
+        let disk = self.command("").env("REDVIG_NO_INDEX", "1").args(args).output().unwrap();
+        let text = |o: &Output| format!("{:?}\n{}{}", o.status.code(), String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+        assert_eq!(text(&index), text(&disk), "{args:?}");
+        String::from_utf8(index.stdout).unwrap()
+    }
+
+    /// Asks everything, and returns the declarations.
+    fn all_same(&self) -> String {
+        for args in [&["refs", "Item"][..], &["refs", "size"], &["refs", "Shop"], &["def", "Store"], &["def", "list_add"], &["package"], &["package", "shop"], &["package", "c/lib"]] {
+            self.same(args);
+        }
+        self.same(&["symbols", ""])
+    }
+
+    fn store(&self) -> PathBuf {
+        fs::read_dir(self.base.join("home/.redvig/index")).unwrap().next().unwrap().unwrap().path()
+    }
+
+    fn symbol_files(&self) -> Vec<PathBuf> {
+        let all = fs::read_dir(self.store()).unwrap().map(|e| e.unwrap().path());
+        all.filter(|p| p.extension().is_some_and(|e| e == "symbols")).collect()
+    }
+
+    /// `FILE:LINE:COL` of the last place where a line has `text`.
+    fn place(&self, file: &str, text: &str) -> String {
+        let source = fs::read_to_string(self.root.join(file)).unwrap();
+        let (line, column) = source.lines().enumerate().filter_map(|(i, l)| Some((i + 1, l.find(text)? + 1))).last().unwrap();
+        format!("{file}:{line}:{column}")
+    }
+}
+
+#[test]
+fn outline_shows_the_declarations_of_a_file() {
+    let repo = Repo::new("outline");
+    let expected = "\
+package shop
+6-16: public class Shop implements Closeable
+7:   private int count;
+8-13:   public void sell(Item item)
+14:   void audit(int size, int count)
+15:   public void close()
+";
+    assert_eq!(repo.same(&["outline", "java/shop/Shop.java"]), expected);
+    // One file needs no index.
+    assert!(!repo.base.join("home/.redvig").exists());
+    // An ignored file and one with errors work too; the latter says that something can be missing.
+    assert_eq!(repo.ok(&["outline", "out/Generated.java"]), "1: class Generated\n1:   Shop shop;\n");
+    repo.write("Bad.java", "class Bad {\n    int good;\n    void broken( {\n}\nclass Next { }\n");
+    let bad = repo.run(&["outline", "Bad.java"]);
+    let text = String::from_utf8(bad.stdout).unwrap();
+    assert!(text.contains("int good;") && String::from_utf8_lossy(&bad.stderr).contains("can be missing"), "{text}");
+    for (args, code) in [(&["outline", "README.md"][..], 2), (&["outline", "absent.c"], 2), (&["outline"], 2), (&["outline", "--deep", "c/main.c"], 2)] {
+        assert_eq!(repo.run(args).status.code(), Some(code), "{args:?}");
+    }
+}
+
+#[test]
+fn symbols_finds_declarations() {
+    let repo = Repo::new("symbols");
+    let all = repo.same(&["symbols", "^Store$"]);
+    let expected = "\
+java/other/Store.java:2: class other.Store: class Store
+java/shop/store/Store.java:2: interface shop.store.Store: public interface Store
+";
+    assert_eq!(all, expected);
+    let one = "java/shop/store/Store.java:2: interface shop.store.Store: public interface Store\n";
+    for args in [
+        &["symbols", "-k", "interface,enum", "Store"][..],
+        &["symbols", "-p", "shop.store", "^Store$"],
+        &["symbols", "-p", "shop", "^Store$"],
+        &["symbols", "^Store$", "java/shop"],
+        &["symbols", "-i", "^store$", "java/shop/store/Store.java"],
+    ] {
+        assert_eq!(repo.same(args), one, "{args:?}");
+    }
+    assert_eq!(repo.same(&["symbols", "-t", "c", "^(size|list)$"]).lines().count(), 2);
+    assert_eq!(repo.same(&["symbols", "-p", "c/lib", "."]).lines().count(), 3);
+    // Nothing from an ignored file, and nothing for a part of a package name.
+    for args in [&["symbols", "Generated"][..], &["symbols", "-p", "sho", "."], &["symbols", "^size$", "java/other"]] {
+        repo.same(args);
+        assert_eq!(repo.run(args).status.code(), Some(1), "{args:?}");
+    }
+    for args in [&["symbols", "("][..], &["symbols", "-k", "thing", "x"], &["symbols", "-t", "cobol", "x"], &["symbols", "x", "absent"], &["symbols"]] {
+        assert_eq!(repo.run(args).status.code(), Some(2), "{args:?}");
+    }
+    // From a directory below, for the whole repository, with paths that work there.
+    let below = repo.command("java/shop").args(["symbols", "^Store$"]).output().unwrap();
+    let below = String::from_utf8(below.stdout).unwrap();
+    assert_eq!(below, all.replace("java/other", "../other").replace("java/shop/", ""));
+}
+
+#[test]
+fn def_ranks_the_candidates() {
+    let repo = Repo::new("def");
+    let shop = "java/shop/Shop.java";
+    let def = |file: &str, text: &str| {
+        let out = repo.same(&["def", &repo.place(file, text)]);
+        let tag = |l: &str| format!("{} {}", l.split(':').next().unwrap(), &l[l.rfind('[').unwrap_or(0)..]);
+        (out.lines().next().unwrap().to_string(), out.lines().skip(1).map(tag).collect::<Vec<_>>())
+    };
+    assert_eq!(def(shop, "Item;").1, ["java/shop/model/Item.java [imported]", "java/other/Item.java [elsewhere]"]);
+    let (head, stores) = def(shop, "Store store");
+    assert_eq!(head, "2 candidates by the name Store, the nearest first");
+    assert_eq!(stores, ["java/shop/store/Store.java [wildcard import]", "java/other/Store.java [elsewhere]"]);
+    assert_eq!(def(shop, "Closeable").1, ["java/shop/Closeable.java [same package]"]);
+    // A call goes to the method; the private one of another class comes last.
+    assert_eq!(def(shop, "audit(size").1, ["java/shop/Shop.java [same file]", "java/other/Store.java [private there]"]);
+    assert_eq!(def(shop, "Hidden hidden").1, ["java/other/Item.java [private there]"]);
+    // One candidate is still no more than a candidate.
+    assert_eq!(def(shop, "Hidden hidden").0, "1 candidate by the name Hidden");
+    let local = repo.same(&["def", &repo.place(shop, "size, count)")]);
+    assert_eq!(local, "java/shop/Shop.java:9: local variable or parameter size, used up to line 13: int size = item.size();\n");
+
+    // C: the header that is included, and then the definition; what is static elsewhere comes last.
+    assert_eq!(def("c/main.c", "list_add").1, ["c/lib/list.c [imported]", "c/include/shop/list.h [imported]"]);
+    assert_eq!(def("c/main.c", "list_one").1, ["c/include/shop/list.h [imported]"]);
+    assert_eq!(def("c/main.c", "extra()").1, ["c/lib/extra.h [imported]"]);
+    assert_eq!(def("c/main.c", "helper").1, ["c/lib/list.c [private there]"]);
+    assert_eq!(def("c/main.c", "size =").1, ["c/include/shop/list.h [imported]"]);
+
+    // By name: all, also qualified. By the line that an answer shows.
+    assert_eq!(repo.same(&["def", "Store"]).lines().count(), 3);
+    for name in ["open", "Store.open", "shop.store.Store.open"] {
+        assert!(repo.same(&["def", name]).ends_with("java/shop/store/Store.java:2: method shop.store.Store.open: Store open(shop.model.Item item);\n"));
+    }
+    assert!(repo.same(&["def", "list_add"]).lines().nth(1).unwrap().starts_with("c/lib/list.c:2: function list_add: int list_add("));
+    assert!(repo.same(&["def", "java/shop/Shop.java:6"]).contains("[same file]"));
+    for (args, code) in [
+        (&["def", "Absent"][..], 1),
+        (&["def", "other.Store.open"], 1),
+        (&["def", "java/shop/Shop.java:1:1"], 2),
+        (&["def", "java/shop/Shop.java:99:1"], 2),
+        (&["def", "java/shop/Shop.java:5"], 2),
+        (&["def", "java/shop/Shop.java"], 2),
+        (&["def", "Absent.java:1:1"], 2),
+        (&["def"], 2),
+    ] {
+        repo.same(args);
+        assert_eq!(repo.run(args).status.code(), Some(code), "{args:?}");
+    }
+}
+
+#[test]
+fn refs_and_packages() {
+    let repo = Repo::new("refs");
+    let expected = "\
+3 uses of the name Item; 2 declarations have it, and the syntax does not tell which one is used
+java/shop/Shop.java:3: import: import shop.model.Item;
+java/shop/Shop.java:8: type in Shop.sell: public void sell(Item item) {
+java/shop/store/Store.java:2: type in Store.open: public interface Store { Store open(shop.model.Item item); }
+";
+    assert_eq!(repo.same(&["refs", "Item"]), expected);
+    assert_eq!(repo.same(&["refs", "-k", "call", "audit"]).lines().count(), 2);
+    assert_eq!(repo.run(&["refs", "-k", "inherit", "audit"]).status.code(), Some(1));
+    // The local variables called `size` and `count` are no uses of the field and the method.
+    let size = repo.same(&["refs", "size", "java"]);
+    assert_eq!(size.lines().skip(1).collect::<Vec<_>>(), ["java/shop/Shop.java:9: call in Shop.sell: int size = item.size();"]);
+    assert_eq!(repo.same(&["refs", &repo.place("java/shop/model/Item.java", "size")]).lines().count(), 4);
+    assert!(repo.same(&["refs", &repo.place("java/shop/Shop.java", "item)")]).contains("local variable or parameter item"));
+    assert_eq!(repo.run(&["refs", "main"]).status.code(), Some(1));
+    assert_eq!(repo.run(&["refs", "Item.size"]).status.code(), Some(2));
+
+    let all = "c: 1 file\nc/include/shop: 1 file\nc/lib: 2 files\nother: 2 files\nshop: 2 files\nshop.model: 1 file\nshop.store: 1 file\n";
+    assert_eq!(repo.same(&["package"]), all);
+    let shop = "\
+shop: 2 files
+java/shop/Closeable.java: 2 declarations
+java/shop/Shop.java: 5 declarations
+imports shop.model in 1 file
+imports shop.store in 1 file
+";
+    assert_eq!(repo.same(&["package", "shop"]), shop);
+    assert!(repo.same(&["package", "c/"]).ends_with("imports lib/extra.h in 1 file\nimports shop/list.h in 1 file\n"));
+    assert_eq!(repo.run(&["package", "sho"]).status.code(), Some(1));
+}
+
+#[test]
+fn answers_follow_the_disk() {
+    let repo = Repo::new("changes");
+    repo.all_same();
+    let (shop, has) = (repo.root.join("java/shop/Shop.java"), |name: &str| repo.all_same().contains(name));
+    // An edit, also one of the same length.
+    repo.write("java/shop/Shop.java", &SHOP.replace("void sell", "void give"));
+    assert!(has("Shop.give") && !has("Shop.sell"));
+    // Syntax errors in the middle of an edit, and their end.
+    repo.write("java/shop/Shop.java", &SHOP.replace("void sell(Item item) {", "void sell(Item item {{"));
+    assert!(has("shop.Shop"));
+    repo.write("java/shop/Shop.java", SHOP);
+    assert!(has("Shop.sell"));
+    // New files, in a new directory too; a new kind of file; a rename; a deletion.
+    repo.write("java/shop/New.java", "package shop; class New { Shop shop; }");
+    repo.write("fresh/deep/Fresh.java", "package fresh; class Fresh { Item item; }");
+    assert!(has("shop.New") && has("fresh.Fresh"));
+    fs::rename(repo.root.join("README.md"), repo.root.join("Readme.java")).unwrap();
+    assert!(has("Readme.java:1: class Shop"));
+    fs::rename(repo.root.join("java/other"), repo.root.join("java/moved")).unwrap();
+    assert!(has("java/moved/Store.java") && !has("java/other/"));
+    fs::remove_file(&shop).unwrap();
+    assert!(!has("java/shop/Shop.java"));
+    fs::remove_dir_all(repo.root.join("c")).unwrap();
+    assert!(!has("list_add"));
+    // Ignore rules.
+    repo.write(".gitignore", "/fresh/\n");
+    assert!(has("Generated") && !has("fresh.Fresh"));
+    // Too large for symbols, and no text. The answer says so when it finds nothing.
+    repo.write("java/Large.java", &format!("class Large {{}} /*{}*/", "x".repeat(2 << 20)));
+    repo.write("java/Binary.java", "class Binary {}\0");
+    assert!(!has("Large") && !has("Binary"));
+    let nothing = repo.run(&["symbols", "Large"]);
+    assert!(String::from_utf8_lossy(&nothing.stderr).contains("2 files have no symbols"), "{nothing:?}");
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("New.java", repo.root.join("java/shop/Link.java")).unwrap();
+        assert!(!has("Link.java"));
+    }
+    // So many changes that the index is written anew.
+    for i in 0..300 {
+        repo.write(&format!("many/M{i}.java"), &format!("package many; class M{i} {{ Item item; }}"));
+    }
+    assert!(has("many.M299") && has("shop.New"));
+    assert_eq!(repo.symbol_files().len(), 1, "the files of the old index are gone");
+}
+
+/// Only a symbol query pays for symbols.
+#[test]
+fn a_text_search_builds_no_symbols() {
+    let repo = Repo::new("lazy");
+    repo.ok(&["rg", "Shop"]);
+    repo.ok(&["index"]);
+    assert_eq!(repo.symbol_files().len(), 0);
+    assert!(repo.ok(&["index", "status"]).contains("symbols      0 of 1 shards"));
+    repo.ok(&["symbols", "Shop"]);
+    assert_eq!(repo.symbol_files().len(), 1);
+    assert!(repo.ok(&["index", "status"]).contains("symbols      1 of 1 shards"));
+    assert_eq!(repo.ok(&["index", "clear"]), "deleted\n");
+    assert_eq!(repo.symbol_files().len(), 0);
+    assert!(repo.all_same().contains("shop.Shop"));
+}
+
+#[test]
+fn damaged_symbols_are_built_again() {
+    let repo = Repo::new("damaged");
+    let expected = repo.all_same();
+    let good = fs::read(&repo.symbol_files()[0]).unwrap();
+    let records = 64..good.len();
+    let mut cases = vec![b"junk".to_vec(), vec![], good[..good.len() / 2].to_vec(), vec![0xff; good.len()]];
+    // Of another version of redvig.
+    cases.push(good.iter().enumerate().map(|(i, b)| if i == 9 { !b } else { *b }).collect());
+    // The right size, but the records point anywhere.
+    for value in [0xff, 0x7f] {
+        cases.push(good.iter().enumerate().map(|(i, b)| if records.contains(&i) { value } else { *b }).collect());
+    }
+    for (i, bad) in cases.iter().enumerate() {
+        fs::write(&repo.symbol_files()[0], bad).unwrap();
+        assert_eq!(repo.ok(&["symbols", ""]), expected, "case {i}");
+        assert!(fs::read(&repo.symbol_files()[0]).unwrap() == good, "case {i}");
+    }
+    // Damage in any one place never crashes a command or keeps it from ending.
+    for at in (64..good.len()).step_by(good.len() / 60) {
+        let mut bad = good.clone();
+        bad[at] = 0xff;
+        fs::write(&repo.symbol_files()[0], &bad).unwrap();
+        for args in [&["symbols", ""][..], &["refs", "Item"], &["package"]] {
+            let code = repo.run(args).status.code();
+            assert!(matches!(code, Some(0 | 1)), "byte {at}: {args:?}: {code:?}");
+        }
+        fs::remove_file(&repo.symbol_files()[0]).unwrap();
+        repo.ok(&["symbols", ""]);
+    }
+}
+
+#[test]
+fn many_processes_share_the_symbols() {
+    let repo = Repo::new("parallel");
+    for i in 0..400 {
+        repo.write(&format!("many/M{i}.java"), &format!("package many; class M{i} {{ Item item; }}"));
+    }
+    let expected = repo.command("").env("REDVIG_NO_INDEX", "1").args(["refs", "Item"]).output().unwrap().stdout;
+    std::thread::scope(|s| {
+        for n in 0..8 {
+            let (repo, expected) = (&repo, &expected);
+            s.spawn(move || {
+                for i in 0..4 {
+                    if n == 0 {
+                        // Renews the index under the others.
+                        (0..300).for_each(|k| repo.write(&format!("texts/{i}/{k}.txt"), "x"));
+                    }
+                    assert_eq!(&repo.run(&["refs", "Item"]).stdout, expected);
+                }
+            });
+        }
+    });
+}
+
+/// A tree that is in no repository is read from the disk.
+#[test]
+fn a_tree_without_git() {
+    let repo = Repo::new("plain");
+    fs::remove_dir_all(repo.root.join(".git")).unwrap();
+    assert!(repo.same(&["symbols", "^Shop$"]).contains("java/shop/Shop.java:6: class shop.Shop"));
+    assert!(!repo.base.join("home/.redvig/index").exists());
+}
+
+#[test]
+fn mcp_gives_the_same() {
+    let repo = Repo::new("mcp");
+    let mut child = repo.command("").arg("mcp").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut id = 0;
+    let mut call = |args: &[&str]| {
+        id += 1;
+        let params = json!({ "name": args[0], "arguments": { "args": &args[1..], "cwd": repo.root } });
+        writeln!(stdin, "{}", json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": params })).unwrap();
+        let answer: Value = serde_json::from_str(&stdout.next().unwrap().unwrap()).unwrap();
+        let r = &answer["result"];
+        (r["content"][0]["text"].as_str().unwrap().to_string(), r["isError"].as_bool().unwrap())
+    };
+    let all = [
+        &["outline", "java/shop/Shop.java"][..],
+        &["symbols", "S"],
+        &["def", "java/shop/Shop.java:8:22"],
+        &["refs", "Item"],
+        &["package"],
+        &["package", "shop"],
+    ];
+    for args in all {
+        assert_eq!(call(args), (repo.ok(args), false), "{args:?}");
+    }
+    // A server that has the symbols open sees a change, a renewal, and damage.
+    repo.write("java/shop/New.java", "package shop; class New { Item item; }");
+    assert!(call(&["def", "New"]).0.contains("java/shop/New.java:1: class shop.New"));
+    (0..300).for_each(|i| repo.write(&format!("many/M{i}.java"), "class M { Item item; }"));
+    assert!(call(&["refs", "Item"]).0.starts_with("304 uses"));
+    assert_eq!(call(&["index", "clear"]).0, "deleted\n");
+    assert!(call(&["refs", "Item"]).0.starts_with("304 uses"));
+    // Nothing found is an answer; a wrong call is an error.
+    let (text, failed) = call(&["symbols", "Absent"]);
+    assert!(text.contains("no declaration matches Absent") && !failed, "{text}");
+    assert!(call(&["def", "java/shop/Shop.java:1:1"]).1);
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+}

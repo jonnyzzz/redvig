@@ -1,0 +1,185 @@
+# Symbols
+
+`rg` finds text. An agent also asks: what does this file declare, where is this name declared, who uses it, and
+what is in this package. Five commands answer that from the syntax, for Java and C:
+
+| Command | Answer |
+|---|---|
+| `outline FILE` | The package and the declarations of a file, nested, with their lines |
+| `symbols [-i] [-k KIND] [-p PACKAGE] [-t LANGUAGE] REGEX [PATH...]` | Declarations whose name matches |
+| `def NAME \| FILE:LINE:COL \| FILE:LINE` | Where a name is declared, the best candidate first |
+| `refs [-k KIND] NAME \| FILE:LINE:COL \| FILE:LINE [PATH...]` | Uses of a name, with the declaration around each |
+| `package [NAME]` | All packages, or the files of one and what they import |
+
+The [rules of the search commands](search.md#rules) hold here too: the CLI and the MCP tools give the same
+text, the index never changes an answer, an unknown option is an error, and the order is fixed. The exit code is
+0, 1 when nothing was found (not an error over MCP), or 2.
+
+## What an answer means
+
+tree-sitter knows the syntax and no types. So:
+
+- **A candidate is never shown as the answer.** `def` says how many candidates there are, and why each one is
+  one. `refs` counts uses of a *name*, and says how many declarations have it.
+- Exact answers need the model of an IDE: [`redvig ide`](../intellij/plugin.md).
+
+From a place in a file, `def` sorts by this reason:
+
+| Reason | Java | C |
+|---|---|---|
+| `[same file]` | the file itself | the file itself |
+| `[imported]` | the class is imported by name, or it is a member of such a class | the header is included, or it is the definition of what an included header declares |
+| `[same package]` | the same package | the same directory |
+| `[wildcard import]` | `import a.b.*` | |
+| `[elsewhere]` | | also a header that another header includes |
+| `[private there]` | `private` in another file | `static` in another `.c` file |
+
+- A place on a parameter or a local variable gives that variable, and the line where its scope ends.
+- For a call, only what can be called is shown, and for a type only types, unless no declaration of the name fits.
+  In C, `a->f` is a field, and `f` alone is none.
+- An `#include` matches the end of a path, since the include directories of the build are not known.
+- At most 20 candidates are shown for a place; the first line has the full number.
+
+## Not found
+
+- Uses inside the body of a C macro, and declarations that a macro makes, such as `SYSCALL_DEFINE3(...)` or
+  `DEVICE_ATTR_RO(...)`. For the parser these are calls.
+- What the parser skips in a file with an error. Half of the C files of Linux have one, nearly always a macro that is
+  no C by itself; the parser goes on behind it. `outline` says so.
+- Anything in a file over 2 MB, a binary one, or one that the parser cannot handle in time. When nothing is
+  found, the answer has the number of such files.
+- `.h` files are read as C, also those of C++.
+
+## Files
+
+Symbols belong to the [text index](search.md#index): each shard `<id>.shard` gets a file `<id>.symbols` next to
+it, with what the files of that shard declare and use. The first command that needs symbols writes them. **A
+repository where nobody asks for symbols pays nothing.**
+
+The manifest, the check of the disk, the renewal, and the deletion are those of the text index. A file that
+changed since is parsed for the one command, into a table of the same form in memory. Without an index, all
+files are. Building has its own lock, `symbols.lock`, so that text searches do not wait for a parser.
+
+A symbols file is memory-mapped, written once, and never changed. It has fixed-size records that name each other
+by number, little-endian `u32`:
+
+| Section | Record |
+|---|---|
+| header | magic, fingerprint, and the number of records of each section |
+| files | package, end of its declarations, end of its imports, flags (language, has errors, left out) |
+| names | text offset, length, end of its places in *named*, end of its references. Sorted by text |
+| decls | name, parent declaration, start of the name, start and end of the signature, kind and flags |
+| named | declaration numbers, by name |
+| refs | kind and offset, and the declaration or file around it; by name |
+| imports | name, flags |
+| text | the names, sorted, one a line |
+
+A query walks the records where they are, and all shards at the same time. A name is found by binary search. A
+regex runs over the text of all names at once, as `rg` does over a file, and each name is stored once per shard,
+so it reads a small part of the file.
+Nothing is read into a graph in memory first.
+
+- **Package** is the declared one in Java, and the directory in C. Only the declared name is stored.
+- **Edges.** A reference points to the declaration around it, a declaration to its parent, and a file to its
+  imports. There is no edge from a reference to its declaration: that depends on other shards, and one edit
+  would make it wrong. `def` and `refs` find it by name when they are asked.
+- **Damage.** Every offset and number is checked when it is read. A wrong one marks the table as damaged; the
+  file is deleted, built again, and the command asked again. A changed bit that stays in range is not noticed.
+- **Fingerprint.** It covers the format, the grammars, and the queries. A file from another version of redvig is
+  built again.
+
+## Limits
+
+- **2 MB** for a source file. In Linux that leaves out 59 files, generated tables of registers with 27% of
+  the bytes.
+- **Time** for one file: 2 s and 3 µs for each byte, tried twice. Real files take at most 0.2 µs for a byte. Only
+  text that is no program gets there: error recovery can take time that grows with the square of its length.
+  This is the one limit that depends on the machine.
+- **Paths of the parser.** At the end of a broken file it collects each way through its stack, in one step that
+  cannot be interrupted. `tools/tree_sitter/bounded_paths.patch` limits these to 64.
+
+## A language
+
+A language is a grammar, a query file, and a sample; the code has no rule about a single one.
+
+1. Add the crate of the grammar to `cli/redvig/Cargo.toml` and `cli/BUILD.bazel`, and to the list of grammars in
+   `MODULE.bazel`, which compiles its C code with Bazel's own toolchain. Add `licenses/<crate>.cdx.json`.
+2. Write `cli/redvig/src/symbols/languages/<name>.scm`, and one line in `languages.rs`: name, extensions, and
+   whether imports name packages or files.
+3. Write `cli/redvig/testdata/symbols/<name>.<extension>` and read the result, `<name>.txt`, line by line.
+4. Compare a large repository with universal-ctags, and measure the binary.
+
+The captures of a query:
+
+| Capture | Meaning |
+|---|---|
+| `@def` | a declaration; the names inside belong to it |
+| `@name.<kind>` | the name of a declaration, and its kind |
+| `@body`, `@annotation` | not part of the signature |
+| `@private` | other files cannot name it |
+| `@top` | a declaration that is never local |
+| `@scope`, `@param`, `@local` | where local names end; a parameter; the name of a local |
+| `@package`, `@path`, `@static`, `@wildcard` | the package, and the parts of an import |
+| `@call`, `@type`, `@inherit`, `@import`, `@other` | a reference. With `.member` it is never a local variable |
+| `@skip`, `@ignore` | nothing inside counts; this name does not count |
+
+When two patterns name the same node, the first in the file counts.
+
+## Measured
+
+Release build, Apple M-series with 18 cores, other work running; medians of 11 runs.
+
+| | keycloak (Java) | Linux (C) |
+|---|---|---|
+| Source files, bytes | 8,881, 56 MB | 65,489, 1,505 MB |
+| Declarations, references | 125,337, 1,479,846 | 5,860,878, 22,773,587 |
+| Text index: build, size | 0.2 s, 99 MB | 0.9 s, 1,808 MB |
+| Symbols: build, memory, size | 0.3 s, 0.2 GB, 21 MB | 6.3 s, 2.3 GB, 551 MB |
+| `def NAME` | 13 ms | 53 ms |
+| `def` from a place | 20 ms | 69 ms |
+| `symbols`, a regex | 16 ms | 55 ms |
+| `refs NAME` | 14 ms | 53 ms; 106 ms for 212,622 uses |
+| `package`, `package NAME` | 13 ms, 13 ms | 62 ms, 58 ms |
+| `outline` | 10 ms | 30 ms |
+| for comparison: `rg -l NAME` | 16 ms | 69 ms |
+| `symbols` after the edit of one file | 24 ms | 89 ms |
+| `symbols` after a renewal for 300 new files | 0.24 s | 0.24 s |
+
+Most of each time is the check of the disk. The text index is built and searched as fast as before the symbols
+were added, to within the noise of the measurement.
+
+| Binary | macOS arm64 | Linux x64 |
+|---|---|---|
+| Without symbols | 3.66 MB | 4.43 MB |
+| tree-sitter, its query engine, and the commands | 0.42 MB | 0.49 MB |
+| Java | 0.41 MB | 0.43 MB |
+| C | 0.63 MB | 0.61 MB |
+| All | 5.12 MB | 5.96 MB |
+
+**Compared with universal-ctags 6.1.0**, 2,000 random files each, by file, name, and line:
+
+| | both | only ctags | only redvig |
+|---|---|---|---|
+| Java (keycloak) | 29,123 | 52 | 786 |
+| C (Linux) | 203,948 | 4,309 | 1,051 |
+
+- Java, only ctags: 49 enum constants and 3 fields that are none, such as `DEFAULT.getOptions` and
+  `File.separator`. Only redvig: members of anonymous classes, and records.
+- C, only ctags: 3,520 "prototypes", in the sample calls of macros like `EXPORT_SYMBOL_GPL(...)`; 306 functions,
+  mostly made by macros like `SYSCALL_DEFINE5`; the rest is near a macro that the parser cannot read, and real: 191
+  variables, 121 enumerators, 73 macros, 62 members, and 36 others. Only redvig: declarations behind attributes
+  and macros, and wrong ones, where a macro looks like a type or a name (`__maybe_unused`).
+
+## Corrections to the first proposal
+
+[The proposal](https://github.com/jonnyzzz/redvig/issues/37) differs from this in:
+
+- No table of packages: `package` walks the file records in the time that the check of the disk takes anyway.
+- A lock of its own: with a shared one, a text search would wait for seconds in a large repository.
+- No edges from references to declarations, see above.
+
+## Tests
+
+`//cli:symbols_test` runs the real binary with and without the index: each command; each kind of change on the
+disk; syntax errors; damaged files; parallel processes; and MCP against the CLI. `//cli:unit_tests` has the
+samples of the languages, and hard input for the parser.

@@ -104,6 +104,15 @@ generates `THIRD-PARTY-NOTICES.txt` from these files.
 | [junit.cdx.json](junit.cdx.json) | junit 4.13.2 (The test framework of the IDE plugin's tests) | EPL-1.0 | `build-tool` |
 | [hamcrest-core.cdx.json](hamcrest-core.cdx.json) | hamcrest-core 1.3 (Matchers, used by JUnit 4) | BSD-3-Clause | `build-tool` |
 | [zulu-jdk.cdx.json](zulu-jdk.cdx.json) | zulu-jdk 21.52.15+21.0.12 (The Azul Zulu build of OpenJDK 21 that runs the Kotlin compiler and the IDE plugin's tests) | GPL-2.0-only WITH Classpath-exception-2.0 | `build-tool` |
+| [cc.cdx.json](cc.cdx.json) | cc 1.15.0 (runs the C compiler in a cargo build; Bazel compiles the C code itself) | MIT OR Apache-2.0 | `build-tool` |
+| [find-msvc-tools.cdx.json](find-msvc-tools.cdx.json) | find-msvc-tools 0.1.18 (finds the MSVC compiler, used by cc) | MIT OR Apache-2.0 | `build-tool` |
+| [regex.cdx.json](regex.cdx.json) | regex 1.13.2 (An implementation of regular expressions for Rust, used by tree-sitter) | MIT OR Apache-2.0 | `bundled` |
+| [shlex.cdx.json](shlex.cdx.json) | shlex 2.0.1 (Split a string into shell words, used by cc) | MIT OR Apache-2.0 | `build-tool` |
+| [streaming-iterator.cdx.json](streaming-iterator.cdx.json) | streaming-iterator 0.1.9 (Streaming iterators, used by tree-sitter) | MIT OR Apache-2.0 | `bundled` |
+| [tree-sitter.cdx.json](tree-sitter.cdx.json) | tree-sitter 0.27.3 (the parser of the symbol index, in C, with its Rust bindings) | MIT AND Unicode-DFS-2016 | `bundled` |
+| [tree-sitter-c.cdx.json](tree-sitter-c.cdx.json) | tree-sitter-c 0.24.2 (C grammar for tree-sitter) | MIT | `bundled` |
+| [tree-sitter-java.cdx.json](tree-sitter-java.cdx.json) | tree-sitter-java 0.23.5 (Java grammar for tree-sitter) | MIT | `bundled` |
+| [tree-sitter-language.cdx.json](tree-sitter-language.cdx.json) | tree-sitter-language 0.1.9 (connects a grammar to the library) | MIT | `bundled` |
 | [checkout.cdx.json](checkout.cdx.json) | checkout 7.0.1 (actions/checkout, checks out this repository in every workflow) | MIT | `build-tool` |
 | [upload-artifact.cdx.json](upload-artifact.cdx.json) | upload-artifact 7.0.2 (actions/upload-artifact, hands files from one job to the next) | MIT | `build-tool` |
 | [download-artifact.cdx.json](download-artifact.cdx.json) | download-artifact 7.0.0 (actions/download-artifact, takes the files that another job uploaded) | MIT | `build-tool` |

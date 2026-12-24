@@ -239,6 +239,57 @@ crate.from_cargo(
         "x86_64-unknown-nixos-gnu",
     ],
 )
+
+# tree-sitter and its grammars are C. Their build scripts would look for a C compiler themselves; as
+# cc_library targets they use the toolchain that Bazel chose, for musl and for a cross build too. On
+# Windows they link the C runtime statically, as redvig.exe does (.bazelrc).
+_C_LIBRARY = """
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(
+    name = "c_code",
+    srcs = %s,
+    hdrs = glob(["src/**/*.h", "include/**/*.h"], allow_empty = True),
+    textual_hdrs = %s,
+    copts = select({
+        "@platforms//os:windows": ["/std:c11", "/utf-8", "/w"],
+        "//conditions:default": ["-std=c11", "-w", "-fvisibility=hidden"],
+    }),
+    features = ["static_link_msvcrt"],
+    includes = ["include", "src", "src/wasm"],
+    local_defines = %s,
+)
+"""
+
+crate.annotation(
+    additive_build_file_content = _C_LIBRARY % (
+        '["src/lib.c"]',
+        'glob(["src/*.c"], exclude = ["src/lib.c"])',
+        '["_POSIX_C_SOURCE=200112L", "_DEFAULT_SOURCE", "_BSD_SOURCE", "_DARWIN_C_SOURCE"]',
+    ),
+    crate = "tree-sitter",
+    gen_build_script = "off",
+    patch_args = ["-p1"],
+    patches = [
+        "//tools/tree_sitter:bounded_paths.patch",
+        "//tools/tree_sitter:no_build_script.patch",
+    ],
+    link_deps = [":c_code"],
+)
+
+# A grammar: src/parser.c, and src/scanner.c where the language needs one.
+[
+    crate.annotation(
+        additive_build_file_content = _C_LIBRARY % ('glob(["src/parser.c", "src/scanner.c"], allow_empty = True)', "[]", "[]"),
+        crate = grammar,
+        gen_build_script = "off",
+        link_deps = [":c_code"],
+    )
+    for grammar in [
+        "tree-sitter-c",
+        "tree-sitter-java",
+    ]
+]
 use_repo(crate, "crates")
 
 # ripgrep, the reference of //cli:search_test. Tests only: nothing of this binary is in redvig.

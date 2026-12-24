@@ -28,6 +28,11 @@ memmap2 = "=0.9.12"
 rayon = "=1.12.0"
 regex-syntax = "=0.8.12"
 sha2 = { version = "=0.11.3", default-features = false }
+# The symbol index (src/symbols): the parser and one grammar for each language, in C.
+tree-sitter = "=0.27.3"
+tree-sitter-c = "=0.24.2"
+tree-sitter-java = "=0.23.5"
+tree-sitter-language = "=0.1.9"
 
 [features]
 # Test-only: the updater reads its URL, keys, and timings from
