@@ -189,6 +189,67 @@ java/shop/store/Store.java:2: interface shop.store.Store: public interface Store
     assert_eq!(below, all.replace("java/other", "../other").replace("java/shop/", ""));
 }
 
+/// The names of an answer of `symbols`.
+fn names(answer: &str) -> Vec<&str> {
+    answer.lines().map(|l| l.splitn(4, ": ").nth(1).unwrap().split(' ').nth(1).unwrap()).collect()
+}
+
+#[test]
+fn names_by_pattern() {
+    let repo = Repo::new("patterns");
+    repo.write("java/shop/UserProvider.java", "package shop;\nclass UserProvider { UserProviders all; void getUserById() { getUserById(); } }\nclass UserProviders { }\n");
+    for (args, expected) in [
+        (&["--glob", "*Provider"][..], &["shop.UserProvider"][..]),
+        (&["--glob", "User*", "java"], &["shop.UserProvider", "shop.UserProviders"]),
+        (&["--glob", "shop.**.Store"], &["shop.store.Store"]),
+        (&["--glob", "shop.*.*"], &["shop.Shop.count", "shop.Shop.sell", "shop.Shop.audit", "shop.Shop.close", "shop.Closeable.close", "shop.UserProvider.all", "shop.UserProvider.getUserById", "shop.model.Item", "shop.store.Store"]),
+        (&["--glob", "-i", "-k", "class", "*STORE"], &["other.Store"]),
+        (&["--glob", "list.s?ze"], &["list.size"]),
+        (&["--camel", "UsProv"], &["shop.UserProvider", "shop.UserProviders"]),
+        (&["--camel", "gUBI"], &["shop.UserProvider.getUserById"]),
+        (&["--camel", "lO"], &["list_one"]),
+        (&["--qualified", r"^shop\.(model|store)\.\w+$"], &["shop.model.Item", "shop.store.Store"]),
+        (&["--qualified", "-i", "-t", "java", "SHOP.*close$"], &["shop.Closeable.close", "shop.Shop.close"]),
+        (&["-e", "^aud", "java/other"], &["other.Store.audit"]),
+    ] {
+        let answer = repo.same(&[&["symbols"], args].concat());
+        let (mut found, mut expected) = (names(&answer), expected.to_vec());
+        found.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(found, expected, "{args:?}");
+    }
+
+    let found = repo.same(&["refs", "--glob", "User*"]);
+    assert_eq!(found.lines().count(), 2, "{found}");
+    assert!(found.contains(": type UserProviders in UserProvider.all: "), "{found}");
+    assert!(found.starts_with("1 use of 1 name that matches User*; "), "{found}");
+    // One name by a pattern has the uses of that name.
+    let places = |a: String| a.lines().skip(1).map(|l| l.split(": ").next().unwrap().to_string()).collect::<Vec<_>>();
+    for pattern in [&["-e", "^Item$"][..], &["--glob", "Item"], &["-e", "-i", "^ITEM$"]] {
+        assert_eq!(places(repo.same(&[&["refs"], pattern].concat())), places(repo.same(&["refs", "Item"])), "{pattern:?}");
+    }
+    assert_eq!(repo.same(&["refs", "-p", "shop.store", "Item"]).lines().count(), 2);
+    assert_eq!(repo.same(&["refs", "-t", "c", "-e", "."]).lines().filter(|l| l.contains("java")).count(), 0);
+
+    assert_eq!(repo.same(&["package", "--glob", "shop.**"]), "shop.model: 1 file\nshop.store: 1 file\n");
+    assert_eq!(repo.same(&["package", "-e", "^c/"]), "c/include/shop: 1 file\nc/lib: 2 files\n");
+    assert_eq!(repo.same(&["package", "-t", "c", "--glob", "*"]), "c: 1 file\n");
+
+    for (args, code) in [
+        (&["symbols", "--glob", "a[b]"][..], 2),
+        (&["symbols", "-g", "*x"], 2),
+        (&["symbols", "--camel", "-i", "UP"], 2),
+        (&["symbols", "--glob", "Provider"], 1),
+        (&["refs", "--glob", "shop.Item"], 2),
+        (&["refs", "-i", "Item"], 2),
+        (&["package", "-e"], 2),
+        (&["package", "--glob", "nothing"], 1),
+    ] {
+        repo.same(args);
+        assert_eq!(repo.run(args).status.code(), Some(code), "{args:?}");
+    }
+}
+
 #[test]
 fn def_ranks_the_candidates() {
     let repo = Repo::new("def");
@@ -423,6 +484,8 @@ fn mcp_gives_the_same() {
         &["refs", "Item"],
         &["package"],
         &["package", "shop"],
+        &["symbols", "--glob", "shop.**"],
+        &["refs", "--camel", "It"],
     ];
     for args in all {
         assert_eq!(call(args), (repo.ok(args), false), "{args:?}");
