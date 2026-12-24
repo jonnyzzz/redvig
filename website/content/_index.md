@@ -1,4 +1,4 @@
 +++
 title = "Give your coding agent a real IDE"
-description = "redvig gives any coding agent, on any model provider or subscription, typed refactors, inspections, debugging, and real test runs. Free for personal use, built on an open-source core."
+description = "redvig gives any coding agent fast, indexed code search, and runs the Kotlin that it writes inside your own JetBrains IDE. Free for personal use, built on an open-source core."
 +++

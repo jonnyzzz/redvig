@@ -25,7 +25,7 @@ The source is in [intellij/](../../intellij). Build and test it with Bazel:
 
 It is compiled against IntelliJ Platform modules from JetBrains' Maven repository (`INTELLIJ_BUILD` in
 `MODULE.bazel`, locked in `maven_install.json`), not a full 1.5 GB IDE. Those jars are compile-only:
-the ZIP holds only `dev/redvig/**` classes and `plugin.xml`. `since-build` is 261 (IntelliJ 2026.1).
+the ZIP holds only `dev/redvig/**` classes, `plugin.xml`, the public keys, and our `LICENSE` and `NOTICE`. `since-build` is 261 (IntelliJ 2026.1).
 Kotlin targets API 2.3 and JVM 21, which is what 2026.1 ships.
 
 ## Port file

@@ -1,5 +1,5 @@
-//! Required-fields check for `licenses/*.cdx.json` — the CycloneDX 1.6 rules in
-//! specs/distribution/licenses.md: name, exact version, supplier.name, copyright,
+//! Checks `licenses/*.cdx.json` against the CycloneDX 1.6 schema, and for the content that
+//! specs/distribution/licenses.md requires: name, exact version, supplier.name, copyright,
 //! purl (if present), an externalReferences website link, licenses with an id (or
 //! name) and the full text, the redvig:license-expression property, and at least
 //! one redvig:usage property with a known value. Port of the former
@@ -8,30 +8,15 @@
 // Copyright 2025-2026 Eugene Petrenko (mcp@jonnyzzz.com); Copyright 2025-2026 JetBrains.
 // Use of this source code is governed by the Apache 2.0 license.
 
-use std::path::PathBuf;
+mod files;
+mod schema;
 
-use runfiles::Runfiles;
+use std::path::Path;
+
+use schema::Schemas;
 use serde_json::Value;
 
 const ALLOWED_USAGE: [&str; 5] = ["bundled", "downloaded", "derived-source", "build-tool", "website"];
-
-/// Paths of every `licenses/*.cdx.json` passed via the CDX_FILES env var.
-/// Resolved through the Bazel runfiles tree like the binary in the CLI
-/// integration test: rlocationpaths carry the repo alias, which the rules_rust
-/// runfiles library resolves for both directory- and manifest-based runfiles
-/// (Windows uses the latter).
-fn data_files() -> Vec<PathBuf> {
-    let raw = std::env::var("CDX_FILES").expect("CDX_FILES is not set: only Bazel sets this");
-    let repo = option_env!("REPOSITORY_NAME").expect("REPOSITORY_NAME is not set: only Bazel sets this");
-    let r = Runfiles::create().expect("failed to locate Bazel runfiles");
-    raw.split(' ')
-        .filter(|s| !s.trim().is_empty())
-        .map(|p| {
-            r.rlocation_from(p, repo)
-                .unwrap_or_else(|| panic!("failed to locate license file in runfiles: {p}"))
-        })
-        .collect()
-}
 
 fn is_non_empty_string(v: &Value) -> bool {
     matches!(v, Value::String(s) if !s.trim().is_empty())
@@ -41,25 +26,33 @@ fn str_field<'a>(obj: &'a Value, key: &str) -> Option<&'a str> {
     obj.get(key).and_then(|v| v.as_str())
 }
 
-/// Collect every validation error for one file. Empty means valid.
-fn check(fpath: &std::path::Path) -> Vec<String> {
+fn read(path: &Path) -> Value {
+    let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// The CycloneDX 1.6 schema and the two that it refers to, pinned in MODULE.bazel.
+fn schemas() -> Schemas {
+    let name = |p: &Path| p.file_name().unwrap().to_str().unwrap().to_string();
+    Schemas(files::data_files("SCHEMA_FILES").iter().map(|p| (name(p), read(p))).collect())
+}
+
+/// Every place where a file breaks the CycloneDX 1.6 schema.
+fn check_schema(schemas: &Schemas, doc: &Value) -> Vec<String> {
+    schemas.validate("bom-1.6.schema.json", doc)
+}
+
+/// Every error in what we require beyond the schema. Empty means valid.
+fn check_content(doc: &Value) -> Vec<String> {
     let mut errors = Vec::new();
 
-    let text = match std::fs::read_to_string(fpath) {
-        Ok(t) => t,
-        Err(e) => return vec![format!("not readable: {e}")],
-    };
-    let doc: Value = match serde_json::from_str(&text) {
-        Ok(d) => d,
-        Err(e) => return vec![format!("not valid JSON: {e}")],
-    };
     if !doc.is_object() {
         return vec!["top level must be an object".into()];
     }
-    if str_field(&doc, "bomFormat") != Some("CycloneDX") {
+    if str_field(doc, "bomFormat") != Some("CycloneDX") {
         errors.push("bomFormat must be 'CycloneDX'".to_string());
     }
-    let spec = str_field(&doc, "specVersion");
+    let spec = str_field(doc, "specVersion");
     if !matches!(spec, Some(s) if s.starts_with("1.6")) {
         errors.push(format!("specVersion must be '1.6', got {:?}", spec));
     }
@@ -177,21 +170,39 @@ fn check(fpath: &std::path::Path) -> Vec<String> {
 
 #[test]
 fn every_license_file_carries_the_required_content() {
-    let files = data_files();
+    let files = files::data_files("CDX_FILES");
     assert!(files.len() >= 5, "expected to find the license files, found {}", files.len());
-
-    let mut failed_files = 0usize;
+    let schemas = schemas();
+    let mut failed = vec![];
     for f in &files {
-        let errors = check(f);
-        for msg in &errors {
-            println!("FAIL: {}: {msg}", f.display());
-        }
-        if !errors.is_empty() {
-            failed_files += 1;
-        }
+        let doc = read(f);
+        let errors = [check_schema(&schemas, &doc), check_content(&doc)].concat();
+        failed.extend(errors.iter().map(|e| format!("{}: {e}", f.file_name().unwrap().display())));
     }
-    assert!(
-        failed_files == 0,
-        "{failed_files} license file(s) failed validation (see FAIL lines above)"
-    );
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+#[test]
+fn the_schema_finds_what_the_content_check_does_not() {
+    let schemas = schemas();
+    let good = read(&files::data_files("CDX_FILES")[0]);
+    let after = |pointer: &str, value: Value| {
+        let mut doc = good.clone();
+        let (parent, name) = pointer.rsplit_once('/').unwrap();
+        doc.pointer_mut(parent).unwrap()[name] = value;
+        assert_eq!(check_content(&doc), Vec::<String>::new(), "{pointer}");
+        check_schema(&schemas, &doc).join("; ")
+    };
+    assert_eq!(after("/version", 2.into()), "");
+    for (pointer, value, expected) in [
+        ("/metadata/component/type", "program".into(), "/metadata/component/type: \"program\" is not one of"),
+        ("/metadata/component/licence", "MIT".into(), "/metadata/component/licence: is not allowed"),
+        ("/metadata/component/hashes", serde_json::json!([{ "alg": "SHA-256", "content": "12" }]), "does not match"),
+        ("/metadata/component/licenses/0/license/id", "Apache 2".into(), "/metadata/component/licenses: fits 0"),
+        ("/metadata/component/description", 1.into(), "is not of type \"string\""),
+        ("/serialNumber", "1".into(), "/serialNumber: \"1\" does not match"),
+    ] {
+        let found = after(pointer, value);
+        assert!(found.contains(expected), "{pointer}: {found}");
+    }
 }

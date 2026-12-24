@@ -243,6 +243,11 @@ sh_test(
 sh_binary(
     name = "release_archives",
     srcs = ["release_archives.sh"],
+    data = [
+        "//:LICENSE",
+        "//:NOTICE",
+        "//tools:licenses/notices.py",
+    ],
     visibility = ["//visibility:public"],
 )
 

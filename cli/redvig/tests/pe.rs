@@ -10,15 +10,15 @@ const MAGIC_PE32: u16 = 0x10B;
 const MAGIC_PE32_PLUS: u16 = 0x20B;
 
 /// RVA directory index of the import table (data directory #1).
-/// Section header and descriptor size constants are read from the file.
-const DIRECTORY_START: usize = 0x60; // offset of the first data directory (96 bytes)
 const IMPORT_DIRECTORY_INDEX: usize = 1;
+/// One IMAGE_IMPORT_DESCRIPTOR, in PE32 and in PE32+.
+const DESCRIPTOR_SIZE: usize = 20;
 
-/// One IMAGE_IMPORT_DESCRIPTOR: 20 bytes for PE32, 28 for PE32+.
-fn descriptor_size(magic: u16) -> Result<usize, String> {
+/// The offset of the first data directory in the optional header; their number is in the 4 bytes before it.
+fn directories(magic: u16) -> Result<usize, String> {
     match magic {
-        MAGIC_PE32 => Ok(20),
-        MAGIC_PE32_PLUS => Ok(28),
+        MAGIC_PE32 => Ok(0x60),
+        MAGIC_PE32_PLUS => Ok(0x70),
         _ => Err(format!("unsupported optional header magic 0x{magic:04x} (not a PE file?)")),
     }
 }
@@ -87,19 +87,19 @@ pub fn dll_names(pe: &[u8]) -> Result<Vec<String>, String> {
     // Optional header.
     let optional = coff + 20;
     let magic = rd_u16(pe, optional)?;
-    let descriptor_size = descriptor_size(magic)?;
+    let directories = optional + directories(magic)?;
 
-    let number_of_rva_and_sizes = rd_u32(pe, optional + 0x5C)? as usize;
+    let number_of_rva_and_sizes = rd_u32(pe, directories - 4)? as usize;
     if number_of_rva_and_sizes <= IMPORT_DIRECTORY_INDEX {
         return Ok(Vec::new());
     }
     // Import directory entry: VirtualAddress (+0), Size (+4).
-    let import_rva = rd_u32(pe, optional + DIRECTORY_START + IMPORT_DIRECTORY_INDEX * 8)?;
-    let import_size = rd_u32(pe, optional + DIRECTORY_START + IMPORT_DIRECTORY_INDEX * 8 + 4)?;
+    let import_rva = rd_u32(pe, directories + IMPORT_DIRECTORY_INDEX * 8)?;
+    let import_size = rd_u32(pe, directories + IMPORT_DIRECTORY_INDEX * 8 + 4)?;
     if import_rva == 0 {
         return Ok(Vec::new());
     }
-    if import_size < descriptor_size as u32 {
+    if import_size < DESCRIPTOR_SIZE as u32 {
         return Err("import directory size is too small".to_string());
     }
 
@@ -131,13 +131,13 @@ pub fn dll_names(pe: &[u8]) -> Result<Vec<String>, String> {
         if guard >= max_entries {
             return Err("too many import descriptors (corrupt import directory?)".to_string());
         }
-        let desc_offset = import_offset + guard * descriptor_size;
-        if desc_offset + descriptor_size > pe.len() {
+        let desc_offset = import_offset + guard * DESCRIPTOR_SIZE;
+        if desc_offset + DESCRIPTOR_SIZE > pe.len() {
             // No terminator in the file. The directory size is advisory; treat
             // the file end as the end of the table.
             break;
         }
-        let desc = &pe[desc_offset..desc_offset + descriptor_size];
+        let desc = &pe[desc_offset..desc_offset + DESCRIPTOR_SIZE];
         if desc.iter().all(|&b| b == 0) {
             break;
         }
@@ -184,7 +184,7 @@ mod tests {
     /// Build a minimal PE32+ fixture with the given DLL names imported.
     ///
     /// Layout: one section (`.text`) holding the import descriptor table
-    /// (28 bytes each) followed by one NUL-terminated name string per import.
+    /// (20 bytes each) followed by one NUL-terminated name string per import.
     fn fixture_pe(imports: &[&str]) -> Vec<u8> {
         let mut buf = vec![0u8; 0x2000];
 
@@ -200,17 +200,16 @@ mod tests {
         let coff = pe + 4;
         buf[coff..coff + 2].copy_from_slice(&0x8664u16.to_le_bytes()); // machine: x86_64
         buf[coff + 2..coff + 4].copy_from_slice(&1u16.to_le_bytes()); // one section
-        let size_of_optional_header = 0xE0usize; // 96-byte fixed header + 16 directories
+        let size_of_optional_header = 0xF0usize; // 112-byte fixed header + 16 directories
         buf[coff + 16..coff + 18].copy_from_slice(&(size_of_optional_header as u16).to_le_bytes());
 
         // Optional header (PE32+).
         let opt = coff + 20;
         buf[opt..opt + 2].copy_from_slice(&MAGIC_PE32_PLUS.to_le_bytes());
-        buf[opt + 0x5C..opt + 0x60].copy_from_slice(&16u32.to_le_bytes());
-        let dir = opt + DIRECTORY_START + IMPORT_DIRECTORY_INDEX * 8;
+        buf[opt + 0x6C..opt + 0x70].copy_from_slice(&16u32.to_le_bytes());
+        let dir = opt + 0x70 + IMPORT_DIRECTORY_INDEX * 8;
         buf[dir..dir + 4].copy_from_slice(&0x1000u32.to_le_bytes()); // table RVA
-        let descriptor_size = 28usize;
-        buf[dir + 4..dir + 8].copy_from_slice(&(((imports.len() + 1) * descriptor_size) as u32).to_le_bytes());
+        buf[dir + 4..dir + 8].copy_from_slice(&(((imports.len() + 1) * DESCRIPTOR_SIZE) as u32).to_le_bytes());
 
         // One section: .text, RVA 0x1000, file offset 0x200, raw size 0x400.
         let sh = opt + size_of_optional_header;
@@ -222,9 +221,9 @@ mod tests {
 
         // Section data: descriptors, zero terminator, then name strings.
         let table_offset = 0x200usize; // file offset of the section start
-        let mut string_offset = (imports.len() + 1) * descriptor_size;
+        let mut string_offset = (imports.len() + 1) * DESCRIPTOR_SIZE;
         for (i, name) in imports.iter().enumerate() {
-            let desc = table_offset + i * descriptor_size;
+            let desc = table_offset + i * DESCRIPTOR_SIZE;
             let name_rva = 0x1000u32 + string_offset as u32;
             buf[desc + 12..desc + 16].copy_from_slice(&name_rva.to_le_bytes()); // Name RVA
 

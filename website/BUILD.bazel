@@ -16,6 +16,7 @@ hugo_site(
     name = "site",
     srcs = ["hugo.toml"] + glob([
         "content/**",
+        "data/**",
         "layouts/**",
         "static/**",
     ]),

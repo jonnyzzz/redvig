@@ -1,4 +1,5 @@
 load("@rules_rust//rust:defs.bzl", "rust_test")
+load(":linked_crates.bzl", "linked_crates")
 
 # One CycloneDX 1.6 file per third-party component: specs/distribution/licenses.md
 filegroup(
@@ -7,21 +8,90 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-# Check every *.cdx.json carries the required content and fields:
-# CycloneDX 1.6 BOM, name, exact version, supplier.name, copyright, purl if it
+# For scripts that take this directory: the path of one file gives it.
+exports_files(["mcp-steroid.cdx.json"])
+
+# Check every *.cdx.json against the CycloneDX 1.6 schema, and that it carries the
+# required content: name, exact version, supplier.name, copyright, purl if it
 # exists, an externalReferences website link, licenses with an id (or name) and
 # the full text, redvig:license-expression, and at least one redvig:usage.
 # Port of the former sh_test (Python + bash) — a small Rust test, portable
 # across every platform the suite runs on.
 rust_test(
     name = "cdx_test",
-    srcs = ["cdx_check.rs"],
+    srcs = [
+        "cdx_check.rs",
+        "files.rs",
+        "schema.rs",
+    ],
     crate_name = "cdx_test",
     crate_root = "cdx_check.rs",
+    deps = [
+        "@crates//:grep-matcher",
+        "@crates//:grep-regex",
+        "@crates//:serde_json",
+        "@rules_rust//rust/runfiles",
+    ],
+    data = [
+        ":licenses",
+        ":schemas",
+    ],
+    env = {
+        "CDX_FILES": "$(rlocationpaths :licenses)",
+        "SCHEMA_FILES": "$(rlocationpaths :schemas)",
+    },
+)
+
+filegroup(
+    name = "schemas",
+    srcs = [
+        "@cyclonedx_bom//file",
+        "@cyclonedx_jsf//file",
+        "@cyclonedx_spdx//file",
+    ],
+)
+
+# What the build uses, and no more, has a file here with its exact version. Each platform links other
+# crates, so CI runs this on all of them.
+rust_test(
+    name = "inventory_test",
+    srcs = [
+        "files.rs",
+        "inventory.rs",
+    ],
+    crate_root = "inventory.rs",
+    data = [
+        ":inputs",
+        ":licenses",
+    ],
+    env = {
+        "CDX_FILES": "$(rlocationpaths :licenses)",
+        "INPUT_FILES": "$(rlocationpaths :inputs)",
+    },
     deps = [
         "@crates//:serde_json",
         "@rules_rust//rust/runfiles",
     ],
-    data = [":licenses"],
-    env = {"CDX_FILES": "$(rlocationpaths :licenses)"},
+)
+
+filegroup(
+    name = "inputs",
+    srcs = [
+        "README.md",
+        ":linked_crates",
+        "//:.bazelversion",
+        "//:MODULE.bazel",
+        "//:bazelw",
+        "//:bazelw.cmd",
+        "//:maven_install.json",
+        "//.github/workflows:scan_workflows",
+        "//cli:Cargo.lock",
+        "//intellij:smoke/ides.txt",
+        "//tools/hugo:extensions.bzl",
+    ],
+)
+
+linked_crates(
+    name = "linked_crates",
+    binary = "//cli:redvig",
 )
