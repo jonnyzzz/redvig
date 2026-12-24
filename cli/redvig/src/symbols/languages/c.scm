@@ -3,7 +3,7 @@
 
 (preproc_include path: [(string_literal) (system_lib_string)] @path)
 
-(function_definition body: (_) @body) @def @scope
+(function_definition body: (_) @body) @top @scope
 (declaration) @def
 (type_definition) @def
 (field_declaration) @def

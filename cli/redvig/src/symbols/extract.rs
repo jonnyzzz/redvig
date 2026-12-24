@@ -5,8 +5,9 @@
 
 use std::collections::HashMap;
 use std::ops::{ControlFlow, Range};
+use std::time::{Duration, Instant};
 
-use tree_sitter::{ParseOptions, Parser, QueryCursor, StreamingIterator};
+use tree_sitter::{ParseOptions, ParseState, Parser, QueryCursor, QueryCursorOptions, QueryCursorState, StreamingIterator};
 
 use super::languages::{Capture, LANGUAGES};
 use super::table::{Kind, NONE, RefKind};
@@ -17,10 +18,14 @@ pub const VERSION: u32 = 1;
 /// Larger files are generated tables: 59 of the 65 489 C files of Linux, with a
 /// quarter of all its bytes.
 pub const MAX_SIZE: usize = 2 * 1024 * 1024;
-/// A limit in steps and not in seconds, so that a file gives the same symbols
-/// on every machine. The parser reports each 100 operations.
-const STEPS_PER_BYTE: usize = 1;
-const FREE_STEPS: usize = 10_000;
+/// Error recovery on dense garbage takes time that grows with the square of its
+/// length. Real files need at most 0.2 µs for a byte, so only garbage and a
+/// stopped machine come near this limit; for the second case there is a second try.
+const TIME: Duration = Duration::from_secs(2);
+const TIME_PER_BYTE: Duration = Duration::from_micros(10);
+/// A `<` may open type arguments or compare. The parser follows both, in time
+/// that grows with the square of how many are open in one statement.
+const MAX_OPEN_ANGLES: usize = 500;
 /// Unfinished matches of the query at one time.
 const MAX_MATCHES: u32 = 4096;
 
@@ -87,26 +92,30 @@ struct Region {
 }
 
 impl Extractor {
-    /// `None` when the file is too large or too complicated.
+    /// `None` when the file is too large, or no text that the parser can handle.
     pub fn parse(&mut self, language: usize, text: &[u8]) -> Option<Parsed> {
         // A NUL byte: not a source file, or UTF-16.
-        if text.len() > MAX_SIZE || text.contains(&0) {
+        if text.len() > MAX_SIZE || text.contains(&0) || open_angles(text) > MAX_OPEN_ANGLES {
             return None;
         }
+        self.parse_in_time(language, text).or_else(|| self.parse_in_time(language, text))
+    }
+
+    fn parse_in_time(&mut self, language: usize, text: &[u8]) -> Option<Parsed> {
         let compiled = LANGUAGES.get(language)?.compiled()?;
+        let end = Instant::now() + TIME + TIME_PER_BYTE * text.len() as u32;
+        let go_on = || if Instant::now() > end { ControlFlow::Break(()) } else { ControlFlow::Continue(()) };
         self.parser.set_language(&compiled.language).ok()?;
         self.parser.reset();
-        let mut steps = FREE_STEPS + text.len() * STEPS_PER_BYTE;
-        let mut progress = |_: &tree_sitter::ParseState| {
-            steps = steps.saturating_sub(1);
-            if steps == 0 { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
-        };
+        let mut progress = |_: &ParseState| go_on();
         let options = ParseOptions::new().progress_callback(&mut progress);
         let tree = self.parser.parse_with_options(&mut |at, _| text.get(at..).unwrap_or(&[]), None, Some(options))?;
 
         self.marks.clear();
         self.cursor.set_match_limit(MAX_MATCHES);
-        let mut matches = self.cursor.matches(&compiled.query, tree.root_node(), text);
+        let mut progress = |_: &QueryCursorState| go_on();
+        let options = QueryCursorOptions::new().progress_callback(&mut progress);
+        let mut matches = self.cursor.matches_with_options(&compiled.query, tree.root_node(), text, options);
         while let Some(m) = matches.next() {
             for c in m.captures() {
                 let (start, end) = (c.node.start_byte(), c.node.end_byte());
@@ -116,10 +125,29 @@ impl Extractor {
                 }
             }
         }
+        drop(matches);
+        if go_on().is_break() {
+            return None;
+        }
         let partial = tree.root_node().has_error() || self.cursor.did_exceed_match_limit();
         self.marks.sort_by_key(|m| (m.0, m.1, m.2));
         Some(read(&self.marks, text, partial))
     }
+}
+
+/// The most `<` without a `>` in one statement, comments and strings included.
+fn open_angles(text: &[u8]) -> usize {
+    let (mut open, mut most) = (0usize, 0);
+    for b in text {
+        match b {
+            b'<' => open += 1,
+            b'>' => open = open.saturating_sub(1),
+            b';' | b'{' | b'}' => open = 0,
+            _ => {}
+        }
+        most = most.max(open);
+    }
+    most
 }
 
 fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
@@ -149,7 +177,8 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
             out.locals.push(Local { scope: name.start..scope, name });
         };
         match capture {
-            Capture::Def => {
+            Capture::Def | Capture::Top => {
+                let parent = if *capture == Capture::Top { NONE } else { parent };
                 let decl = Decl { name: 0..0, kind: Kind::Class, flags: 0, parent, range: start..end, signature: start..end };
                 decls.push((None, decl));
                 open.push(Region { end, kind: Capture::Def, decl: decls.len() - 1 });
@@ -248,4 +277,76 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::table::{BODY, PRIVATE};
+    use super::*;
+    use std::fmt::Write;
+
+    /// Everything that was read, as text.
+    fn dump(language: usize, source: &str) -> String {
+        let p = Extractor::default().parse(language, source.as_bytes()).unwrap();
+        let text = |r: &Range<usize>| &source[r.clone()];
+        let line = |at: usize| source[..at].matches('\n').count() + 1;
+        let qualified = |mut i: u32| {
+            let mut names = vec![];
+            while i != NONE {
+                names.insert(0, text(&p.decls[i as usize].name));
+                i = p.decls[i as usize].parent;
+            }
+            names.join(".")
+        };
+        let mut out = format!("package {:?}, partial {}\n", p.package.as_ref().map(text), p.partial);
+        for i in &p.imports {
+            let marks = [(i.is_static, " static"), (i.wildcard, " all")].map(|(on, mark)| if on { mark } else { "" });
+            writeln!(out, "import {}{}", text(&i.path), marks.concat()).unwrap();
+        }
+        for (i, d) in p.decls.iter().enumerate() {
+            let marks = [(BODY, " body"), (PRIVATE, " private")].map(|(flag, mark)| if d.flags & flag != 0 { mark } else { "" });
+            let signature = text(&d.signature).split_whitespace().collect::<Vec<_>>().join(" ");
+            let lines = format!("{}-{}", line(d.range.start), line(d.range.end));
+            writeln!(out, "{lines} {} {}{}: {signature}", d.kind.text(), qualified(i as u32), marks.concat()).unwrap();
+        }
+        for r in &p.refs {
+            writeln!(out, "{} {} {} in {:?}", line(r.name.start), r.kind.text(), text(&r.name), qualified(r.parent)).unwrap();
+        }
+        for l in &p.locals {
+            writeln!(out, "{} local {} to {}", line(l.name.start), text(&l.name), line(l.scope.end)).unwrap();
+        }
+        out
+    }
+
+    /// The samples, one for each language. To take over a change on purpose, copy the printed text.
+    #[test]
+    fn samples() {
+        let samples = [
+            (include_str!("../../testdata/symbols/java.java"), include_str!("../../testdata/symbols/java.txt")),
+            (include_str!("../../testdata/symbols/c.c"), include_str!("../../testdata/symbols/c.txt")),
+        ];
+        assert_eq!(samples.len(), LANGUAGES.len());
+        for (language, (source, expected)) in samples.iter().enumerate() {
+            // Git gives CRLF on Windows.
+            let found = dump(language, &source.replace("\r\n", "\n"));
+            assert!(found == expected.replace("\r\n", "\n"), "{}:\n{found}", LANGUAGES[language].name);
+        }
+    }
+
+    #[test]
+    fn hard_files_end_soon() {
+        let start = Instant::now();
+        let many = 15_000;
+        for language in 0..LANGUAGES.len() {
+            for part in ["(", "{", "a<", "/*", "* | ", "*/ :", "\u{ff}#\\\n'\"", "@A \n switch"] {
+                Extractor::default().parse(language, format!("class A {{ {}", part.repeat(many)).as_bytes());
+            }
+            let nested = format!("class A {{ int a = {}1{}; }}", "(".repeat(many), ")".repeat(many));
+            Extractor::default().parse(language, nested.as_bytes());
+            assert!(Extractor::default().parse(language, &vec![b' '; MAX_SIZE + 1]).is_none());
+            assert!(Extractor::default().parse(language, b"int a;\0").is_none());
+            assert!(Extractor::default().parse(language, b"").is_some_and(|p| p.decls.is_empty()));
+        }
+        assert!(start.elapsed().as_secs() < 150, "{:?}", start.elapsed());
+    }
 }

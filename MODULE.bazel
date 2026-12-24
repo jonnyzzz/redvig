@@ -210,7 +210,7 @@ _C_LIBRARY = """
 load("@rules_cc//cc:defs.bzl", "cc_library")
 
 cc_library(
-    name = "c",
+    name = "c_code",
     srcs = %s,
     hdrs = glob(["src/**/*.h", "include/**/*.h"], allow_empty = True),
     textual_hdrs = %s,
@@ -234,7 +234,7 @@ crate.annotation(
     gen_build_script = "off",
     patch_args = ["-p1"],
     patches = ["//tools/tree_sitter:no_build_script.patch"],
-    link_deps = [":c"],
+    link_deps = [":c_code"],
 )
 
 # A grammar: src/parser.c, and src/scanner.c where the language needs one.
@@ -243,7 +243,7 @@ crate.annotation(
         additive_build_file_content = _C_LIBRARY % ('glob(["src/parser.c", "src/scanner.c"], allow_empty = True)', "[]", "[]"),
         crate = grammar,
         gen_build_script = "off",
-        link_deps = [":c"],
+        link_deps = [":c_code"],
     )
     for grammar in [
         "tree-sitter-c",

@@ -48,6 +48,8 @@ pub static LANGUAGES: [Language; 2] = [
 pub enum Capture {
     // Regions.
     Def,
+    /// A declaration that is never inside of another one, whatever the parser made of an error.
+    Top,
     Param,
     Scope,
     Skip,
@@ -96,6 +98,7 @@ fn capture(name: &str) -> Option<Capture> {
     let (first, member) = name.strip_suffix(".member").map_or((name, false), |n| (n, true));
     Some(match first {
         "def" => Capture::Def,
+        "top" => Capture::Top,
         "param" => Capture::Param,
         "scope" => Capture::Scope,
         "skip" => Capture::Skip,

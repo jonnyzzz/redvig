@@ -142,7 +142,7 @@ impl Files {
             return true;
         }
         let record = part.table.file(file);
-        if self.language.is_some() && record.language() != self.language {
+        if self.language.is_some() && record.language != self.language {
             return false;
         }
         if let Some(wanted) = &self.package {
@@ -290,7 +290,7 @@ impl Found {
     }
 
     fn by_files(&self, symbols: &Symbols) -> bool {
-        symbols.parts[self.part].table.file(self.file).language().is_some_and(|l| LANGUAGES[l].imports == Imports::Files)
+        symbols.parts[self.part].table.file(self.file).language.is_some_and(|l| LANGUAGES[l].imports == Imports::Files)
     }
 
     /// With the package, where a language has them.
@@ -433,7 +433,8 @@ fn rank(symbols: &Symbols, place: &Place, found: &Found) -> usize {
     if path == place.path {
         return 0;
     }
-    if found.decl.flags & PRIVATE != 0 {
+    // A header is there to be included, `static` or not.
+    if found.decl.flags & PRIVATE != 0 && !path.ends_with(b".h") {
         return 5;
     }
     let text = |r: &Range<usize>| &place.text[r.clone()];
@@ -481,6 +482,14 @@ fn normal(path: &[u8]) -> Vec<u8> {
 fn candidates(symbols: &Symbols, place: &Place) -> Vec<(usize, Found)> {
     let mut all: Vec<(usize, Found)> =
         declarations(symbols, &place.name()).into_iter().map(|f| (rank(symbols, place, &f), f)).collect();
+    // In C, `a->f` and `a.f` are fields, and `f` is none.
+    if LANGUAGES[place.language].imports == Imports::Files && place.kind.is_some_and(|k| k != RefKind::Type) {
+        let before = place.text[..place.name.start].trim_ascii_end();
+        let member = before.ends_with(b"->") || before.ends_with(b".");
+        if all.iter().any(|c| (c.1.decl.kind == Kind::Field) == member) {
+            all.retain(|c| (c.1.decl.kind == Kind::Field) == member);
+        }
+    }
     // The kind of the use narrows them, unless that leaves nothing.
     let fits: fn(Kind) -> bool = match place.kind {
         Some(RefKind::Call) => |k| k.is_callable() || k.is_type() || k == Kind::Field,
@@ -728,7 +737,7 @@ pub fn package(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, St
             let mut all: BTreeMap<Vec<u8>, usize> = BTreeMap::new();
             for (p, f) in symbols.files() {
                 let record = symbols.parts[p].table.file(f);
-                if record.language().is_some() {
+                if record.language.is_some() {
                     *all.entry(symbols.parts[p].package(f, &record)).or_default() += 1;
                 }
             }
@@ -748,7 +757,7 @@ pub fn package(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, St
         for (p, f) in symbols.files() {
             let part = &symbols.parts[p];
             let record = part.table.file(f);
-            let Some(language) = record.language().and_then(|l| LANGUAGES.get(l)) else { continue };
+            let Some(language) = record.language.map(|l| &LANGUAGES[l]) else { continue };
             if part.package(f, &record) != wanted {
                 continue;
             }
@@ -772,7 +781,7 @@ pub fn package(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, St
     files.sort_by(|a, b| order(&a.0, &b.0));
     io.out.line(format!("{name}: {}", count(files.len())).as_bytes());
     for (path, decls) in &files {
-        io.out.line(format!("{}: {decls} declarations", show_bytes(&repo.show(path))).as_bytes());
+        io.out.line(format!("{}: {decls} declaration{}", show_bytes(&repo.show(path)), if *decls == 1 { "" } else { "s" }).as_bytes());
     }
     for (import, files) in &imports {
         io.out.line(format!("imports {} in {}", show_bytes(import), count(*files)).as_bytes());

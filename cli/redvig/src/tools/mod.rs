@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex};
 use crate::cancel::Cancel;
 use crate::ide;
 use crate::index::{self, Index, Snapshot, git_root, manifest};
+use crate::symbols::table::Table;
 
 /// What a command can use: exits with a code, or with a usage error.
 type Run = fn(&Context, Vec<OsString>, &mut Io) -> Result<i32, String>;
@@ -245,6 +246,10 @@ fn index_command(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, 
         let binary = (0..m.files).filter(|i| m.flags(*i) & manifest::BINARY != 0).count();
         lines.push(format!("binary       {binary} files, kept up to the first NUL byte"));
         lines.push(format!("not stored   {} files, read from the disk", snapshot.index.live.len()));
+        let built = crate::symbols::built(&snapshot.index);
+        let sum = |f: fn(&Table) -> usize| built.iter().map(f).sum::<usize>();
+        let of_shards = format!("{} of {} shards", built.len(), m.shards);
+        lines.push(format!("symbols      {of_shards}, {} declarations, {} references", sum(Table::decls), sum(Table::refs)));
         lines.push(format!("differences  {} files, read from the disk", changes.files.len() + changes.added.len()));
     }
     for line in lines {

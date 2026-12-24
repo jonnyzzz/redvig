@@ -7,7 +7,7 @@
 //!          references, imports, and bytes of text (8 × u64)
 //! files    package, end of its declarations, end of its imports, flags
 //! names    text offset, length, end of its places in `named`, end of its references
-//! decls    name, parent, start, end, name start, signature start, its end, kind and flags
+//! decls    name, parent, name start, signature start, its end, kind and flags
 //! named    declaration numbers, by name
 //! refs     kind and offset, and the declaration or file around it, by name
 //! imports  name, flags
@@ -27,12 +27,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use memmap2::Mmap;
 
 use super::extract::Parsed;
-use super::languages::FINGERPRINT;
+use super::languages::{FINGERPRINT, LANGUAGES};
 
 const MAGIC: u64 = u64::from_le_bytes(*b"rvsymbl1");
 const HEADER: usize = 64;
 /// Words per record of each section.
-const SIZES: [usize; 6] = [4, 4, 8, 1, 2, 2];
+const SIZES: [usize; 6] = [4, 4, 6, 1, 2, 2];
 const FILES: usize = 0;
 const NAMES: usize = 1;
 const DECLS: usize = 2;
@@ -139,8 +139,8 @@ impl<'a> Builder<'a> {
             for d in &p.decls {
                 let name = self.name(&text[d.name.clone()]);
                 let parent = if d.parent == NONE { NONE } else { first + d.parent };
-                let at = [d.range.start, d.range.end, d.name.start, d.signature.start, d.signature.end].map(|n| n as u32);
-                self.words[DECLS].extend([name, parent, at[0], at[1], at[2], at[3], at[4], d.kind as u32 | d.flags]);
+                let at = [d.name.start, d.signature.start, d.signature.end].map(|n| n as u32);
+                self.words[DECLS].extend([name, parent, at[0], at[1], at[2], d.kind as u32 | d.flags]);
             }
             for r in &p.refs {
                 let name = self.name(&text[r.name.clone()]);
@@ -218,25 +218,17 @@ pub struct Table {
 
 pub struct FileRecord {
     package: u32,
-    /// 0 for a file that is no source file.
-    language: u32,
+    /// `None` for a file that is no source file.
+    pub language: Option<usize>,
     pub flags: u32,
     pub decls: Range<usize>,
     pub imports: Range<usize>,
-}
-
-impl FileRecord {
-    pub fn language(&self) -> Option<usize> {
-        self.language.checked_sub(1).map(|l| l as usize)
-    }
 }
 
 #[derive(Clone, Copy)]
 pub struct DeclRecord {
     pub name: u32,
     pub parent: Option<usize>,
-    pub start: usize,
-    pub end: usize,
     pub name_start: usize,
     pub signature: (usize, usize),
     pub kind: Kind,
@@ -342,9 +334,14 @@ impl Table {
 
     pub fn file(&self, i: usize) -> FileRecord {
         let flags = self.word(FILES, i, 3);
+        let language = match (flags & 0xff) as usize {
+            0 => None,
+            l if l <= LANGUAGES.len() => Some(l - 1),
+            _ => self.damage(None),
+        };
         FileRecord {
             package: self.word(FILES, i, 0),
-            language: flags & 0xff,
+            language,
             flags,
             decls: self.range(FILES, i, 1, DECLS),
             imports: self.range(FILES, i, 2, IMPORTS),
@@ -403,12 +400,10 @@ impl Table {
         DeclRecord {
             name: w(0),
             parent,
-            start: w(2) as usize,
-            end: w(3) as usize,
-            name_start: w(4) as usize,
-            signature: (w(5) as usize, w(6) as usize),
-            kind: Kind::number(w(7) & 0xff).unwrap_or_else(|| self.damage(Kind::Class)),
-            flags: w(7),
+            name_start: w(2) as usize,
+            signature: (w(3) as usize, w(4) as usize),
+            kind: Kind::number(w(5) & 0xff).unwrap_or_else(|| self.damage(Kind::Class)),
+            flags: w(5),
         }
     }
 
@@ -425,5 +420,93 @@ impl Table {
     /// The path and the flags of an import.
     pub fn import(&self, i: usize) -> (&[u8], u32) {
         (self.name(self.word(IMPORTS, i, 0) as usize), self.word(IMPORTS, i, 1))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::extract::Extractor;
+    use super::*;
+
+    const FILES: [(Option<usize>, &str); 4] = [
+        (Some(0), "package a.b; import a.c.D; class A { int x; void f() { g(); } } class B extends A {}"),
+        (None, ""),
+        (Some(1), "#include <x/y.h>\nint g(void); int g(void) { return x; }"),
+        (Some(0), "package a.b; class C { D g() { return new D(); } }"),
+    ];
+
+    fn encoded() -> Vec<u8> {
+        let mut b = Builder::new();
+        for (language, text) in FILES {
+            let parsed = language.and_then(|l| Extractor::default().parse(l, text.as_bytes()));
+            b.file(language, text.as_bytes(), parsed.as_ref());
+        }
+        b.encode()
+    }
+
+    /// Reads all that a query can read.
+    fn walk(t: &Table) -> Vec<String> {
+        let mut out = Vec::new();
+        for i in 0..t.files().min(100) {
+            let f = t.file(i);
+            out.push(format!("{i} {:?} {:?} {:?}", f.language, t.package(&f).map(String::from_utf8_lossy), f.decls));
+            out.extend(f.imports.take(100).map(|i| String::from_utf8_lossy(t.import(i).0).into_owned()));
+        }
+        for n in 0..t.names().min(100) {
+            let name = String::from_utf8_lossy(t.name(n)).into_owned();
+            for d in t.named(n).take(100) {
+                let mut up = Some(d);
+                while let Some(i) = up {
+                    let decl = t.decl(i);
+                    out.push(format!("{name} {i} {:?} {:?} in {}", decl.kind, decl.signature, t.file_of(i)));
+                    up = decl.parent;
+                }
+            }
+            for r in t.refs_to(n).take(100) {
+                let file = match r.around {
+                    Around::Decl(d) => t.file_of(d),
+                    Around::File(f) => f,
+                };
+                out.push(format!("{name} {:?} {} in {file}", r.kind, r.start));
+            }
+            t.find(name.as_bytes());
+        }
+        out
+    }
+
+    #[test]
+    fn round_trip() {
+        let t = Table::from_memory(encoded()).unwrap();
+        let of = |name: &str| t.find(name.as_bytes()).map(|n| t.named(n).map(|d| (t.file_of(d), t.decl(d).kind)).collect::<Vec<_>>());
+        assert_eq!(of("g"), Some(vec![(2, Kind::Function), (2, Kind::Function), (3, Kind::Method)]));
+        assert_eq!(of("D"), Some(vec![]));
+        assert_eq!(of("absent"), None);
+        let uses: Vec<_> = t.refs_to(t.find(b"D").unwrap()).map(|r| (r.kind, r.start)).collect();
+        assert_eq!(uses, [(RefKind::Import, 24), (RefKind::Type, 23), (RefKind::Call, 43)]);
+        assert_eq!(t.package(&t.file(3)), Some(&b"a.b"[..]));
+        assert_eq!(t.import(t.file(2).imports.start).0, b"x/y.h");
+        walk(&t);
+        assert!(!t.damaged());
+    }
+
+    /// Whatever is in the file, reading ends and does not crash; what points out of a section is noticed.
+    #[test]
+    fn damage() {
+        let good = encoded();
+        for len in 0..good.len() {
+            assert!(Table::from_memory(good[..len].to_vec()).is_err());
+        }
+        let mut noticed = 0;
+        for at in 0..good.len() {
+            for value in [0, 1, 0x7f, 0xff] {
+                let mut bad = good.clone();
+                bad[at] = value;
+                if let Ok(t) = Table::from_memory(bad) {
+                    walk(&t);
+                    noticed += usize::from(t.damaged());
+                }
+            }
+        }
+        assert!(noticed > 100, "{noticed}");
     }
 }

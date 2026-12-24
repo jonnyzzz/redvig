@@ -118,6 +118,11 @@ fn index_tables(index: &Arc<Index>, stop: Stop) -> io::Result<Vec<Arc<Table>>> {
     Ok((0..index.manifest.shards).filter_map(|s| known.get(&s).cloned()).collect())
 }
 
+/// The tables that are there now, for `index status`: none is built.
+pub fn built(index: &Index) -> Vec<Table> {
+    (0..index.manifest.shards).filter_map(|s| Table::open(&index.symbols_path(s)).ok()).collect()
+}
+
 /// Reads files from the disk into a part of their own. One that is gone by now
 /// is left out.
 fn disk_part(root: &Path, paths: Vec<(Vec<u8>, u64)>, stop: Stop) -> io::Result<Option<Part>> {
@@ -224,7 +229,7 @@ impl Part {
 
     /// What the file says is its package, or its directory where a language has none.
     pub fn package(&self, file: usize, record: &FileRecord) -> Vec<u8> {
-        match record.language().and_then(|l| LANGUAGES.get(l)).map(|l| l.imports) {
+        match record.language.map(|l| LANGUAGES[l].imports) {
             Some(Imports::Files) => {
                 let path = self.path(file);
                 path.iter().rposition(|b| *b == b'/').map_or_else(|| b".".to_vec(), |i| path[..i].to_vec())

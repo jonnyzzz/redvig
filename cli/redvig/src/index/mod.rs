@@ -224,8 +224,11 @@ pub fn clear(home: &Path, root: &Path) -> io::Result<bool> {
         lock => lock?,
     };
     lock.lock()?;
-    let symbols = open_lock(&store, SYMBOLS_LOCK)?;
-    symbols.lock()?;
+    // Nothing to wait for where no symbols were ever built.
+    let symbols = fs::File::options().write(true).open(store.join(SYMBOLS_LOCK)).ok();
+    if let Some(symbols) = &symbols {
+        symbols.lock()?;
+    }
     // First, so that nobody opens an index of which a part is gone.
     let had = match fs::remove_file(store.join("current")) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => false,
