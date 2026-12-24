@@ -84,8 +84,7 @@ def make_archive():
                     '<key>CFBundleIdentifier</key><string>dev.redvig.test.fake</string>'
                     '<key>CFBundlePackageType</key><string>APPL</string><key>LSUIElement</key><true/></dict></plist>')
         subprocess.run(["codesign", "-s", "-", f"{root}/Fake.app"], check=True, capture_output=True)
-        # Unlike `create`, this mounts nothing.
-        subprocess.run(["hdiutil", "makehybrid", "-quiet", "-hfs", "-o", archive, root], check=True)
+        subprocess.run(["hdiutil", "create", "-quiet", "-srcfolder", root, archive], check=True)
     else:
         subprocess.run(["tar", "-czf", archive, "-C", root, "fake-299"], check=True)
     return open(archive, "rb").read()
