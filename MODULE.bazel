@@ -285,6 +285,6 @@ maven.install(
         group = "com.jetbrains.intellij.platform",
         version = INTELLIJ_BUILD,
     )
-    for artifact in ("ide-core-impl", "ide-impl")
+    for artifact in ("ide", "ide-core-impl", "ide-impl")
 ]
 use_repo(maven, "jvm")

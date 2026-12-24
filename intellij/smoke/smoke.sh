@@ -48,7 +48,7 @@ J
 "$redvig" ide install "$ide" | grep -q 'already up to date' || fail 'a second install changes something'
 
 # No first-run dialogs: they would wait for a user. Java takes the home from the user database, not HOME.
-export JAVA_TOOL_OPTIONS="-Duser.home='$HOME' "'-Djb.privacy.policy.text=<!--999.999--> -Djb.consents.confirmation.enabled=false -Didea.trust.all.projects=true -Dide.show.tips.on.startup.default.value=false -Didea.initially.ask.config=never'
+export JAVA_TOOL_OPTIONS="-Duser.home='$HOME' "'-Djb.privacy.policy.text=<!--999.999--> -Djb.consents.confirmation.enabled=false -Didea.trust.all.projects=true -Dide.show.tips.on.startup.default.value=false -Didea.initially.ask.config=never -Dllm.show.ai.promotion.window.on.start=false'
 xvfb-run -a "$ide/bin/idea" "$project" > "$work/ide.out" 2>&1 &
 launcher=$!
 unset JAVA_TOOL_OPTIONS

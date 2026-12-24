@@ -74,6 +74,7 @@ kt_jvm_library(
     target_compatible_with = _POSIX,
     deps = [
         ":lib",
+        "@jvm//:com_jetbrains_intellij_platform_ide",
         "@jvm//:com_jetbrains_intellij_platform_ide_core_impl",
         "@jvm//:com_jetbrains_intellij_platform_ide_impl",
     ] + INTELLIJ,

@@ -6,6 +6,10 @@ import com.intellij.ide.impl.OpenProjectTask
 import com.intellij.ide.impl.ProjectUtil
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.ProjectManager
+import com.intellij.openapi.project.ex.ProjectManagerEx
+import com.intellij.openapi.vfs.LocalFileSystem
+import com.intellij.platform.PlatformProjectOpenProcessor
+import com.intellij.projectImport.ProjectOpenProcessor
 import dev.redvig.intellij.api.RedvigContext
 import java.nio.file.Path
 import kotlin.time.Duration.Companion.milliseconds
@@ -30,8 +34,7 @@ class OpenProject : Action() {
 
         // Not a child of this request, which ends when a dialog asks something.
         val opening = CoroutineScope(SupervisorJob() + Dispatchers.Default).async {
-            // As File | Open does: it also takes a directory that no IDE opened before, and imports its build.
-            ProjectUtil.openOrImportAsync(path, OpenProjectTask.build().withForceOpenInNewFrame(true))
+            open(path)
         }
         try {
             var seen: String? = null
@@ -48,11 +51,23 @@ class OpenProject : Action() {
         print("opened:", opening.await() ?: throw Failure("the IDE did not open $path: it was cancelled, or not trusted"))
     }
 
+    /** As File | Open does: also a directory that no IDE opened before, and with the import of its build. */
+    private suspend fun open(path: Path): Project? {
+        val directory = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(path)
+        val build = ProjectOpenProcessor.EXTENSION_POINT_NAME.extensionList.any {
+            it !is PlatformProjectOpenProcessor && directory != null && it.canOpenProject(directory)
+        }
+        if (build) return ProjectUtil.openOrImportAsync(path, OpenProjectTask.build().withForceOpenInNewFrame(true))
+        // The same without the build. In 2026.1 the function above forgets the new window here, and asks the user.
+        val options = PlatformProjectOpenProcessor.createOptionsToOpenDotIdeaOrCreateNewIfNotExists(path, null)
+        return ProjectManagerEx.getInstanceEx().openProjectAsync(path, options.withForceOpenInNewFrame(true))
+    }
+
     private fun realPath(project: Project): Path? = project.basePath?.let { runCatching { Path.of(it).toRealPath() }.getOrNull() }
 
     private fun waiting(dialog: String) = """
         not open yet, the IDE waits for the user in a dialog:
           $dialog
-        Ask the user to answer it in the IDE. The project then opens, and `ide windows` shows it.
+        Ask the user to answer it in the IDE; `ide screenshot` shows it. The project then opens, and `ide windows` lists it.
     """.trimIndent()
 }

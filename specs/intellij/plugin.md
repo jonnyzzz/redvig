@@ -196,6 +196,8 @@ It does not start an IDE. When several run, it takes the one that has the projec
 - **Trust.** A trusted project runs its own code in the IDE: build scripts, Gradle and Maven plugins, startup tasks.
   Whether to trust it is the user's decision. redvig does not answer the IDE's trust question, does not change
   trust settings, and has no option for that. devrig trusted projects by default; redvig does not.
+- It asks for a new window with each project and does not change the IDE's own setting for that. In 2026.1, the
+  import of a Gradle or Maven project may still ask the user which window to use.
 - When a dialog waits, for that or another question, the command ends with exit code 1, names the window, and
   says to ask the user to answer it. The IDE goes on opening the project after the answer.
 

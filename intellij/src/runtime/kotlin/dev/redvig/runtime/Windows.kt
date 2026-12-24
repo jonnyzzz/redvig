@@ -36,7 +36,7 @@ internal class Target(val window: Window, val component: Component, val project:
             window is Frame -> "frame"
             else -> window.javaClass.simpleName.ifEmpty { "window" }
         }
-        return "$id  $kind" + (title?.let { "  \"${oneLine(it)}\"" } ?: "")
+        return "$id  $kind" + (title?.takeIf { it.isNotBlank() }?.let { "  \"${oneLine(it)}\"" } ?: "")
     }
 }
 
