@@ -1,0 +1,85 @@
+package None, partial true
+import os.path
+import numpy
+import shop.model
+import .
+import ..base all
+8-8 variable LIMIT: LIMIT = 10
+9-9 variable first: first, second = 1, LIMIT
+9-9 variable second: first, second = 1, LIMIT
+10-10 variable total: total: int = 0
+14-39 class Shop body: class Shop(Base, store.Named, metaclass=Meta):
+15-15 field Shop.count: count = 0
+16-16 field Shop.name: name: str = "shop"
+18-20 method Shop.__init__ body: def __init__(self, item: Item, *more, size=LIMIT, **options):
+23-27 method Shop.price body: def price(self) -> "P":
+30-36 method Shop.open body: async def open(path):
+38-39 class Shop.Inner body: class Inner:
+39-39 field Shop.Inner.deep: deep = 1
+42-48 function sell body: def sell(shop: Shop, n=1):
+43-44 function sell.later body: def later(x):
+52-52 variable extra: extra = sell(Shop(None))
+55-56 function broken body: def broken(:
+59-60 function last body: def last():
+2 import path in ""
+3 import numpy in ""
+4 import Item in ""
+4 import Price in ""
+9 other LIMIT in "first"
+10 type int in "total"
+13 call register in ""
+14 inherit Base in "Shop"
+14 other store in "Shop"
+14 inherit Named in "Shop"
+14 other metaclass in "Shop"
+14 other Meta in "Shop"
+16 type str in "Shop.name"
+18 type Item in "Shop.__init__"
+18 other LIMIT in "Shop.__init__"
+19 other item in "Shop.__init__"
+20 other size in "Shop.__init__"
+22 call property in "Shop"
+24 other item in "Shop.price"
+24 other price in "Shop.price"
+25 other more in "Shop.price"
+29 call staticmethod in "Shop"
+31 call open_file in "Shop.open"
+32 call read in "Shop.open"
+34 call parse in "Shop.open"
+34 other strict in "Shop.open"
+35 other ShopError in "Shop.open"
+36 other log in "Shop.open"
+36 call error in "Shop.open"
+42 type Shop in "sell"
+46 other np in "sell"
+46 call sum in "sell"
+46 call later in "sell"
+46 other items in "sell"
+47 other price in "sell"
+48 call sorted in "sell"
+48 other items in "sell"
+48 other key in "sell"
+51 other LIMIT in ""
+52 call sell in "extra"
+52 call Shop in "extra"
+60 other total in "last"
+18 local self to 20
+18 local item to 20
+18 local more to 20
+18 local size to 20
+18 local options to 20
+23 local self to 27
+24 local price to 27
+25 local m to 27
+30 local path to 36
+31 local f to 36
+32 local data to 36
+34 local d to 34
+35 local e to 36
+42 local shop to 48
+42 local n to 48
+43 local x to 44
+46 local total to 48
+46 local i to 46
+47 local key to 48
+47 local s to 47

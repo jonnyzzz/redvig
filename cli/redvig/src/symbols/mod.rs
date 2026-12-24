@@ -230,7 +230,7 @@ impl Part {
     /// What the file says is its package, or its directory where a language has none.
     pub fn package(&self, file: usize, record: &FileRecord) -> Vec<u8> {
         match record.language.map(|l| LANGUAGES[l].imports) {
-            Some(Imports::Files) => {
+            Some(Imports::Files | Imports::Directories | Imports::Modules) => {
                 let path = self.path(file);
                 path.iter().rposition(|b| *b == b'/').map_or_else(|| b".".to_vec(), |i| path[..i].to_vec())
             }
@@ -257,12 +257,12 @@ impl Part {
     /// The names around a declaration, from the outside in, and its own.
     pub fn chain(&self, decl: &DeclRecord) -> Vec<&[u8]> {
         let mut out = vec![self.table.name(decl.name as usize)];
-        let mut up = decl.parent;
-        while let Some(i) = up {
-            let d = self.table.decl(i);
-            out.push(self.table.name(d.name as usize));
-            up = d.parent;
+        let mut inner = *decl;
+        while let Some(i) = inner.parent {
+            inner = self.table.decl(i);
+            out.push(self.table.name(inner.name as usize));
         }
+        out.extend(inner.owner.map(|name| self.table.name(name)));
         out.reverse();
         out
     }

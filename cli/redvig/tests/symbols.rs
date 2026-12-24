@@ -301,6 +301,55 @@ fn def_ranks_the_candidates() {
     }
 }
 
+/// How `def` finds the target of an import in the languages that import directories or modules.
+#[test]
+fn def_follows_the_imports_of_each_language() {
+    let repo = Repo::new("imports");
+    repo.write("go/pkg/store/store.go", "package store\n\ntype Base struct{ size int }\n\nfunc Open() *Base { return nil }\nfunc (b *Base) Close() {}\nfunc helper() {}\n");
+    repo.write("go/other/store.go", "package other\n\nfunc Open() {}\nfunc helper() {}\nfunc (o Other) Close() {}\n");
+    repo.write("go/shop/shop.go", "package shop\n\nimport s \"example.org/go/pkg/store\"\n\nfunc Sell() {\n\ts.Open().Close()\n\thelper()\n\tlater()\n}\n");
+    repo.write("go/shop/later.go", "package shop\n\nfunc later() {}\n");
+    repo.write("py/shop/__init__.py", "from .model import Item\nfrom ..base import Base\nfrom lib.tools import tool\n\nitem = Item(Base, tool())\n");
+    repo.write("py/shop/model.py", "class Item: pass\n");
+    repo.write("py/base.py", "class Base: pass\n");
+    repo.write("py/src/lib/tools.py", "def tool(): pass\n");
+    repo.write("py/src/other/tools.py", "def tool(): pass\nclass Item: pass\n");
+    repo.write("js/src/main.js", "import { open } from './shop/index.js';\nimport { close } from '../lib';\nimport { useState } from 'react';\n\nopen(close(useState));\nnew Till().ring();\n");
+    repo.write("js/src/shop/index.js", "export function open() {}\n");
+    repo.write("js/lib/index.js", "export const close = () => 1;\n");
+    repo.write("js/src/react.js", "function useState() {}\nfunction open() {}\n");
+    repo.write("js/src/till.js", "class Till { ring() { this.#bell(); } #bell() {} }\nTill.prototype.stop = function () {};\n");
+    let def = |file: &str, text: &str| {
+        let out = repo.same(&["def", &repo.place(file, text)]);
+        out.lines().skip(1).map(|l| format!("{} {}", l.split(':').next().unwrap(), &l[l.rfind('[').unwrap()..])).collect::<Vec<_>>()
+    };
+    let shop = "go/shop/shop.go";
+    assert_eq!(def(shop, "Open()"), ["go/pkg/store/store.go [imported]", "go/other/store.go [elsewhere]"]);
+    assert_eq!(def(shop, "Close()"), ["go/pkg/store/store.go [imported]", "go/other/store.go [elsewhere]"]);
+    assert_eq!(def(shop, "helper()"), ["go/other/store.go [private there]", "go/pkg/store/store.go [private there]"]);
+    assert_eq!(def(shop, "later()"), ["go/shop/later.go [same package]"]);
+    let init = "py/shop/__init__.py";
+    assert_eq!(def(init, "Item("), ["py/shop/model.py [imported]", "py/src/other/tools.py [elsewhere]"]);
+    assert_eq!(def(init, "Base,"), ["py/base.py [imported]"]);
+    assert_eq!(def(init, "tool()"), ["py/src/lib/tools.py [imported]", "py/src/other/tools.py [elsewhere]"]);
+    let main = "js/src/main.js";
+    assert_eq!(def(main, "open(close"), ["js/src/shop/index.js [imported]", "js/src/react.js [same package]"]);
+    assert_eq!(def(main, "close(use"), ["js/lib/index.js [imported]"]);
+    // `react` alone is a package from elsewhere, and no file here.
+    assert_eq!(def(main, "useState))"), ["js/src/react.js [same package]"]);
+
+    // A member that is declared outside of its type.
+    assert_eq!(names(&repo.same(&["symbols", "-t", "go", "--glob", "*.Close"])), ["Other.Close", "Base.Close"]);
+    assert!(repo.same(&["def", "Base.Close"]).ends_with("go/pkg/store/store.go:6: method Base.Close: func (b *Base) Close()\n"));
+    assert!(repo.same(&["def", "Till.stop"]).contains("js/src/till.js:2: method Till.stop"));
+    // The `#` of a private member is a part of its name.
+    for name in ["#bell", "Till.#bell"] {
+        assert!(repo.same(&["def", name]).contains("js/src/till.js:1: method Till.#bell"), "{name}");
+    }
+    assert_eq!(repo.same(&["refs", "#bell"]).lines().count(), 2);
+    assert_eq!(repo.same(&["package", "-t", "go"]), "go/other: 1 file\ngo/pkg/store: 1 file\ngo/shop: 2 files\n");
+}
+
 #[test]
 fn refs_and_packages() {
     let repo = Repo::new("refs");

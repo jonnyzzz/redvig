@@ -7,7 +7,7 @@
 //!          references, imports, and bytes of text (8 × u64)
 //! files    package, end of its declarations, end of its imports, flags
 //! names    text offset, length, end of its places in `named`, end of its references
-//! decls    name, parent, name start, signature start, its end, kind and flags
+//! decls    name, parent or the name of an owner, name start, signature start, its end, kind and flags
 //! named    declaration numbers, by name
 //! refs     kind and offset, and the declaration or file around it, by name
 //! imports  name, flags
@@ -31,7 +31,7 @@ use memmap2::Mmap;
 use super::extract::Parsed;
 use super::languages::{FINGERPRINT, LANGUAGES};
 
-const MAGIC: u64 = u64::from_le_bytes(*b"rvsymbl2");
+const MAGIC: u64 = u64::from_le_bytes(*b"rvsymbl3");
 const HEADER: usize = 64;
 /// Words per record of each section.
 const SIZES: [usize; 6] = [4, 4, 6, 1, 2, 2];
@@ -59,6 +59,8 @@ pub const PRIVATE: u32 = 1 << 9;
 pub const WILDCARD: u32 = 1;
 pub const STATIC: u32 = 2;
 
+/// In a declaration, the parent is the name of a type.
+const OWNER: u32 = 1 << 31;
 /// In a reference, the second word names a file and not a declaration.
 const IN_FILE: u32 = 1 << 31;
 const OFFSET_BITS: u32 = 28;
@@ -140,7 +142,11 @@ impl<'a> Builder<'a> {
             package = p.package.clone().map_or(NONE, |r| self.name(&text[r]));
             for d in &p.decls {
                 let name = self.name(&text[d.name.clone()]);
-                let parent = if d.parent == NONE { NONE } else { first + d.parent };
+                let parent = match &d.owner {
+                    Some(owner) => OWNER | self.name(&text[owner.clone()]),
+                    None if d.parent == NONE => NONE,
+                    None => first + d.parent,
+                };
                 let at = [d.name.start, d.signature.start, d.signature.end].map(|n| n as u32);
                 self.words[DECLS].extend([name, parent, at[0], at[1], at[2], d.kind as u32 | d.flags]);
             }
@@ -173,6 +179,9 @@ impl<'a> Builder<'a> {
             for record in self.words[section].chunks_exact_mut(size).filter(|r| r[0] != NONE) {
                 record[0] = place[record[0] as usize];
             }
+        }
+        for d in self.words[DECLS].chunks_exact_mut(SIZES[DECLS]).filter(|d| d[1] != NONE && d[1] & OWNER != 0) {
+            d[1] = OWNER | place[(d[1] & !OWNER) as usize];
         }
         // By name; within one, in the order of the files.
         let mut named: Vec<(u32, u32)> =
@@ -232,6 +241,8 @@ pub struct FileRecord {
 pub struct DeclRecord {
     pub name: u32,
     pub parent: Option<usize>,
+    /// Instead of a parent: the name of the type that it belongs to.
+    pub owner: Option<usize>,
     pub name_start: usize,
     pub signature: (usize, usize),
     pub kind: Kind,
@@ -431,6 +442,7 @@ impl Table {
         let w = |n: usize| self.word(DECLS, i, n);
         let parent = match w(1) {
             NONE => None,
+            p if p & OWNER != 0 => None,
             // A parent comes first, so a walk up always ends.
             p if (p as usize) < i => Some(p as usize),
             _ => self.damage(None),
@@ -438,6 +450,7 @@ impl Table {
         DeclRecord {
             name: w(0),
             parent,
+            owner: Some(w(1)).filter(|p| *p != NONE && p & OWNER != 0).map(|p| (p & !OWNER) as usize),
             name_start: w(2) as usize,
             signature: (w(3) as usize, w(4) as usize),
             kind: Kind::number(w(5) & 0xff).unwrap_or_else(|| self.damage(Kind::Class)),

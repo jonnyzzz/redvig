@@ -24,13 +24,13 @@ use crate::symbols::{Part, Symbols};
 
 pub const OUTLINE_HELP: &str = "\
 Usage: outline FILE
-The package and the declarations of a Java or C file, nested, each with its lines:
+The package and the declarations of a source file, nested, each with its lines:
   37-41:   public UserModel getUserById(RealmModel realm, String id)
 Read from the syntax, so a file with errors or unusual macros can lack some.
 ";
 pub const SYMBOLS_HELP: &str = "\
 Usage: symbols [OPTIONS] PATTERN [PATH...]
-Declarations whose name matches, in the whole Git repository or below PATH (Java and C):
+Declarations whose name matches, in the whole Git repository or below PATH:
   PATH:LINE: KIND QUALIFIED.NAME: SIGNATURE
   -e           PATTERN is a regex, as for rg, and matches a part of the name (this is the default)
   --glob       PATTERN is a glob for the whole name: '*Provider', 'org.keycloak.**.User*'
@@ -40,12 +40,12 @@ Declarations whose name matches, in the whole Git repository or below PATH (Java
   -i           ignore case
   -k KIND,...  class interface enum record annotation struct union type
                method constructor function macro field constant variable
-  -p PACKAGE   in this package or below it; for C, a directory
-  -t LANGUAGE  java or c
+  -p PACKAGE   in this package or below it; for languages other than Java, a directory
+  -t LANGUAGE  java c go python javascript
 ";
 pub const DEF_HELP: &str = "\
 Usage: def NAME | FILE:LINE:COL | FILE:LINE
-Where a name is declared, in the whole Git repository (Java and C). NAME may be qualified: UserProvider.getUserById.
+Where a name is declared, in the whole Git repository . NAME may be qualified: UserProvider.getUserById.
 From a place in a file, the candidates are in this order, and each says which it is:
   [same file]  [imported]  [same package]  [wildcard import]  [elsewhere]  [private there]
 Names are matched, not types: more than one candidate means that the syntax alone cannot tell. COL counts bytes from 1.
@@ -53,11 +53,11 @@ Names are matched, not types: more than one candidate means that the syntax alon
 pub const REFS_HELP: &str = "\
 Usage: refs [OPTIONS] NAME | FILE:LINE:COL | FILE:LINE [PATH...]
        refs [OPTIONS] -e REGEX | --glob GLOB | --camel WORDS [PATH...]
-Uses of a name, in the whole Git repository or below PATH (Java and C):
+Uses of a name, in the whole Git repository or below PATH:
   PATH:LINE: KIND in DECLARATION: SOURCE LINE
   -k KIND,...  call type inherit import other
-  -p PACKAGE   uses in this package or below it; for C, a directory
-  -t LANGUAGE  java or c
+  -p PACKAGE   uses in this package or below it; for languages other than Java, a directory
+  -t LANGUAGE  java c go python javascript
   -e, --glob, --camel  all names that match, as for symbols; -i ignores case
 Names are matched, not types: another declaration of the same name has its uses here too. Uses inside C macros
 are not found, and local variables are left out.
@@ -65,7 +65,7 @@ are not found, and local variables are left out.
 pub const PACKAGE_HELP: &str = "\
 Usage: package [-t LANGUAGE] [NAME]
        package [-t LANGUAGE] [-i] -e REGEX | --glob GLOB
-Without NAME, all packages with their number of source files (Java and C; for C, the directories).
+Without NAME, all packages with their number of source files (the directories, but for Java).
 With it, the files of the package, and what they import. With a pattern, the packages that match.
 In a glob, * stays in one part of the name, and ** does not: 'org.keycloak.**'.
 ";
@@ -311,7 +311,7 @@ impl Found {
     }
 
     fn by_files(&self, symbols: &Symbols) -> bool {
-        symbols.parts[self.part].table.file(self.file).language.is_some_and(|l| LANGUAGES[l].imports == Imports::Files)
+        symbols.parts[self.part].table.file(self.file).language.is_some_and(|l| LANGUAGES[l].imports != Imports::Packages)
     }
 
     /// With the package, where a language has them.
@@ -327,9 +327,17 @@ impl Found {
     }
 }
 
+/// `Shop.open` and `Shop#open`; the `#` of a private `#open` in JavaScript belongs to the name.
+fn parts(name: &str) -> Vec<&str> {
+    let end = |(i, c): (usize, char)| c == '.' || (c == '#' && i > 0 && !name[..i].ends_with('.'));
+    let ends: Vec<usize> = name.char_indices().filter(|c| end(*c)).map(|c| c.0).collect();
+    let starts = std::iter::once(0).chain(ends.iter().map(|i| i + 1));
+    starts.zip(ends.iter().copied().chain([name.len()])).map(|(a, b)| &name[a..b]).collect()
+}
+
 /// All declarations with this name.
 fn declarations(symbols: &Symbols, name: &str) -> Vec<Found> {
-    let wanted: Vec<&str> = name.split(['.', '#']).collect();
+    let wanted = parts(name);
     let last = wanted.last().copied().unwrap_or_default();
     let mut out = Vec::new();
     for (p, part) in symbols.parts.iter().enumerate() {
@@ -454,21 +462,19 @@ fn rank(symbols: &Symbols, place: &Place, found: &Found) -> usize {
     if path == place.path {
         return 0;
     }
-    // A header is there to be included, `static` or not.
-    if found.decl.flags & PRIVATE != 0 && !path.ends_with(b".h") {
-        return 5;
-    }
+    let style = LANGUAGES[place.language].imports;
     let text = |r: &Range<usize>| &place.text[r.clone()];
     let imports = place.parsed.imports.iter();
-    if LANGUAGES[place.language].imports == Imports::Files {
-        let dir = place.path.iter().rposition(|b| *b == b'/').map_or(&b""[..], |i| &place.path[..i + 1]);
-        let included = imports.map(|i| text(&i.path)).any(|path_text| {
-            let name = path_text.get(1..path_text.len().saturating_sub(1)).unwrap_or(b"");
-            let beside = path == normal(&[dir, name].concat());
-            beside || path == name || path.strip_suffix(name).is_some_and(|p| !name.is_empty() && p.ends_with(b"/"))
-        });
-        let same_dir = path.strip_prefix(dir).is_some_and(|rest| !rest.contains(&b'/'));
-        return if included { 1 } else if same_dir { 2 } else { 4 };
+    let dir = place.path.iter().rposition(|b| *b == b'/').map_or(&b""[..], |i| &place.path[..i + 1]);
+    let same_dir = path.strip_prefix(dir).is_some_and(|rest| !rest.contains(&b'/'));
+    // A header is there to be included, `static` or not. In Go, private is what a package keeps.
+    let shared = path.ends_with(b".h") || (style == Imports::Directories && same_dir);
+    if found.decl.flags & PRIVATE != 0 && !shared {
+        return 5;
+    }
+    if style != Imports::Packages {
+        let imported = imports.map(|i| text(&i.path)).any(|import| reaches(style, import, dir, &path));
+        return if imported { 1 } else if same_dir { 2 } else { 4 };
     }
     // The type that stands in its own file, and what an import can name in it.
     let outer = [found.package.as_bytes(), b".", found.chain[0].as_bytes()].concat();
@@ -483,6 +489,47 @@ fn rank(symbols: &Symbols, place: &Place, found: &Found) -> usize {
         3
     } else {
         4
+    }
+}
+
+/// Whether an import, as it is written in a file of `dir`, can mean the file `path`.
+/// Where the build looks for what is not relative is not known, so then the end of a path counts.
+fn reaches(style: Imports, import: &[u8], dir: &[u8], path: &[u8]) -> bool {
+    let ends = |long: &[u8], short: &[u8]| {
+        !short.is_empty() && long.strip_suffix(short).is_some_and(|rest| rest.is_empty() || rest.ends_with(b"/"))
+    };
+    let below = |rest: &[u8]| normal(&[dir, rest].concat());
+    match style {
+        Imports::Packages => false,
+        Imports::Files => {
+            let name = import.get(1..import.len().saturating_sub(1)).unwrap_or(b"");
+            path == below(name) || ends(path, name)
+        }
+        // `example.org/module/pkg/shop` is `pkg/shop`, and also `vendor/example.org/module/pkg/shop`.
+        Imports::Directories => {
+            let of = path.iter().rposition(|b| *b == b'/').map_or(&b""[..], |i| &path[..i]);
+            ends(of, import) || ends(import, of)
+        }
+        Imports::Modules => {
+            let file = path.iter().rposition(|b| *b == b'.').map_or(path, |i| &path[..i]);
+            let module = [&b"/index"[..], b"/__init__"].iter().find_map(|i| file.strip_suffix(*i)).unwrap_or(file);
+            if import.starts_with(b"./") || import.starts_with(b"../") || import == b"." || import == b".." {
+                let wanted = below(import);
+                return wanted == path || wanted == module || wanted == file;
+            }
+            // `.model` and `..store.db` in Python; `lib/shop.js` and `shop.model`.
+            let dots = import.iter().take_while(|b| **b == b'.').count();
+            if dots > 0 {
+                let rest: Vec<u8> = import[dots..].iter().map(|b| if *b == b'.' { b'/' } else { *b }).collect();
+                return below(&[b"../".repeat(dots - 1), rest].concat()) == module;
+            }
+            if path.ends_with(b".py") || path.ends_with(b".pyi") {
+                let wanted: Vec<u8> = import.iter().map(|b| if *b == b'.' { b'/' } else { *b }).collect();
+                return ends(module, &wanted);
+            }
+            // A name alone is a package from elsewhere.
+            import.contains(&b'/') && (ends(module, import) || ends(path, import))
+        }
     }
 }
 
@@ -502,7 +549,11 @@ fn normal(path: &[u8]) -> Vec<u8> {
 /// The candidates for a place, the nearest first.
 fn candidates(symbols: &Symbols, place: &Place) -> Vec<(usize, Found)> {
     let mut all: Vec<(usize, Found)> =
-        declarations(symbols, &place.name()).into_iter().map(|f| (rank(symbols, place, &f), f)).collect();
+        declarations(symbols, &place.name())
+            .into_iter()
+            .filter(|f| symbols.parts[f.part].table.file(f.file).language == Some(place.language))
+            .map(|f| (rank(symbols, place, &f), f))
+            .collect();
     // In C, `a->f` and `a.f` are fields, and `f` is none.
     if LANGUAGES[place.language].imports == Imports::Files && place.kind.is_some_and(|k| k != RefKind::Type) {
         let before = place.text[..place.name.start].trim_ascii_end();
@@ -648,7 +699,7 @@ pub fn refs(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, Strin
             return Ok(0);
         }
         let name = arg_name(&target);
-        if name.contains(['.', '#']) {
+        if parts(&name).len() > 1 {
             return Err(last_alone(&name));
         }
         (repo, Names::One(name))
@@ -863,7 +914,7 @@ pub fn package(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, St
             let mut of_file: Vec<&[u8]> = record.imports.clone().map(|i| {
                 let (path, flags) = part.table.import(i);
                 // `a.b.C` is of `a.b`, and the static `a.b.C.d` of `a.b.C`.
-                let whole = language.imports == Imports::Files || flags & WILDCARD != 0;
+                let whole = language.imports != Imports::Packages || flags & WILDCARD != 0;
                 let last = path.iter().rposition(|b| *b == b'.');
                 if whole { path } else { last.map_or(path, |i| &path[..i]) }
             }).collect();
