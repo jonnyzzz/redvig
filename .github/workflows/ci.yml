@@ -68,7 +68,7 @@ jobs:
       - name: Build the binary
         run: |
           ./bazelw build //cli:redvig --config=ci --config=release --platforms=//platforms:macos_aarch64_zig
-          file -L bazel-bin/cli/redvig | tee /dev/stderr | grep -q "Mach-O 64-bit arm64 executable"
+          python3 tools/release/binary_format.py macos-arm64 bazel-bin/cli/redvig
       - uses: actions/upload-artifact@v7
         with:
           name: redvig-macos-on-linux
