@@ -24,7 +24,7 @@ override suspend fun dev.redvig.runtime.ScriptContext.script() { ";
 /// number, for the compiler's messages and for stack traces: what redvig adds
 /// goes on the first line, and behind the code's last import.
 pub struct Source {
-    text: String,
+    pub text: String,
     /// What was added: the line, the column (both from 1), and the text.
     added: [(usize, usize, String); 2],
 }

@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths: &paths
       - intellij/**
+      - cli/redvig/guides/**
       - cli/redvig/src/ide/**
       - tools/kotlin/**
       - maven_install.json
@@ -51,7 +52,7 @@ jobs:
           disk-cache: ide
           repository-cache: true
       - name: Build redvig and the IDE module
-        run: ./bazelw build --config=ci //cli:redvig //intellij:module
+        run: ./bazelw build --config=ci //cli:redvig //intellij:module //intellij:guides_smoke
       # Not cached: a download takes seconds, and restoring a cache of this size takes longer.
       - name: Download the IDE
         env:
@@ -66,6 +67,8 @@ jobs:
           tar xzf "$RUNNER_TEMP/idea.tar.gz" -C "$RUNNER_TEMP/idea" --strip-components=1
       - name: Test in the IDE
         run: intellij/smoke/smoke.sh "$RUNNER_TEMP/idea" bazel-bin/cli/redvig bazel-bin/intellij/redvig-intellij-module.zip
+      - name: Test the guides in the IDE
+        run: sh bazel-bin/intellij/guides-smoke.sh "$RUNNER_TEMP/idea" bazel-bin/cli/redvig bazel-bin/intellij/redvig-intellij-module.zip
 
   report:
     needs: smoke

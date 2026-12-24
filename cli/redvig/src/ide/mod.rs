@@ -3,6 +3,7 @@
 //! finding the IDE, wrapping the code, and compiling it happen here.
 
 mod download;
+mod guide;
 mod installed;
 mod screen;
 mod script;
@@ -22,6 +23,7 @@ use installed::{Installed, Plugin};
 
 pub const HELP: &str = "\
 Usage: ide [list]
+       ide guide [NAME]
        ide install [IDE_PATH]
        ide download [PRODUCT]
        ide start [IDE] [PROJECT]
@@ -33,6 +35,8 @@ Usage: ide [list]
                [--timeout SECONDS] [FILE]
        ide input --window ID [--pid PID] [--timeout SECONDS] SEQUENCE
   list     the running IDEs with their open projects, and the installed IDEs
+  guide    articles with tested code to copy: find usages, rename and other refactorings,
+           inspections, builds, tests, the debugger. Without NAME, their list
   install  put the redvig plugin into the installed IDEs, or into the one at IDE_PATH;
            the IDE loads it at its next start
   download get the current release of an IDE from JetBrains, several gigabytes: only when the
@@ -48,31 +52,18 @@ Usage: ide [list]
   screenshot  a PNG of a window, and its components with the points to click. Without
            --window: the modal dialog in front, else the project's window
   input    send keys and clicks; for what `run` cannot do, as it depends on the screen.
-           Steps, separated by commas or lines; points are those of the screenshot:
-           click:Left@120,200  click:CTRL+Right@120,200  press:CTRL+SHIFT+A  press:ENTER
-           type:text  delay:500 (ms)  stick:ALT (held until the end)
+           Steps, separated by commas: click:Left@120,200 (a point of the screenshot),
+           press:CTRL+SHIFT+A, type:text; all of them are in `ide guide screen`
            It refuses to answer trust, license, and similar questions: ask the user
 
-The code of `run` is the body of a suspend function on a background thread. In scope:
-  project                             the open project (--project, or the working directory)
-  println printJson printCsv printToon printException progress     output
-  readAction { } smartReadAction { } writeAction { }               access to PSI and files
-  findFile findPsiFile findProjectFile findProjectPsiFile findProjectFiles(glob)
-  projectScope() allScope()           search scopes
-  waitForSmartMode() awaitConfiguration() syncDocuments()          waiting
-  runInspectionsDirectly(file)        problems by inspection
-  applyPatch(diff)                    apply a unified diff, all of it or nothing
-  disposable                          disposed when the code ends
-Start with import lines if you need any. Already imported: com.intellij.openapi.
-{application,command,editor,fileEditor,project,vfs}.*, com.intellij.psi.{,search.,
-search.searches.,util.}*, and kotlinx.coroutines.*.
-Use withContext(Dispatchers.EDT) { } for UI.
+Read `ide guide start` before the first run, and the guide of your task before you write code.
+The code of `run` is the body of a suspend function, with `project` and `println(value)` in scope.
 Example:
-  ide run -e 'println(readAction { com.intellij.openapi.roots.ProjectRootManager.getInstance(project).contentRoots.toList() })'
-A modal dialog blocks the IDE. If one is open, nothing runs; if one opens, the code stops. The output
-has its title and text. Only a dialog that the code opened is cancelled: ask the user to answer others.
+  ide run -e 'println(findProjectFiles(\"src/**/*.java\").size)'
+A modal dialog blocks the IDE: nothing runs while one is open, and the code stops when one opens.
+The output has its text. Only a dialog that the code opened is cancelled: the user answers others.
   --timeout        for the whole command, with compiling; 600 if not given
-  --allow-dialogs  run in any case and leave dialogs alone, for code that opens and handles its own;
+  --allow-dialogs  leave dialogs alone, for code that opens and handles its own;
                    never answer an agreement, license, or trust dialog for the user
 Exceptions that the IDE logs meanwhile are printed too; the code may have caused them.
 Exit codes: 0 done, 1 it failed, or the code did not compile, threw, or was stopped by a dialog, 2 wrong usage or no IDE.
@@ -184,6 +175,7 @@ pub fn ide(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String
     match action.as_str() {
         "list" if rest.is_empty() => list(&user, io),
         "install" if rest.len() < 2 => install(cx, &user, rest.first(), io),
+        "guide" if rest.len() < 2 => guide::guide(rest.into_iter().next().map(text).transpose()?.as_deref(), io),
         "download" if rest.len() < 2 => download::download(&user, rest.first(), io),
         "start" if rest.len() < 3 => start::start(cx, &user, &rest, io),
         "run" => run(cx, &user, rest, io),
@@ -191,7 +183,7 @@ pub fn ide(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String
         "windows" => screen::windows(cx, &user, rest, io),
         "screenshot" => screen::screenshot(cx, &user, rest, io),
         "input" => screen::input(cx, &user, rest, io),
-        "list" | "install" | "download" | "start" => Err("too many arguments; see --help".into()),
+        "list" | "install" | "guide" | "download" | "start" => Err("too many arguments; see --help".into()),
         _ => Err(format!("unknown action {action}; see --help")),
     }
 }
