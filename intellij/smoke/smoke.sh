@@ -44,6 +44,7 @@ cat > "$project/.idea/modules.xml" <<'J'
 </modules></component></project>
 J
 
+# The IDE starts here, also for guides.sh.
 "$redvig" ide install "$ide"
 "$redvig" ide install "$ide" | grep -q 'already up to date' || fail 'a second install changes something'
 
@@ -96,6 +97,7 @@ expect() {
   case "$out" in *"$text"*) echo "OK: $name" ;; *) fail "$name: no '$text' in: $out" ;; esac
 }
 
+# The checks
 expect 'code sees the project' 0 'hello demo' -e 'println("hello " + project.name)'
 expect 'a compile error points at the line' 1 'Script.kt:2:1: error' -e 'val a = 1
 missing()'
