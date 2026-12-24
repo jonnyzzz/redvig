@@ -65,7 +65,14 @@ public class GreeterTest {
 }
 J
 echo '# Demo' > "$project/README.md"
-library() { echo "<orderEntry type=\"module-library\"><library><CLASSES><root url=\"jar://$1!/\"/></CLASSES></library></orderEntry>"; }
+# Prints a library entry for the first JAR in the IDE with one of the names: they differ between versions.
+library() {
+  jar=$(find "$ide" \( -name "$1" -o -name "$2" \) | head -n 1)
+  [ -n "$jar" ] || { find "$ide" -name '*junit*.jar' >&2; fail "the IDE has no $1"; }
+  echo "<orderEntry type=\"module-library\"><library><CLASSES><root url=\"jar://$jar!/\"/></CLASSES></library></orderEntry>"
+}
+junit=$(library intellij.libraries.junit4.jar junit4.jar)
+hamcrest=$(library intellij.libraries.hamcrest.jar 'hamcrest*.jar')
 cat > "$project/demo.iml" <<J
 <module type="JAVA_MODULE" version="4"><component name="NewModuleRootManager" inherit-compiler-output="true">
   <content url="file://\$MODULE_DIR\$">
@@ -73,9 +80,8 @@ cat > "$project/demo.iml" <<J
     <sourceFolder url="file://\$MODULE_DIR\$/test" isTestSource="true"/>
   </content>
   <orderEntry type="inheritedJdk"/><orderEntry type="sourceFolder" forTests="false"/>
-  $(library "$ide/plugins/junit/lib/intellij.libraries.junit4.jar")
-  $(library "$ide/plugins/junit/lib/intellij.libraries.hamcrest.jar")
-  $(library "$ide/plugins/Kotlin/kotlinc/lib/kotlin-stdlib.jar")
+  $junit
+  $hamcrest
 </component></module>
 J
 cat > "$project/.idea/misc.xml" <<'J'

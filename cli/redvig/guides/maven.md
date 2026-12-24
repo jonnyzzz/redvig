@@ -72,7 +72,8 @@ withContext(Dispatchers.EDT) {
     MavenRunConfigurationType.runConfiguration(project, parameters, null)
 }
 val code = withTimeoutOrNull(seconds * 1000) { exit.await() }
-println(output.toString().lines().takeLast(60).joinToString("\n"))
+val noise = listOf("[IJ]", "Progress (", "Download")
+println(output.toString().lines().filter { line -> line.isNotBlank() && noise.none { line.startsWith(it) } }.takeLast(60).joinToString("\n"))
 println(if (code == null) "still running after $seconds s" else "exit code $code")
 ```
 
