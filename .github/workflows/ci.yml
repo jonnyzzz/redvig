@@ -52,6 +52,29 @@ jobs:
       - name: Build and test everything
         run: ./bazelw test --config=ci //...
 
+  # The macOS binary as releases build it. The job `cli` tests the same code on a Mac.
+  macos-on-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-cache: true
+          disk-cache: macos-on-linux
+          repository-cache: true
+      - name: Build the binary
+        run: |
+          ./bazelw build //cli:redvig --config=ci --config=release --platforms=//platforms:macos_aarch64_zig
+          python3 tools/release/binary_format.py macos-arm64 bazel-bin/cli/redvig
+      - uses: actions/upload-artifact@v7
+        with:
+          name: redvig-macos-on-linux
+          path: bazel-bin/cli/redvig
+          retention-days: 7
+
   cli:
     # Matrix build of the redvig CLI for every target triple. Each runner
     # runs the test suite with the per-runner CI config that re-enables only

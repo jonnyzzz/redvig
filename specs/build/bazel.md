@@ -222,6 +222,19 @@ CI checks the format of each binary, static on Linux, with `tools/release/binary
 ([rust.md](../cli/rust.md), § Binary), and runs it with `tools/release/try_core.py`. The release workflow does the same
 with the packed archives ([release-process.md](../distribution/release-process.md)).
 
+### macOS on Linux
+
+GitHub's macOS runners can take hours to start, so the release workflow builds the macOS core on
+`ubuntu-24.04`, with `--platforms=//platforms:macos_aarch64_zig`. Rust compiles for macOS on any system; only
+the link needs descriptions of Apple's system libraries, and the license of Apple's SDK does not allow it on
+Linux. Zig has its own. `hermetic_cc_toolchain` downloads Zig by hash, and `//tools/zig` adds two small things: a
+description of `libiconv`, and a patch that drops a linker flag which Zig rejects. No code of Zig gets into the
+binary.
+
+The result has the ad-hoc signature that Apple silicon requires, and declares macOS 13 as its minimum. CI builds
+it on every change (`macos-on-linux`), and a separate job of the release runs it on a real Mac. Everything else
+stays as it was: builds on a Mac use Xcode's linker, Windows is built on Windows with MSVC, and Linux with musl.
+
 ## The JVM
 
 The IntelliJ plugin is the first JVM code. `MODULE.bazel` adds `rules_java`, `rules_kotlin`, and

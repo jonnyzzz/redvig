@@ -1,0 +1,12 @@
+rules_rust passes -oso_prefix to every macOS link; zig rejects it. Upstream file under MIT (licenses/hermetic_cc_toolchain.cdx.json).
+--- a/toolchain/zig-wrapper.zig
++++ b/toolchain/zig-wrapper.zig
+@@ -276,6 +276,8 @@
+                 const transformed = try std.fmt.allocPrint(arena, "-Wl,-u,{s}", .{symbol});
+                 try args.append(arena, transformed);
+             }
++        } else if (mem.startsWith(u8, arg, "-Wl,-oso_prefix,")) {
++            // rules_rust passes it for macOS. It only shortens paths in debug information, and zig rejects it.
+         } else {
+             try args.append(arena, arg);
+         }
