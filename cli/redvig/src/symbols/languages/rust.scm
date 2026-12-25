@@ -16,6 +16,7 @@
   (use_as_clause path: (scoped_identifier name: (identifier) @import.member) @path)
   (scoped_use_list path: (_) @path)
 ])
+((use_as_clause alias: (identifier) @ignore) (#eq? @ignore "_"))
 (use_as_clause alias: (identifier) @import.member)
 (use_declaration) @parts
 (extern_crate_declaration name: (identifier) @import.member)
@@ -104,8 +105,11 @@
 (scoped_identifier name: (identifier) @other.member)
 (scoped_type_identifier path: (identifier) @other.member)
 ; The arguments of a macro are plain tokens.
-(token_tree ["." "::"] . (identifier) @other.member)
-(token_tree (identifier) @other.member . [":" "::"])
+; An alternation beside a `.` finds only the first of several, so each has a line.
+(token_tree "." . (identifier) @other.member)
+(token_tree "::" . (identifier) @other.member)
+(token_tree (identifier) @other.member . ":")
+(token_tree (identifier) @other.member . "::")
 (type_identifier) @type.member
 [(field_identifier) (shorthand_field_identifier)] @other.member
 [(lifetime (identifier) @ignore) (label (identifier) @ignore)]

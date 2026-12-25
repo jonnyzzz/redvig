@@ -391,7 +391,7 @@ fn parse(cx: &Context, arg: &str) -> Answer<(PathBuf, usize, Vec<u8>, Parsed)> {
         let known: Vec<_> = LANGUAGES.iter().map(|l| l.name).collect();
         format!("{arg}: not a source file of a known language ({})", known.join(", "))
     })?;
-    let text = std::fs::read(&path).map_err(|e| format!("{arg}: {}", reason(&e)))?;
+    let text = crate::index::read_regular(&path).map_err(|e| format!("{arg}: {}", reason(&e)))?;
     let parsed = Extractor::default().parse(language, &text);
     let parsed = parsed.ok_or_else(|| format!("{arg}: too large or too complicated for symbols; use rg and sed"))?;
     Ok((path, language, text, parsed))
@@ -419,6 +419,10 @@ fn target(cx: &Context, arg: &str) -> Answer<(Repository, Target)> {
     let end = start + text[start..].iter().position(|b| *b == b'\n').unwrap_or(text.len() - start);
     let (name, kind) = match column {
         Some(column) => {
+            let length = text[start..end].strip_suffix(b"\r").unwrap_or(&text[start..end]).len();
+            if column > length {
+                return Err(format!("{arg}: line {line} has {length} bytes"));
+            }
             let at = start + column - 1;
             let refs = parsed.refs.iter().map(|r| (&r.name, Some(r.kind)));
             let names = parsed.decls.iter().map(|d| (&d.name, None)).chain(parsed.locals.iter().map(|l| (&l.name, None)));
@@ -485,9 +489,9 @@ fn rank(symbols: &Symbols, place: &Place, found: &Found) -> usize {
             return if imported { 1 } else if same_dir { 2 } else { 4 };
         }
         let imported = if LANGUAGES[place.language].naming == Naming::Cargo {
-            let own = rust_module(symbols.package_at(place.language, &place.path).name, &place.path);
-            let wanted = rust_module(symbols.package(found.part, found.file).and_then(|p| p.name), &path);
-            imports.map(|i| text(&i.path)).any(|import| reaches_rust(import, &own, &wanted, &found.chain[0]))
+            let (own, root) = rust_module(symbols.package_at(place.language, &place.path).name, &place.path);
+            let (wanted, _) = rust_module(symbols.package(found.part, found.file).and_then(|p| p.name), &path);
+            imports.map(|i| text(&i.path)).any(|import| reaches_rust(import, (&own, root), &wanted, &found.chain[0]))
         } else {
             imports.map(|i| text(&i.path)).any(|import| reaches(style, import, &place.path, &path))
         };
@@ -510,8 +514,8 @@ fn rank(symbols: &Symbols, place: &Place, found: &Found) -> usize {
 }
 
 /// `use a::b::C` in the module `own`: the module `a::b::C`, or the item `C` of the module `a::b`; `item` is what
-/// is looked for in the module `wanted`.
-fn reaches_rust(import: &[u8], own: &[String], wanted: &[String], item: &str) -> bool {
+/// is looked for in the module `wanted`. The crate is the first `root` names of `own`.
+fn reaches_rust(import: &[u8], (own, root): (&[String], usize), wanted: &[String], item: &str) -> bool {
     let text = String::from_utf8_lossy(import);
     let all: Vec<&str> = text.split("::").map(str::trim).collect();
     let is = |base: &[String], names: &[&str]| base.iter().map(String::as_str).chain(names.iter().copied()).eq(wanted.iter().map(String::as_str));
@@ -522,21 +526,23 @@ fn reaches_rust(import: &[u8], own: &[String], wanted: &[String], item: &str) ->
     match all[0] {
         "super" => below(&own[..own.len().saturating_sub(ups)], &all[ups..]),
         "self" => below(own, &all[1..]),
-        "crate" => below(&own[..own.iter().rposition(|n| n == "src").map_or(1, |i| i + 1).min(own.len())], &all[1..]),
+        "crate" => below(&own[..root.min(own.len())], &all[1..]),
         // A module below this one, or a crate.
         _ => below(own, &all) || below(&[], &all),
     }
 }
 
-/// The module of a Rust file, by the names of its crate, or where that is not known by its path.
-fn rust_module(name: Option<Vec<u8>>, path: &[u8]) -> Vec<String> {
+/// The module of a Rust file, by the names of its crate, or where that is not known by its path. With it, how many of
+/// the names are the crate.
+fn rust_module(name: Option<Vec<u8>>, path: &[u8]) -> (Vec<String>, usize) {
     if let Some(name) = name {
-        return String::from_utf8_lossy(&name).split("::").map(String::from).collect();
+        return (String::from_utf8_lossy(&name).split("::").map(String::from).collect(), 1);
     }
     let path = String::from_utf8_lossy(path.strip_suffix(b".rs").unwrap_or(path)).into_owned();
     let mut parts: Vec<String> = path.split('/').map(String::from).collect();
     parts.pop_if(|p| ["mod", "lib", "main"].contains(&p.as_str()));
-    parts
+    let root = parts.iter().rposition(|n| n == "src").map_or(1, |i| i + 1);
+    (parts, root)
 }
 
 /// Whether an import, as it is written in the file `from`, can mean the file `path`.

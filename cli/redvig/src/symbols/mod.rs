@@ -134,7 +134,7 @@ fn disk_part(root: &Path, paths: Vec<(Vec<u8>, u64)>, stop: Stop) -> io::Result<
         .filter_map(|(path, size)| {
             languages::of(&path)?;
             let small = size <= MAX_SIZE as u64;
-            let text = if !small || stop() { Vec::new() } else { fs::read(join(root, &path)).ok()? };
+            let text = if !small || stop() { Vec::new() } else { index::read_regular(&join(root, &path)).ok()? };
             Some((path, text, small))
         })
         .collect();

@@ -12,6 +12,8 @@
 (import_statement name: (aliased_import name: (dotted_name (identifier) @import.member .)))
 (aliased_import alias: (identifier) @import.member)
 (import_statement [(dotted_name (identifier) @part) (aliased_import name: (dotted_name (identifier) @part))])
+; `import a.b` in a function declares `a`.
+(import_statement name: (dotted_name . (identifier) @global))
 (global_statement (identifier) @global)
 (nonlocal_statement (identifier) @nonlocal)
 
@@ -62,6 +64,8 @@
   (tuple_pattern (identifier) @local)
 ])
 
+; `type(self).size = 1`: the grammar takes it for `type X = int`.
+(type_alias_statement "type" @call.member left: (type [(attribute) (subscript)]))
 (call function: (identifier) @call)
 (call function: (attribute attribute: (identifier) @call.member))
 (decorator [(identifier) @call (attribute attribute: (identifier) @call.member)])

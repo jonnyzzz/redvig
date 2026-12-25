@@ -474,8 +474,40 @@ impl Table {
     }
 }
 
+/// A pattern whose anchors are the ends of a line, and so of a name, however they are written: `\A`, or `^` after `(?-m)`.
+fn anchored(pattern: &str) -> Option<String> {
+    use regex_syntax::ast::{self, Ast, AssertionKind};
+    #[derive(Default)]
+    struct Anchors(Vec<(Range<usize>, &'static str)>);
+    impl ast::Visitor for Anchors {
+        type Output = Self;
+        type Err = ();
+        fn finish(self) -> Result<Self, ()> {
+            Ok(self)
+        }
+        fn visit_pre(&mut self, ast: &Ast) -> Result<(), ()> {
+            if let Ast::Assertion(a) = ast {
+                let line = match a.kind {
+                    AssertionKind::StartText | AssertionKind::StartLine => "(?m:^)",
+                    AssertionKind::EndText | AssertionKind::EndLine => "(?m:$)",
+                    _ => return Ok(()),
+                };
+                self.0.push((a.span.start.offset..a.span.end.offset, line));
+            }
+            Ok(())
+        }
+    }
+    let tree = ast::parse::Parser::new().parse(pattern).ok()?;
+    let anchors = ast::visit(&tree, Anchors::default()).ok()?.0;
+    let mut out = pattern.to_string();
+    anchors.into_iter().rev().for_each(|(at, line)| out.replace_range(at, line));
+    Some(out)
+}
+
 /// A matcher for `Table::matching`: `^` and `$` are the ends of a name.
 pub fn matcher(pattern: &str, ignore_case: bool) -> Result<RegexMatcher, String> {
+    // An error is about the pattern as it was given.
+    let pattern = &anchored(pattern).unwrap_or_else(|| pattern.into());
     let mut builder = RegexMatcherBuilder::new();
     builder.case_insensitive(ignore_case).multi_line(true).line_terminator(Some(b'\n'));
     builder.build(pattern).map_err(|e| e.to_string())
@@ -509,7 +541,7 @@ mod tests {
         b.file(Some(1), text.as_bytes(), Extractor::default().parse(1, text.as_bytes()).as_ref());
         let t = Table::from_memory(b.encode()).unwrap();
         assert!(t.runs().len() > 2);
-        for pattern in ["", "^v1", "99$", "^Ax12$", "x.*7", "$", "^", "[^v]9", "b_|Z", "none", "(?i)^zZX5", "\\bv10\\b", "\\s"] {
+        for pattern in ["", "^v1", "99$", "^Ax12$", "x.*7", "$", "^", "[^v]9", "b_|Z", "none", r"\Av1", r"99\z", r"\AAx12\z", "(?-m)^v1", "(?-m:99$)", r"(?x) \A v1", r"[\^$]|\^", r"(?s)\Av.*\z", "(?i)^zZX5", "\\bv10\\b", "\\s"] {
             let lines = matcher(pattern, false).unwrap();
             let one = grep_regex::RegexMatcher::new(pattern).unwrap();
             let expected: Vec<usize> = (0..t.names()).filter(|n| one.is_match(t.name(*n)).unwrap()).collect();
