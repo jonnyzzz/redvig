@@ -668,7 +668,7 @@ fn reaches_npm(import: &[u8], name: &str, below: &[u8]) -> bool {
     let Some(rest) = import.strip_prefix(name.as_bytes()) else { return false };
     let Some(wanted) = rest.strip_prefix(b"/") else { return rest.is_empty() };
     fn module(path: &[u8]) -> &[u8] {
-        let ends = [".d.ts", ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
+        let ends = [".d.ts", ".d.mts", ".d.cts", ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
         let path = ends.iter().find_map(|e| path.strip_suffix(e.as_bytes())).unwrap_or(path);
         let path = path.strip_suffix(b"/index").unwrap_or(path);
         ["src/", "lib/", "dist/", "build/", "es/", "esm/", "cjs/"].iter().find_map(|d| path.strip_prefix(d.as_bytes())).unwrap_or(path)

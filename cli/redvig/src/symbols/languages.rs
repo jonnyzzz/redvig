@@ -146,9 +146,11 @@ pub struct Compiled {
 static CPP_MACROS: LazyLock<Vec<RegexMatcher>> = LazyLock::new(|| {
     let name = r"[A-Z][A-Z0-9]*_[A-Z0-9_]*(?:\([^()\n]*\))?";
     let gap = r"(?:\s|//[^\n]*\n|/\*(?:[^*]|\*+[^*/])*\*+/)+";
+    // Any name but `final`: in `class HTTP_CLIENT final {`, the class is HTTP_CLIENT.
+    let class = r"[A-Za-eg-z_]\w*|f(?:[A-Za-hj-z0-9_]\w*)?|fi(?:[A-Za-mo-z0-9_]\w*)?|fin(?:[b-zA-Z0-9_]\w*)?|fina(?:[A-Za-km-z0-9_]\w*)?|final\w+";
     let first = "extern|static|inline|constexpr|virtual|explicit|class|struct|union|enum|template|friend|using|typedef|namespace|public|private|protected|void|bool|int|char|auto|unsigned";
     [
-        format!(r"\b(?:class|struct|union)\s+({name}(?:\s+{name})*)\s+(?:\[\[[^\]\n]*\]\]\s*)*[A-Za-z_]\w*(?:<[^\n{{;]*>)?(?:\s+final)?\s*(?::[^:]|\{{)"),
+        format!(r"\b(?:class|struct|union)\s+({name}(?:\s+{name})*)\s+(?:\[\[[^\]\n]*\]\]\s*)*(?:{class})(?:<[^\n{{;]*>)?(?:\s+final)?\s*(?::[^:]|\{{)"),
         format!(r"(?m)^[ \t]*({name}(?:\s+{name})*){gap}(?:{first})\b"),
         r"\w[\]\w]*\s+([A-Z_]*GUARDED_BY\([^()\n]*\))".to_string(),
         // `char* absl_nonnull name` and `const T& value LIFETIME_BOUND)`

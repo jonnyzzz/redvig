@@ -75,6 +75,11 @@ class SHOP_EXPORT SHOP_ALIGNED(kRate) Marked final : public Base {
   int size_ SHOP_GUARDED_BY(lock_) = 0;
 };
 SHOP_API extern const char kNames[];
+// Names that look like macros.
+class HTTP_CLIENT final : public Base {};
+struct HTTP_SERVER final {};
+class SHOP_API Last_Shop final {};
+class SHOP_API finality {};
 SHOP_NAMESPACE_END
 }
 

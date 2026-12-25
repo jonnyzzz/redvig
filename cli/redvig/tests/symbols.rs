@@ -1265,6 +1265,16 @@ imports example.org/app/pkg/plan in 1 file
     let (button, size) = (repo.place("js/app/main.js", "Button(Size"), repo.place("js/app/main.js", "Size)"));
     let tags = |place: &str| repo.same(&["def", place]).lines().skip(1).map(|l| l[l.rfind('[').unwrap()..].to_string()).collect::<Vec<_>>();
     assert_eq!((tags(&button), tags(&size)), (vec!["[imported]".into(), "[elsewhere]".into()], vec!["[imported]".to_string(), "[elsewhere]".into()]));
+    // The declarations of a module: `.d.mts` belongs to `.mjs`, and `.d.cts` to `.cjs`.
+    for (types, code) in [("d.mts", "mjs"), ("d.cts", "cjs"), ("d.ts", "js")] {
+        repo.write(&format!("js/ui/src/defs/tax.{types}"), "export type Tax = number;\n");
+        repo.write("js/app/tax.ts", &format!("import {{ Tax }} from '@shop/ui/lib/defs/tax.{code}';\nlet t: Tax;\n"));
+        repo.write("js/app/other.ts", "export type Tax = string;\n");
+        assert_eq!(tags(&repo.place("js/app/tax.ts", "Tax;")), ["[imported]", "[same package]"], "{types}");
+        std::fs::remove_file(repo.root.join(format!("js/ui/src/defs/tax.{types}"))).unwrap();
+    }
+    std::fs::remove_file(repo.root.join("js/app/tax.ts")).unwrap();
+    std::fs::remove_file(repo.root.join("js/app/other.ts")).unwrap();
     repo.write("js/ui/package.json", "{ \"name\": \"@shop/widgets\" }");
     assert_eq!(tags(&button), ["[elsewhere]", "[elsewhere]"]);
     assert_eq!(repo.run(&["package", "@shop/ui"]).status.code(), Some(1));
