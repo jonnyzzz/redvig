@@ -11,7 +11,7 @@ pub mod manifest;
 pub mod shard;
 pub mod trigram;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -90,6 +90,34 @@ pub fn stat(meta: &fs::Metadata) -> Stat {
     }
 }
 
+/// Of an entry that is no directory: nothing for a regular file, `LINK`, or `LINK` and `SPECIAL`.
+fn kind(meta: &fs::Metadata) -> u32 {
+    match meta.file_type() {
+        t if t.is_file() => 0,
+        t if t.is_symlink() => manifest::LINK,
+        _ => manifest::LINK | manifest::SPECIAL,
+    }
+}
+
+/// Opens a file to read it, and nothing else: to open a pipe waits for a writer. Checked on the open file, since
+/// another one can take its place at any moment.
+pub fn open_regular(path: &Path) -> io::Result<fs::File> {
+    let mut options = fs::File::options();
+    options.read(true);
+    // O_NONBLOCK: a pipe opens at once. It changes nothing for a regular file.
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, if cfg!(target_os = "macos") { 0x4 } else { 0o4000 });
+    let file = options.open(path)?;
+    if file.metadata()?.is_file() { Ok(file) } else { Err(io::Error::other("not a regular file")) }
+}
+
+/// The whole of a regular file.
+pub fn read_regular(path: &Path) -> io::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    io::Read::read_to_end(&mut open_regular(path)?, &mut out)?;
+    Ok(out)
+}
+
 /// The nearest directory above `path` that has a `.git`.
 pub fn git_root(path: &Path) -> Option<&Path> {
     path.ancestors().find(|p| p.join(".git").exists())
@@ -115,9 +143,9 @@ pub struct Index {
 pub struct Changes {
     /// Files of the index: `None` when gone, else their new state.
     pub files: HashMap<u32, Option<Stat>>,
-    /// Files the index does not have, sorted: path, state, and `LINK` and `SHOWN`.
+    /// Files the index does not have, sorted: path, state, and `LINK`, `SPECIAL`, and `SHOWN`.
     pub added: Vec<(Vec<u8>, Stat, u32)>,
-    pub dirs_gone: Vec<u32>,
+    pub dirs_gone: HashSet<u32>,
     /// Path, and `SHOWN`.
     pub dirs_added: Vec<(Vec<u8>, u32)>,
     /// Directories that must be listed again by each query.
@@ -246,7 +274,8 @@ pub fn clear(home: &Path, root: &Path) -> io::Result<bool> {
 
 /// What decides about ignored files outside the tree itself: the repository's
 /// `info/exclude`, the user's global excludes, and ignore files above the root.
-fn signature(root: &Path) -> u64 {
+/// With them the `rules` in the tree that are ignored themselves.
+fn signature(root: &Path, rules: &[Vec<u8>]) -> u64 {
     let git = root.join(".git");
     let mut files = vec![git.join("info/exclude"), root.join(".git")];
     // A worktree keeps `info/exclude` in the main repository.
@@ -261,6 +290,7 @@ fn signature(root: &Path) -> u64 {
     for above in root.ancestors().skip(1) {
         files.extend([".ignore", ".rgignore"].map(|n| above.join(n)));
     }
+    files.extend(rules.iter().map(|r| join(root, r)));
     let mut hash = Sha256::new();
     for f in files {
         hash.update(path_bytes(&f));
@@ -355,7 +385,7 @@ impl Index {
     /// Compares everything with the disk.
     fn changes(&self) -> Changes {
         let m = &self.manifest;
-        if signature(&self.root) != m.signature {
+        if signature(&self.root, &m.rules()) != m.signature {
             return Changes { rewalk: true, ..Default::default() };
         }
         // Per entry: `None` as recorded, `Some(None)` gone, `Some(Some)` changed.
@@ -375,7 +405,7 @@ impl Index {
                     m.write_path(i, buf);
                     let flags = m.flags(i);
                     match fs::symlink_metadata(self.root.join(bytes_path(buf))) {
-                        Ok(meta) if !meta.is_dir() && meta.is_symlink() == (flags & manifest::LINK != 0) => {
+                        Ok(meta) if !meta.is_dir() && kind(&meta) == flags & (manifest::LINK | manifest::SPECIAL) => {
                             let s = stat(&meta);
                             (s != m.stat(i) || flags & manifest::RACY != 0).then_some((i as u32, Some(s)))
                         }
@@ -387,14 +417,17 @@ impl Index {
         );
         let mut out = Changes { files: files.into_iter().collect(), ..Default::default() };
         out.rewalk = out.files.keys().any(|i| IGNORE_FILES.contains(&m.file_name(*i as usize)));
-        out.dirs_gone = dirs.iter().filter(|d| !d.1).map(|d| d.0 as u32).collect();
+        dirs.iter().filter(|d| !d.1).for_each(|d| self.gone(d.0, &mut out));
         let changed: Vec<usize> = dirs.iter().filter(|d| d.1).map(|d| d.0).collect();
         out.dirs_changed = changed.len();
         if out.too_many() {
             return out;
         }
+        // In the order of the paths, so that one that is gone comes before those in it.
         for i in changed {
-            self.list_again(i, &mut out);
+            if !out.dirs_gone.contains(&(i as u32)) {
+                self.list_again(i, &mut out);
+            }
         }
         out.added.sort_by(|a, b| order(&a.0, &b.0));
         out.added.dedup_by(|a, b| a.0 == b.0);
@@ -408,32 +441,61 @@ impl Index {
         out
     }
 
-    /// Finds the new entries of a changed directory.
+    /// Notes that a directory is gone with all that was in it. The disk can still have something at these paths: below a
+    /// link that took its place, or where only the case of its name changed.
+    fn gone(&self, dir: usize, out: &mut Changes) {
+        let path = self.manifest.dir_path(dir);
+        out.files.extend(self.manifest.files_below(path).map(|i| (i as u32, None)));
+        let all = std::iter::once(dir).chain(self.manifest.dirs_below(path)).map(|i| i as u32);
+        let new: Vec<u32> = all.filter(|i| !out.dirs_gone.contains(i)).collect();
+        out.dirs_gone.extend(new);
+    }
+
+    /// Finds the new entries of a changed directory, and those that are gone.
     fn list_again(&self, dir: usize, out: &mut Changes) {
         let m = &self.manifest;
         let path = join(&self.root, m.dir_path(dir));
-        for entry in walk_builder(&path).max_depth(Some(1)).build().flatten() {
+        // The listing leaves out an ignore file that is ignored.
+        let known = m.rules();
+        out.rewalk |= rules_in(&self.root, m.dir_path(dir)).iter().any(|r| m.find_file(r).is_none() && !known.contains(r));
+        let mut listed: HashSet<Vec<u8>> = HashSet::new();
+        let mut entries: Vec<_> = walk_builder(&path).max_depth(Some(1)).build().flatten().filter(|e| e.depth() > 0).collect();
+        for entry in &entries {
+            listed.extend(entry.path().file_name().map(|n| path_bytes(Path::new(n))));
+        }
+        // On a disk that ignores case, the old name of a file still leads to it.
+        for i in m.files_below(m.dir_path(dir)).filter(|i| m.file_dir(*i) == dir && !listed.contains(m.file_name(*i))) {
+            out.files.insert(i as u32, None);
+        }
+        let name = |i: usize| m.dir_path(i).rsplit(|b| *b == b'/').next().unwrap_or_default();
+        for i in m.dirs_below(m.dir_path(dir)).filter(|i| m.dir_parent(*i) == dir && !listed.contains(name(*i))) {
+            self.gone(i, out);
+        }
+        for entry in entries.drain(..) {
             let Ok(rel) = entry.path().strip_prefix(&self.root) else { continue };
             let rel = path_bytes(rel);
-            if entry.depth() == 0 {
-                continue;
-            }
             if entry.file_type().is_some_and(|t| t.is_dir()) {
                 // A directory that came back is still in the index.
                 if m.find_dir(&rel).is_none() {
                     let new = build::walk(&self.root, entry.path());
                     out.rewalk |= new.files.iter().any(|f| is_ignore_file(&f.0));
-                    out.added.extend(new.files.into_iter().map(|(p, s, flags)| (p, s, flags & manifest::LINK)));
+                    out.added.extend(new.files.into_iter().map(|(p, s, flags)| (p, s, flags & (manifest::LINK | manifest::SPECIAL))));
                     out.dirs_added.extend(new.dirs.into_iter().map(|d| (d.0, 0)));
                 }
             } else if m.find_file(&rel).is_none_or(|i| out.files.get(&(i as u32)) == Some(&None))
                 && let Ok(meta) = entry.path().symlink_metadata()
             {
                 out.rewalk |= is_ignore_file(&rel);
-                out.added.push((rel, stat(&meta), if meta.is_symlink() { manifest::LINK } else { 0 }));
+                out.added.push((rel, stat(&meta), kind(&meta)));
             }
         }
     }
+}
+
+/// The ignore files in a directory.
+fn rules_in(root: &Path, dir: &[u8]) -> Vec<Vec<u8>> {
+    let path = |name: &[u8]| if dir.is_empty() { name.to_vec() } else { [dir, b"/", name].concat() };
+    IGNORE_FILES.map(path).into_iter().filter(|p| fs::metadata(join(root, p)).is_ok_and(|m| m.is_file())).collect()
 }
 
 fn is_ignore_file(path: &[u8]) -> bool {

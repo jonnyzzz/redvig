@@ -87,6 +87,7 @@ import "shop/store.h"
 41 other items_ in "Shop.open"
 41 call size in "Shop.open"
 43 call close in "Shop.open"
+43 call add in "Shop.open"
 44 other convert in "Shop.open"
 45 other std in "Shop.open"
 45 type unique_ptr in "Shop.open"
@@ -152,7 +153,7 @@ import "shop/store.h"
 42 local extra to 42
 45 local p to 49
 47 local e to 47
-48 local found to 49
+48 local found to 48
 51 local name to 51
 52 local out to 52
 52 local till to 52

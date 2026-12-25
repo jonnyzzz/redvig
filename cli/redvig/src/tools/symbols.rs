@@ -42,7 +42,7 @@ Declarations whose name matches, in the whole Git repository or below PATH:
   -k KIND,...  class interface enum record annotation struct union trait type
                method constructor function macro field constant variable module
   -p PACKAGE   in this package or below it, by any name that package takes
-  -t LANGUAGE  java c go python javascript rust typescript cpp
+  -t LANGUAGE  as for rg, such as java or ts
 ";
 pub const DEF_HELP: &str = "\
 Usage: def NAME | FILE:LINE:COL | FILE:LINE
@@ -56,9 +56,9 @@ Usage: refs [OPTIONS] NAME | FILE:LINE:COL | FILE:LINE [PATH...]
        refs [OPTIONS] -e REGEX | --glob GLOB | --camel WORDS [PATH...]
 Uses of a name, in the whole Git repository or below PATH:
   PATH:LINE: KIND in DECLARATION: SOURCE LINE
-  -k KIND,...  call type inherit import other
+  -k KIND,...  call type inherit import other path; path is a part of the path of an import, a package or a type
   -p PACKAGE   uses in this package or below it, by any name that package takes
-  -t LANGUAGE  java c go python javascript rust typescript cpp
+  -t LANGUAGE  as for rg, such as java or ts
   -e, --glob, --camel  all names that match, as for symbols; -i ignores case
 Names are matched, not types: another declaration of the same name has its uses here too. Uses inside C macros
 are not found, and local variables are left out.
@@ -161,7 +161,7 @@ impl Files {
 
     fn set_language(&mut self, name: OsString) -> Answer<()> {
         let name = text(name)?;
-        self.language = Some(LANGUAGES.iter().find(|l| l.name == name).ok_or_else(|| format!("unknown language {name}"))?.name);
+        self.language = Some(languages::by_name(&name)?);
         Ok(())
     }
 
@@ -193,6 +193,8 @@ struct Hit {
     /// What is shown of the source: a range, or the whole line.
     text: Option<Range<usize>>,
     tag: &'static str,
+    /// Shown after all others.
+    last: bool,
 }
 
 fn show_bytes(bytes: &[u8]) -> String {
@@ -248,7 +250,7 @@ fn line_around(text: &[u8], offset: usize) -> &[u8] {
 /// Prints hits. Those of one file must follow each other; files are rendered in
 /// parallel, a window at a time, so a full output stops the work.
 fn print(repo: &Repository, symbols: &Symbols, hits: &[Hit], io: &mut Io) {
-    let runs: Vec<&[Hit]> = hits.chunk_by(|a, b| (a.part, a.file) == (b.part, b.file)).collect();
+    let runs: Vec<&[Hit]> = hits.chunk_by(|a, b| (a.part, a.file, a.last) == (b.part, b.file, b.last)).collect();
     for window in runs.chunks(1024) {
         let render = |run: &&[Hit]| {
             let part = &symbols.parts[run[0].part];
@@ -281,7 +283,7 @@ fn sort(symbols: &Symbols, hits: &mut [Hit]) {
     let mut files: Vec<_> = paths.into_iter().collect();
     files.sort_by(|a, b| order(&a.1, &b.1));
     let place: HashMap<(usize, usize), usize> = files.into_iter().enumerate().map(|(i, f)| (f.0, i)).collect();
-    hits.sort_by_key(|h| (place[&(h.part, h.file)], h.offset));
+    hits.sort_by_key(|h| (h.last, place[&(h.part, h.file)], h.offset));
 }
 
 /// Says that nothing was found, and what was not looked at.
@@ -327,7 +329,7 @@ impl Found {
     fn hit(&self, symbols: &Symbols, tag: &'static str) -> Hit {
         let d = &self.decl;
         let label = format!("{} {}", d.kind.text(), self.qualified(symbols));
-        Hit { part: self.part, file: self.file, offset: d.name_start, label, text: Some(d.signature.0..d.signature.1), tag }
+        Hit { part: self.part, file: self.file, offset: d.name_start, label, text: Some(d.signature.0..d.signature.1), tag, last: false }
     }
 }
 
@@ -392,7 +394,7 @@ fn parse(cx: &Context, arg: &str) -> Answer<(PathBuf, usize, Vec<u8>, Parsed)> {
         known.dedup();
         return Err(format!("{arg}: not a source file of a known language ({})", known.join(", ")));
     }
-    let text = std::fs::read(&path).map_err(|e| format!("{arg}: {}", reason(&e)))?;
+    let text = crate::index::read_regular(&path).map_err(|e| format!("{arg}: {}", reason(&e)))?;
     let language = languages::of(&name, &text);
     let parsed = language.and_then(|l| Some((l, Extractor::default().parse(l, &text)?)));
     let (language, parsed) = parsed.ok_or_else(|| format!("{arg}: too large or too complicated for symbols; use rg and sed"))?;
@@ -421,6 +423,10 @@ fn target(cx: &Context, arg: &str) -> Answer<(Repository, Target)> {
     let end = start + text[start..].iter().position(|b| *b == b'\n').unwrap_or(text.len() - start);
     let (name, kind) = match column {
         Some(column) => {
+            let length = text[start..end].strip_suffix(b"\r").unwrap_or(&text[start..end]).len();
+            if column > length {
+                return Err(format!("{arg}: line {line} has {length} bytes"));
+            }
             let at = start + column - 1;
             let refs = parsed.refs.iter().map(|r| (&r.name, Some(r.kind)));
             let names = parsed.decls.iter().map(|d| (&d.name, None)).chain(parsed.locals.iter().map(|l| (&l.name, None)));
@@ -491,9 +497,9 @@ fn rank(symbols: &Symbols, place: &Place, found: &Found) -> usize {
             return if imported { 1 } else if same_dir { 2 } else { 4 };
         }
         let imported = if LANGUAGES[place.language].naming == Naming::Cargo {
-            let own = rust_module(symbols.package_at(place.language, &place.path).name, &place.path);
-            let wanted = rust_module(symbols.package(found.part, found.file).and_then(|p| p.name), &path);
-            imports.map(|i| text(&i.path)).any(|import| reaches_rust(import, &own, &wanted, &found.chain[0]))
+            let (own, root) = rust_module(symbols.package_at(place.language, &place.path).name, &place.path);
+            let (wanted, _) = rust_module(symbols.package(found.part, found.file).and_then(|p| p.name), &path);
+            imports.map(|i| text(&i.path)).any(|import| reaches_rust(import, (&own, root), &wanted, &found.chain[0]))
         } else {
             let npm = if LANGUAGES[place.language].naming == Naming::Npm { symbols.npm(&path) } else { None };
             let in_package = |import: &[u8]| npm.as_ref().is_some_and(|(name, below)| reaches_npm(import, name, below));
@@ -518,8 +524,8 @@ fn rank(symbols: &Symbols, place: &Place, found: &Found) -> usize {
 }
 
 /// `use a::b::C` in the module `own`: the module `a::b::C`, or the item `C` of the module `a::b`; `item` is what
-/// is looked for in the module `wanted`.
-fn reaches_rust(import: &[u8], own: &[String], wanted: &[String], item: &str) -> bool {
+/// is looked for in the module `wanted`. The crate is the first `root` names of `own`.
+fn reaches_rust(import: &[u8], (own, root): (&[String], usize), wanted: &[String], item: &str) -> bool {
     let text = String::from_utf8_lossy(import);
     let all: Vec<&str> = text.split("::").map(str::trim).collect();
     let is = |base: &[String], names: &[&str]| base.iter().map(String::as_str).chain(names.iter().copied()).eq(wanted.iter().map(String::as_str));
@@ -530,7 +536,7 @@ fn reaches_rust(import: &[u8], own: &[String], wanted: &[String], item: &str) ->
     match all[0] {
         "super" => below(&own[..own.len().saturating_sub(ups)], &all[ups..]),
         "self" => below(own, &all[1..]),
-        "crate" => below(&own[..own.iter().rposition(|n| n == "src").map_or(1, |i| i + 1).min(own.len())], &all[1..]),
+        "crate" => below(&own[..root.min(own.len())], &all[1..]),
         // A module below this one, or a crate.
         _ => below(own, &all) || below(&[], &all),
     }
@@ -550,15 +556,17 @@ fn reaches_npm(import: &[u8], name: &str, below: &[u8]) -> bool {
     module(wanted) == module(below)
 }
 
-/// The module of a Rust file, by the names of its crate, or where that is not known by its path.
-fn rust_module(name: Option<Vec<u8>>, path: &[u8]) -> Vec<String> {
+/// The module of a Rust file, by the names of its crate, or where that is not known by its path. With it, how many of
+/// the names are the crate.
+fn rust_module(name: Option<Vec<u8>>, path: &[u8]) -> (Vec<String>, usize) {
     if let Some(name) = name {
-        return String::from_utf8_lossy(&name).split("::").map(String::from).collect();
+        return (String::from_utf8_lossy(&name).split("::").map(String::from).collect(), 1);
     }
     let path = String::from_utf8_lossy(path.strip_suffix(b".rs").unwrap_or(path)).into_owned();
     let mut parts: Vec<String> = path.split('/').map(String::from).collect();
     parts.pop_if(|p| ["mod", "lib", "main"].contains(&p.as_str()));
-    parts
+    let root = parts.iter().rposition(|n| n == "src").map_or(1, |i| i + 1);
+    (parts, root)
 }
 
 /// Whether an import, as it is written in the file `from`, can mean the file `path`.
@@ -813,7 +821,7 @@ pub fn refs(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, Strin
                     });
                     let kind = r.kind.text();
                     let label = within.map_or_else(|| format!("{kind}{name}"), |w| format!("{kind}{name} in {w}"));
-                    hits.push(Hit { part: p, file, offset: r.start, label, text: None, tag: "" });
+                    hits.push(Hit { part: p, file, offset: r.start, label, text: None, tag: "", last: r.kind == RefKind::Path });
                 }
             }
             hits
@@ -845,7 +853,9 @@ pub fn refs(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, Strin
     if hits.is_empty() {
         return Ok(nothing(&symbols, &format!("refs: no use of {what} in {}", repo.root.display()), io));
     }
+    let paths = hits.iter().filter(|h| h.last).count();
     let uses = if hits.len() == 1 { "1 use".into() } else { format!("{} uses", hits.len()) };
+    let uses = if paths == 0 { uses } else { format!("{uses} ({paths} in the paths of imports, shown last)") };
     let head = match (&wanted_names, declared) {
         (Names::All(_), _) if used == 1 => format!("{uses} of 1 name that matches {what}; the syntax does not tell which declaration of a name is used"),
         (Names::All(_), _) => format!("{uses} of {used} names that match {what}; the syntax does not tell which declaration of a name is used"),

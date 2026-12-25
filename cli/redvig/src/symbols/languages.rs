@@ -79,6 +79,22 @@ pub enum Capture {
     Param,
     /// `true` where a name counts from the beginning of the scope, and not only after its declaration.
     Scope(bool),
+    /// A pattern that is assigned to, and declares nothing.
+    Assigned,
+    /// The body of a type: a scope with names that others can use, and no locals.
+    Members,
+    /// A part of the innermost scope where its names do not count, such as the default value of a parameter.
+    Outside,
+    /// The names declared in it count only after it: `x := x + 1`.
+    After,
+    /// The names declared in it count in the whole function: `var` in JavaScript.
+    Hoisted,
+    /// Where the names of a `Hoisted` count.
+    Function,
+    /// The path of an import: its parts can be packages, but also types.
+    Parts,
+    /// The parser did not understand it, so no name in it is taken for a local.
+    Doubt,
     Skip,
     // Marks of the innermost declaration.
     Body,
@@ -89,13 +105,20 @@ pub enum Capture {
     // Names.
     Name(Kind),
     Local,
+    /// In the innermost scope, the name means what the file or another one declares: `global x`.
+    Global,
+    /// In the innermost scope, the name means what the scope around it says: `nonlocal x`.
+    Nonlocal,
     Package,
-    Path,
+    /// `true` where its last part is a name: `"example.org/pkg/shop"` in Go.
+    Path(bool),
     Static,
     Wildcard,
     // References.
     /// `true` for a name that cannot be a local variable.
     Ref(super::table::RefKind, bool),
+    /// A use, whatever else the name is: `{ size }` declares a variable, and reads a property.
+    Use,
     Ignore,
 }
 
@@ -107,15 +130,18 @@ pub struct Compiled {
 }
 
 /// Macros at places where the grammar of C++ has none, each in the only group:
-/// `class EXPORT Shop {`, `NAMESPACE_BEGIN` before a declaration, and `int size GUARDED_BY(lock);`.
+/// `class EXPORT Shop {`, `NAMESPACE_BEGIN` before a declaration, `int size GUARDED_BY(lock);`, and those of parameters.
 static CPP_MACROS: LazyLock<Vec<RegexMatcher>> = LazyLock::new(|| {
     let name = r"[A-Z][A-Z0-9]*_[A-Z0-9_]*(?:\([^()\n]*\))?";
     let gap = r"(?:\s|//[^\n]*\n|/\*(?:[^*]|\*+[^*/])*\*+/)+";
     let first = "extern|static|inline|constexpr|virtual|explicit|class|struct|union|enum|template|friend|using|typedef|namespace|public|private|protected|void|bool|int|char|auto|unsigned";
     [
-        format!(r"\b(?:class|struct|union)\s+({name}(?:\s+{name})*)\s+[A-Za-z_]\w*(?:<[^\n{{;]*>)?(?:\s+final)?\s*(?::[^:]|\{{)"),
+        format!(r"\b(?:class|struct|union)\s+({name}(?:\s+{name})*)\s+(?:\[\[[^\]\n]*\]\]\s*)*[A-Za-z_]\w*(?:<[^\n{{;]*>)?(?:\s+final)?\s*(?::[^:]|\{{)"),
         format!(r"(?m)^[ \t]*({name}(?:\s+{name})*){gap}(?:{first})\b"),
         r"\w[\]\w]*\s+([A-Z_]*GUARDED_BY\([^()\n]*\))".to_string(),
+        // `char* absl_nonnull name` and `const T& value LIFETIME_BOUND)`
+        r"[*&]\s*(\w*(?:nonnull|nullable|nullability_unknown|NONNULL|NULLABLE|Nonnull|Nullable))\s+\w".to_string(),
+        r"[\w>*&]\s+[*&]?\w+\s+([A-Z][A-Z0-9]*_[A-Z0-9_]*)\s*[,)]".to_string(),
     ]
     .iter()
     .filter_map(|r| RegexMatcherBuilder::new().unicode(false).build(r).ok())
@@ -124,6 +150,24 @@ static CPP_MACROS: LazyLock<Vec<RegexMatcher>> = LazyLock::new(|| {
 
 /// Languages that use the declarations of each other.
 const TOGETHER: [&[&str]; 2] = [&["javascript", "typescript"], &["c", "cpp"]];
+
+/// Other names for a language, those of `rg -t` among them.
+const SHORT: [(&str, &[&str]); 6] =
+    [("python", &["py"]), ("javascript", &["js", "jsx"]), ("rust", &["rs"]), ("typescript", &["ts", "tsx"]), ("go", &["golang"]), ("cpp", &["c++"])];
+
+/// The full name of a language, or the message for one that is not known.
+pub fn by_name(name: &str) -> Result<&'static str, String> {
+    let short = |full: &str| SHORT.iter().find(|s| s.0 == full).map_or(&[][..], |s| s.1);
+    if let Some(l) = LANGUAGES.iter().find(|l| l.name == name || short(l.name).contains(&name)) {
+        return Ok(l.name);
+    }
+    let mut known: Vec<String> = LANGUAGES
+        .iter()
+        .map(|l| if short(l.name).is_empty() { l.name.to_string() } else { format!("{} ({})", l.name, short(l.name).join(", ")) })
+        .collect();
+    known.dedup();
+    Err(format!("unknown language {name}; known are {}", known.join(", ")))
+}
 
 impl Language {
     pub fn goes_with(&self, other: &Language) -> bool {
@@ -177,9 +221,21 @@ fn capture(name: &str) -> Option<Capture> {
         "annotation" => Capture::Annotation,
         "private" => Capture::Private,
         "owner" => Capture::Owner,
+        "assigned" => Capture::Assigned,
+        "members" => Capture::Members,
+        "outside" => Capture::Outside,
+        "after" => Capture::After,
+        "hoisted" => Capture::Hoisted,
+        "function" => Capture::Function,
+        "parts" => Capture::Parts,
+        "doubt" => Capture::Doubt,
         "local" => Capture::Local,
+        "global" => Capture::Global,
+        "nonlocal" => Capture::Nonlocal,
+        "use" => Capture::Use,
+        "part" => Capture::Ref(RefKind::Path, true),
         "package" => Capture::Package,
-        "path" => Capture::Path,
+        "path" => Capture::Path(member),
         "static" => Capture::Static,
         "wildcard" => Capture::Wildcard,
         "ignore" => Capture::Ignore,

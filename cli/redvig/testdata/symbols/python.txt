@@ -21,11 +21,17 @@ import ..base all
 52-52 variable extra: extra = sell(Shop(None))
 55-56 function broken body: def broken(:
 59-60 function last body: def last():
+2 path os in ""
 2 import path in ""
 3 import numpy in ""
+3 import np in ""
+4 path shop in ""
+4 path model in ""
 4 import Item in ""
 4 import Price in ""
+4 import P in ""
 5 import store in ""
+6 path base in ""
 9 other LIMIT in "first"
 10 type int in "total"
 13 call register in ""

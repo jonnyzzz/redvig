@@ -98,8 +98,35 @@ There is no short `-g`: in `rg` that is a filter for files. Brackets and braces 
 no package that the syntax shows, so `refs` takes no pattern for qualified names. In C, the qualified name of a
 field has its struct, and no directory; use `-p` for that.
 
-All forms become one regex, which runs over the table of names. For a glob with a dot, the names that fit its
+`^`, `$`, `\A`, and `\z` are the ends of a name. All forms become one regex, which runs over the table of names. For a glob with a dot, the names that fit its
 last part are taken first. A regex for qualified names looks at each declaration.
+
+## Local variables
+
+`refs` leaves out the uses of a local variable or a parameter: they are of no use to other files. A name is a local only
+where the syntax allows nothing else. Where it leaves a doubt, the name is a use and is shown.
+
+- The innermost scope that declares the name decides. `global x` and `nonlocal x` in Python, `extern int x;` in a C
+  function, and an import or a function declaration inside of a function say that the name is no local there.
+- A name is not yet a local where its value is computed: `size := size()`, `let size = size();`, `for (Item items : items)`,
+  the default value and the type of a Python parameter, the first `in` of a comprehension.
+- A field, a type, a module, and what stands before `::` in Rust are never locals, and neither is a called name in C, which
+  can be a macro. The short forms `{ size }` in JavaScript and `Job { size }` in Rust use the field as well.
+- In C++, a variable in the condition of an `if` is of that `if`, `for (auto items : items)` and `[size = size]` read the outer
+  name, and `a::size` is never a local.
+- `var` in JavaScript is of the function, or without one of the file.
+- Where the parser found an error, no name is a local. So is the last name in `container_of(work, struct job, work)`: no
+  C function takes a type as an argument, and `typeof(*job)` is one. The same holds for a last argument that repeats an
+  earlier one in a macro such as `list_for_each_entry(job, list, list)`.
+
+Not known: a field that a class inside of a function inherits, when a variable of that function has its name.
+
+## Import paths
+
+Each part of the path of an import is a use: in `import a.Outer.Inner;` the syntax does not tell whether `Outer` is a
+package or a class. These uses have the kind `path` and come after all others, since a part such as `org` is in most files.
+The last name has the kind `import`, and so has the class in a Java `import static`. In Go, the last part of the path counts, and
+in JavaScript and C none does, since they name files.
 
 ## Not found
 
@@ -115,7 +142,6 @@ last part are taken first. A regex for qualified names looks at each declaration
   no C by itself; the parser goes on behind it. `outline` says so.
 - Anything in a file over 2 MB, a binary one, or one that the parser cannot handle in time. When nothing is
   found, the answer has the number of such files.
-- `.h` files are read as C, also those of C++.
 
 ## Files
 
@@ -188,7 +214,14 @@ The captures of a query:
 | `@owner` | the type that a declaration outside of it belongs to |
 | `@top` | a declaration that is never local |
 | `@scope`, `@param`, `@local` | where local names end; a parameter; the name of a local. In a `@scope.whole` a name counts from the beginning |
-| `@package`, `@path`, `@static`, `@wildcard` | the package, and the parts of an import |
+| `@after`, `@outside` | a local that is declared in it counts only after it; a part of a scope where its names do not count |
+| `@assigned` | a pattern that is assigned to: its names are uses |
+| `@members` | the body of a type: a scope, but its names are declarations and no locals |
+| `@global`, `@nonlocal` | the name is not of this scope, but of the file, or of the scope around it |
+| `@hoisted`, `@function` | locals that are declared in it count in the whole `@function` |
+| `@doubt`, `@use` | no name in it is a local; a use, whatever else the name is |
+| `@parts`, `@part` | the path of an import, and a part of one |
+| `@package`, `@path`, `@static`, `@wildcard` | the package, and the parts of an import. The last part of a `@path.member` is a name |
 | `@call`, `@type`, `@inherit`, `@import`, `@other` | a reference. With `.member` it is never a local variable |
 | `@skip`, `@ignore` | nothing inside counts; this name does not count |
 | `@_...` | only for a predicate |
@@ -233,9 +266,9 @@ were added, to within the noise of the measurement.
 | All of these | 5.12 MB | 5.96 MB |
 
 Each further grammar, compiled alone for macOS arm64 with `-Os`: Go 0.21 MB, JavaScript 0.41 MB, Python 0.45 MB,
-Rust 1.11 MB. The first three take the macOS binary from 5.15 to 6.29 MB, and Rust to 7.45 MB.
-TypeScript is two grammars, for `.ts` and `.tsx`: 2.85 MB, and a binary of 10.32 MB. C++ takes
-3.44 MB, and the binary 13.79 MB. A parser table packs to about a
+Rust 1.11 MB. The first three take the macOS binary from 5.15 to 6.29 MB, and Rust to 7.48 MB.
+TypeScript is two grammars, for `.ts` and `.tsx`: 2.85 MB, and a binary of 10.37 MB. C++ takes
+3.44 MB, and the binary 13.84 MB. A parser table packs to about a
 tenth in the download.
 The start of redvig and `rg` take the same time with the larger binary.
 
