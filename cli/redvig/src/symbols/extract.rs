@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::{ControlFlow, Range};
 use std::time::{Duration, Instant};
 
-use tree_sitter::{ParseOptions, ParseState, Parser, QueryCursor, QueryCursorOptions, QueryCursorState, StreamingIterator};
+use tree_sitter::{ParseOptions, ParseState, Parser, QueryCursor, QueryCursorOptions, QueryCursorState, StreamingIterator, Tree};
 
 use super::languages::{Capture, LANGUAGES};
 use super::table::{Kind, NONE, RefKind};
@@ -135,6 +135,24 @@ struct Region {
     decl: usize,
 }
 
+/// The text without what the parser must not see.
+fn blank<'a>(text: &'a [u8], hidden: &[Range<usize>]) -> Cow<'a, [u8]> {
+    let mut seen = Cow::Borrowed(text);
+    for range in hidden {
+        seen.to_mut()[range.clone()].iter_mut().filter(|b| **b != b'\n').for_each(|b| *b = b' ');
+    }
+    seen
+}
+
+/// When the work on a file is given up.
+fn limit(text: &[u8]) -> Instant {
+    Instant::now() + TIME + TIME_PER_BYTE * text.len() as u32
+}
+
+fn go_on(end: Instant) -> ControlFlow<()> {
+    if Instant::now() > end { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
+}
+
 impl Extractor {
     /// `None` when the file is too large, or no text that the parser can handle.
     pub fn parse(&mut self, language: usize, text: &[u8]) -> Option<Parsed> {
@@ -145,23 +163,38 @@ impl Extractor {
         self.parse_in_time(language, text).or_else(|| self.parse_in_time(language, text))
     }
 
+    /// The syntax tree of a file, or `None` as for [`Extractor::parse`].
+    pub fn tree(&mut self, language: usize, text: &[u8]) -> Option<Tree> {
+        if text.len() > MAX_SIZE || text.contains(&0) {
+            return None;
+        }
+        let language = LANGUAGES.get(language)?;
+        let seen = blank(text, &language.hidden(text));
+        let mut read = || {
+            let end = limit(text);
+            self.read(&language.compiled()?.language, &seen, &|| go_on(end))
+        };
+        read().or_else(read)
+    }
+
+    fn read(&mut self, language: &tree_sitter::Language, text: &[u8], go_on: &dyn Fn() -> ControlFlow<()>) -> Option<Tree> {
+        self.parser.set_language(language).ok()?;
+        self.parser.reset();
+        let mut progress = |_: &ParseState| go_on();
+        let options = ParseOptions::new().progress_callback(&mut progress);
+        self.parser.parse_with_options(&mut |at, _| text.get(at..).unwrap_or(&[]), None, Some(options))
+    }
+
     fn parse_in_time(&mut self, language: usize, text: &[u8]) -> Option<Parsed> {
         let language = LANGUAGES.get(language)?;
         let compiled = language.compiled()?;
         let hidden = language.hidden(text);
         let source = text;
-        let mut seen = Cow::Borrowed(text);
-        for range in &hidden {
-            seen.to_mut()[range.clone()].iter_mut().filter(|b| **b != b'\n').for_each(|b| *b = b' ');
-        }
+        let seen = blank(text, &hidden);
         let text = &seen[..];
-        let end = Instant::now() + TIME + TIME_PER_BYTE * text.len() as u32;
-        let go_on = || if Instant::now() > end { ControlFlow::Break(()) } else { ControlFlow::Continue(()) };
-        self.parser.set_language(&compiled.language).ok()?;
-        self.parser.reset();
-        let mut progress = |_: &ParseState| go_on();
-        let options = ParseOptions::new().progress_callback(&mut progress);
-        let tree = self.parser.parse_with_options(&mut |at, _| text.get(at..).unwrap_or(&[]), None, Some(options))?;
+        let end = limit(text);
+        let go_on = || go_on(end);
+        let tree = self.read(&compiled.language, text, &go_on)?;
 
         self.marks.clear();
         self.cursor.set_match_limit(MAX_MATCHES);

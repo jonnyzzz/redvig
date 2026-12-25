@@ -902,6 +902,35 @@ fn only_regular_files_are_read() {
 
 /// Names in unusual places are declarations too.
 #[test]
+fn code_is_found_by_its_shape() {
+    let repo = Repo::new("code");
+    repo.write("c/alloc.c", "int f(void)\n{\n\tp = kmalloc(size,\n\t\t/* now */ GFP_ATOMIC);\n\tq = kmalloc(size, GFP_KERNEL);\n}\n");
+    repo.write("c/big.c", &format!("int kmalloc, GFP_ATOMIC;\n{}", "int a;\n".repeat(400_000)));
+    repo.write("c/nul.c", "char *a = \"\0\"; int f(void) { kmalloc(1, GFP_ATOMIC); }\n");
+    repo.write("web/a.ts", "a.close();\nif (b.c.close()) { }\n");
+    repo.write("notes.txt", "kmalloc(1, GFP_ATOMIC); a.close();\n");
+    repo.write("out/b.c", "int f(void) { kmalloc(1, GFP_ATOMIC); }\n");
+    let atomic = ["code", "kmalloc($SIZE, GFP_ATOMIC)"];
+    assert_eq!(repo.same(&atomic), "c/alloc.c:3: p = kmalloc(size, /* now */ GFP_ATOMIC);\n");
+    let errors = String::from_utf8(repo.run(&atomic).stderr).unwrap();
+    assert!(errors.contains("2 files with these words were not read as code"), "{errors}");
+    assert_eq!(repo.same(&["code", "$X.close()"]), "web/a.ts:1: a.close();\nweb/a.ts:2: if (b.c.close()) { }\n");
+    assert_eq!(repo.same(&["code", "-t", "ts", "-l", "$X.close()"]), "web/a.ts\n");
+    assert_eq!(repo.same(&["code", "-g", "*.c", "kmalloc($$$)", "c"]).lines().count(), 2);
+    assert_eq!(repo.same(&["code", "kmalloc($$$, GFP_KERNEL)", "c/alloc.c"]), "c/alloc.c:5: q = kmalloc(size, GFP_KERNEL);\n");
+    // A file of the index, one that changed, and one that is new.
+    repo.write("c/alloc.c", "int f(void) { kfree(kmalloc(2, GFP_ATOMIC)); }\n");
+    repo.write("c/new.c", "int g(void) { kmalloc(3, GFP_ATOMIC); }\n");
+    assert_eq!(repo.same(&atomic), "c/alloc.c:1: int f(void) { kfree(kmalloc(2, GFP_ATOMIC)); }\nc/new.c:1: int g(void) { kmalloc(3, GFP_ATOMIC); }\n");
+    let mut server = Server::new(&repo);
+    assert!(server.call(&atomic).0.starts_with(&repo.same(&atomic)));
+    assert_eq!(server.call(&["code", "kmalloc(9)"]).1, false);
+    for (args, code) in [(&["code", "kmalloc(9)"][..], 1), (&["code", "$X"], 2), (&["code"], 2), (&["code", "f($$$)", "absent"], 2), (&["code", "-t", "basic", "f()"], 2), (&["code", "--json", "f()"], 2)] {
+        assert_eq!(repo.run(args).status.code(), Some(code), "{args:?}");
+    }
+}
+
+#[test]
 fn deep_names_are_declared() {
     let repo = Repo::new("deep");
     let text = "const { des, tr: [uc, { v: deep = 1 }], ...rest } = z;\n";
