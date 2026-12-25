@@ -66,6 +66,10 @@ pub fn rest(cx: &Context, io: &Io, root: &std::path::Path, paths: &[OsString], n
             Some((index, i)) => Cow::Borrowed(index.content(*i as usize)),
             None => Cow::Owned(read_regular(&abs).ok()?),
         };
+        // Most candidates do not have the word: nothing else may come before this.
+        if !matcher.is_match(&content).ok()? {
+            return Some(Vec::new());
+        }
         // As rg: a binary file ends at its first NUL byte.
         let content = &content[..content.iter().position(|b| *b == 0).unwrap_or(content.len())];
         let path = path_bytes(abs.strip_prefix(root).ok()?);
