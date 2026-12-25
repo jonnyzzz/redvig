@@ -43,11 +43,15 @@ import "shop/store.h"
 61-61 struct shop.model.Hash body: struct Hash<Point>
 61-61 method shop.model.Hash.operator(): size_t operator()(const Point& p) const;
 62-62 type shop.model.pointer: struct Point Global::*pointer;
-66-79 module macros body: namespace macros
+66-84 module macros body: namespace macros
 70-76 class macros.Marked body: class SHOP_EXPORT SHOP_ALIGNED(kRate) Marked final : public Base
 73-73 method macros.Marked.ready: bool ready() const;
 75-75 field macros.Marked.size_: int size_ SHOP_GUARDED_BY(lock_) = 0;
 77-77 variable macros.kNames: extern const char kNames[];
+79-79 class macros.HTTP_CLIENT body: class HTTP_CLIENT final : public Base
+80-80 struct macros.HTTP_SERVER body: struct HTTP_SERVER final
+81-81 class macros.Last_Shop body: class SHOP_API Last_Shop final
+82-82 class macros.finality body: class SHOP_API finality
 6 other std in ""
 7 type Later in ""
 9 other shop in "shop.model"
@@ -129,11 +133,14 @@ import "shop/store.h"
 75 other SHOP_GUARDED_BY in "macros.Marked.size_"
 75 other lock_ in "macros.Marked.size_"
 77 other SHOP_API in "macros"
-78 other SHOP_NAMESPACE_END in "macros"
-81 other broken in ""
-84 type Point in ""
-84 other p in ""
-84 other x in ""
+79 inherit Base in "macros.HTTP_CLIENT"
+81 other SHOP_API in "macros.Last_Shop"
+82 other SHOP_API in "macros.finality"
+83 other SHOP_NAMESPACE_END in "macros"
+86 other broken in ""
+89 type Point in ""
+89 other p in ""
+89 other x in ""
 4 local x to 5
 12 local size to 12
 15 local N to 15
@@ -159,5 +166,5 @@ import "shop/store.h"
 52 local till to 52
 55 local path to 55
 61 local p to 61
-84 local last to 84
-84 local p to 84
+89 local last to 89
+89 local p to 89
