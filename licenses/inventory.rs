@@ -151,7 +151,7 @@ impl Inputs {
         add("intellij-idea".into(), exact(ide.split(' ').next().unwrap()), "intellij/smoke/ides.txt", false);
         self.maven(&mut add);
 
-        for (name, text) in self.0.iter().filter(|(name, _)| name.ends_with(".yml")) {
+        for (name, text) in self.0.iter().filter(|(name, _)| name.ends_with(".yml") || name.ends_with(".yaml")) {
             for action in text.lines().filter_map(|l| l.trim().trim_start_matches("- ").strip_prefix("uses: ")) {
                 let (repository, tag) = action.trim().split_once('@').expect("an action has a version");
                 let tag = tag.split(' ').next().unwrap().trim_start_matches('v');

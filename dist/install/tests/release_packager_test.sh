@@ -7,7 +7,7 @@
 # Usage: release_packager_test.sh PACKAGER VERSION_FILE LICENSE_FILE
 set -eu
 
-PACKAGER="$1"
+PACKAGER="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 VERSION_FILE="$2"
 # Bazel expands $(locations //licenses:licenses) into one argument per
 # license file; the first one's directory is the licenses dir.
@@ -46,10 +46,12 @@ rendered_ps="$WORK/install.ps1"
 printf '#!/bin/sh\n# fake rendered install.sh\n' > "$rendered_sh"
 printf '# rendered install.ps1\n' > "$rendered_ps"
 
-out_dir="$WORK/release"
-mkdir -p "$out_dir"
+# A path with a space, below the current directory, and a umask that hides new files from others.
+out_dir="$WORK/the release"
+cd "$WORK"
+umask 077
 
-"$PACKAGER" --version "$version" --out-dir "$out_dir" --licenses-dir "$licenses_dir" \
+"$PACKAGER" --version "$version" --out-dir "the release" --licenses-dir "$licenses_dir" \
   --binary linux-x64="$WORK/linux-x64" \
   --binary linux-arm64="$WORK/linux-arm64" \
   --binary macos-arm64="$WORK/macos-arm64" \
@@ -84,6 +86,18 @@ entries=$(tar -tzf "$out_dir/redvig-intellij-$version.tar.gz" | sort)
 [ "$entries" = "$expected" ] || { echo "FAIL: the IDE module .tar.gz has: $entries" >&2; exit 1; }
 entries=$(python3 -c "import zipfile,sys; print('\n'.join(zipfile.ZipFile(sys.argv[1]).namelist()))" "$out_dir/redvig-intellij-$version.zip" | sort)
 [ "$entries" = "$expected" ] || { echo "FAIL: the IDE module .zip has: $entries" >&2; exit 1; }
+
+for archive in "$out_dir"/redvig-*; do
+  modes=$(python3 -c "
+import sys, tarfile, zipfile
+name = sys.argv[1]
+if name.endswith('.zip'):
+    files = {i.filename: i.external_attr >> 16 for i in zipfile.ZipFile(name).infolist()}
+else:
+    files = {i.name: i.mode for i in tarfile.open(name)}
+print(*(oct(files[n] & 0o777) for n in ('LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES.txt')))" "$archive")
+  [ "$modes" = "0o644 0o644 0o644" ] || { echo "FAIL: the license files in $archive have the modes $modes" >&2; exit 1; }
+done
 
 # rendered scripts copied next to the archives
 [ -f "$out_dir/install.sh" ] || { echo "FAIL: missing $out_dir/install.sh" >&2; exit 1; }

@@ -54,6 +54,7 @@ jobs:
 
   # The macOS binary as releases build it. The job `cli` tests the same code on a Mac.
   macos-on-linux:
+    needs: version
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -67,7 +68,8 @@ jobs:
           repository-cache: true
       - name: Build the binary
         run: |
-          ./bazelw build //cli:redvig --config=ci --config=release --platforms=//platforms:macos_aarch64_zig
+          ./bazelw build //cli:redvig --config=ci --config=release --platforms=//platforms:macos_aarch64_zig \
+            --//cli:version_suffix=${{ needs.version.outputs.suffix }}
           python3 tools/release/binary_format.py macos-arm64 bazel-bin/cli/redvig
       # People can download it, so it has the files of a release archive.
       - name: Add the licenses to the binary

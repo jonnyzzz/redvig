@@ -15,6 +15,7 @@ in the meantime, the push fails: rerun the job `land`. Installed copies update w
 | `verify` | none | Step 2: downloads every archive and compares it with the record (`tools/release/verify_assets.py`) |
 | `sign` | the release key, from the environment `release` | The signatures of step 4 (`tools/release/sign.py`) |
 | `land` | none | Steps 3 and 5 (`tools/release/publish.py`, `check.sh`), and starts Pages |
+| `promote` | none | Waits until redvig.dev serves the signed scripts (`tools/release/wait_site.py`), then makes the release the latest one |
 
 Both environments accept only runs on `main`, and `release` also waits for the approval of the owner. The
 workflow runs only when the owner starts it. No private key is in the repository, except the IDE key of
@@ -31,9 +32,11 @@ development builds ([plugin.md](../intellij/plugin.md), § Keys).
    recorded before upload, never from the published assets; download every published asset and
    check it against that record before signing or running anything from it.
    The release stays a pre-release until the publication commit is on `main`, because redvig.dev installs
-   the previous version until then. The job `land` makes it the latest release.
+   the previous version until then. The job `promote` makes it the latest release as soon as redvig.dev
+   serves the signed scripts. When Pages fails, the release stays a pre-release: start `pages.yml` again, then
+   rerun `promote`.
 3. **Validate** the archives before they are published. `tools/release/check_archives.py` checks what is in them:
-   the files and their permissions, the notices, and that each core is stripped, for the right CPU, and loads only
+   the files and their permissions, the notices (equal to a new rendering of `/licenses`), and that each core is stripped, for the right CPU, and loads only
    system libraries ([rust.md](../cli/rust.md), § Binary). `installgen validate` compares them with the module table;
    `tools/release/check.sh` does that again on the published assets.
 4. **Render** the scripts from the candidate inputs with `./bazelw build //dist/install:install_scripts`
