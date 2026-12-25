@@ -23,7 +23,7 @@ Run it inside the Git repository. All commands but `index` and `ide` only read.
 | Where is a name declared? | `redvig def schedule` |
 | The same, for a name at a place in a file | `redvig def FILE:LINE:COL` |
 | Who uses it? | `redvig refs tcp_sendmsg` |
-| Only calls, or only implementations | `redvig refs -k call NAME`, `redvig refs -k inherit NAME` |
+| Only calls, or only direct implementations and subclasses | `redvig refs -k call NAME`, `redvig refs -k inherit NAME` |
 | Declarations by a pattern, a kind, and a directory | `redvig symbols -k function '^schedule$' kernel/sched` |
 | What is in this file? | `redvig outline FILE` |
 | Code of a shape | `redvig code 'kmalloc($SIZE, GFP_ATOMIC)'` |
@@ -36,6 +36,9 @@ Run it inside the Git repository. All commands but `index` and `ide` only read.
 - The first command in a repository builds an index in `~/.redvig/index`. That takes seconds in most repositories. In the Linux kernel, the first `def`, `refs`, or `symbols` can take a minute and 3 GB of memory on a small machine, and the index takes 2.4 GB of disk. Later answers are fast, and the index follows your edits.
 - `redvig index clear` deletes the index of a repository. `REDVIG_NO_INDEX=1` searches without one.
 - Declarations and uses work in Java, Kotlin, C, C++, Go, Python, JavaScript, TypeScript, and Rust. Text search works in every language.
+- `refs -k inherit` lists one level. Ask again with the names it found to get the classes below them.
+- `def` takes a qualified name, such as `UserProvider.addUser`, but does not look into supertypes. `refs` takes only the last part, `addUser`.
+- Tests are included. Give `refs` the directories you want, or leave tests out with `| grep -v /test/`.
 - Names are matched, not types: `refs` can show uses of another declaration with the same name. Uses inside C macros are not found. Check with `redvig rg -w NAME` when you must not miss one.
 - redvig sends usage statistics at most once a week, and none of your code. `REDVIG_ANALYTICS=0` turns that off: https://redvig.dev/privacy/
 
