@@ -307,4 +307,26 @@ jobs:
         run: |
           git push origin HEAD:main
           gh workflow run pages.yml --ref main
-          gh release edit "v$VERSION" --prerelease=false --latest
+
+  # "Latest" and redvig.dev name the same version: when Pages fails, start it again, and then rerun this job.
+  promote:
+    needs: [version, land]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: signed
+          path: signed
+      - name: Wait until redvig.dev serves the signed scripts
+        run: python3 tools/release/wait_site.py signed
+      - name: Make it the latest release
+        run: gh release edit "v$VERSION" --prerelease=false --latest --repo "$GITHUB_REPOSITORY"
