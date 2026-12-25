@@ -10,7 +10,7 @@ use rayon::prelude::*;
 
 use super::Out;
 use super::tree::Entry;
-use crate::index::bytes_path;
+use crate::index::{bytes_path, open_regular};
 use crate::index::manifest::BINARY;
 use crate::index::trigram::{self, Query};
 
@@ -212,7 +212,10 @@ impl Search {
                 return searcher.search_reader(&self.matcher, index.content(i), sink);
             }
         }
-        searcher.search_path(&self.matcher, entry.abs(), sink)
+        if entry.explicit() {
+            return searcher.search_path(&self.matcher, entry.abs(), sink);
+        }
+        searcher.search_file(&self.matcher, &open_regular(&entry.abs())?, sink)
     }
 
     /// Searches the standard input.

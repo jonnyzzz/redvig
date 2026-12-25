@@ -48,6 +48,10 @@
 ((preproc_call directive: (preproc_directive) @_undef argument: (preproc_arg) @other.member) (#match? @_undef "undef"))
 ; `container_of(work, struct job, work)`: no function has a type as an argument, so this can be a field.
 (argument_list (ERROR)) @doubt
+((argument_list (call_expression function: (identifier) @_typeof)) @doubt (#any-of? @_typeof "typeof" "__typeof__" "__typeof" "typeof_member"))
+; `list_for_each_entry(node, head, node)`, and with `&list, list`: twice the same name.
+((argument_list (identifier) @_same (identifier) @other.member .) (#eq? @_same @other.member))
+((argument_list (pointer_expression argument: (identifier) @_same) (identifier) @other.member .) (#eq? @_same @other.member))
 (macro_type_specifier (ERROR)) @doubt
 (ERROR) @doubt
 ((identifier) @ignore (#any-of? @ignore "struct" "union" "enum"))

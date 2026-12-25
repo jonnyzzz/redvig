@@ -91,7 +91,7 @@ There is no short `-g`: in `rg` that is a filter for files. Brackets and braces 
 no package that the syntax shows, so `refs` takes no pattern for qualified names. In C, the qualified name of a
 field has its struct, and no directory; use `-p` for that.
 
-All forms become one regex, which runs over the table of names. For a glob with a dot, the names that fit its
+`^`, `$`, `\A`, and `\z` are the ends of a name. All forms become one regex, which runs over the table of names. For a glob with a dot, the names that fit its
 last part are taken first. A regex for qualified names looks at each declaration.
 
 ## Local variables
@@ -107,7 +107,8 @@ where the syntax allows nothing else. Where it leaves a doubt, the name is a use
   can be a macro. The short forms `{ size }` in JavaScript and `Job { size }` in Rust use the field as well.
 - `var` in JavaScript is of the function, or without one of the file.
 - Where the parser found an error, no name is a local. So is the last name in `container_of(work, struct job, work)`: no
-  C function takes a type as an argument.
+  C function takes a type as an argument, and `typeof(*job)` is one. The same holds for a last argument that repeats an
+  earlier one, as in `list_for_each_entry(job, list, list)`.
 
 Not known: a field that a class inside of a function inherits, when a variable of that function has its name.
 
