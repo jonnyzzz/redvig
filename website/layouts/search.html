@@ -7,7 +7,7 @@
     <section class="commands wrap" aria-labelledby="commands-title">
       <div>
         <h2 id="commands-title">Search and read, in two ways.</h2>
-        <p>The command line and the MCP tools run the same code and give the same text. None of the commands changes your files.</p>
+        <p>The command line and the MCP tools run the same code and give the same text. An answer to an MCP call ends after 60,000 bytes and says so; the command line has no limit. None of the commands changes your files.</p>
         <p class="code-label">On the command line</p>
         <pre><code>redvig rg -n foo src</code></pre>
         <p class="code-label">The arguments of the <code>rg</code> MCP tool</p>
@@ -34,7 +34,7 @@
           {{- end }}
         </dl>
         <p>The ratios moved between our runs, so read them as rough sizes. In all {{ $b.queries }} queries for each repository, both tools gave the same output.</p>
-        <p>The first search in a repository builds the index and takes longer than ripgrep would. The index is about as large as the text of the repository; <code>redvig index clear</code> deletes it.</p>
+        <p>The first search in a repository builds the index and takes longer than ripgrep would. The index is about as large as the text of the repository; <code>redvig index clear</code> deletes it. With <code>REDVIG_NO_INDEX=1</code>, redvig reads your files from disk and keeps no index.</p>
         <a href="{{ $b.source }}">Run the benchmark yourself ↗</a>
       </div>
       {{ partial "search-times.html" . }}

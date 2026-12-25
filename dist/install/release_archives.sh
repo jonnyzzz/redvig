@@ -59,6 +59,7 @@ bin_for() {
 }
 
 mkdir -p "$out_dir"
+out_dir=$(cd "$out_dir" && pwd)
 notices="$out_dir/THIRD-PARTY-NOTICES.txt"
 
 # Generate THIRD-PARTY-NOTICES.txt from the bundled / downloaded /
@@ -93,7 +94,7 @@ for key in linux-x64 linux-arm64 macos-arm64 windows-x64 windows-arm64; do
   cp "$bin" "$staging/$inner_name"
   chmod 0755 "$staging/$inner_name" 2>/dev/null || true
   cp "$root/LICENSE" "$root/NOTICE" "$notices" "$staging/"
-  chmod 0644 "$staging/LICENSE" "$staging/NOTICE"
+  chmod 0644 "$staging/LICENSE" "$staging/NOTICE" "$staging/THIRD-PARTY-NOTICES.txt"
 
   out_archive="$out_dir/redvig-$version-$key.$out_ext"
   pack "$staging" "$out_archive" "$inner_name" LICENSE NOTICE THIRD-PARTY-NOTICES.txt
@@ -104,7 +105,7 @@ done
 staging="$(mktemp -d "$out_dir/.tmp.intellij.XXXXXX")"
 unzip -q "$intellij" -d "$staging"
 cp "$root/LICENSE" "$root/NOTICE" "$notices" "$staging/"
-chmod 0644 "$staging/LICENSE" "$staging/NOTICE"
+chmod 0644 "$staging/LICENSE" "$staging/NOTICE" "$staging/THIRD-PARTY-NOTICES.txt"
 for ext in tar.gz zip; do
   pack "$staging" "$out_dir/redvig-intellij-$version.$ext" redvig/lib/redvig.jar redvig-runtime.jar LICENSE NOTICE THIRD-PARTY-NOTICES.txt
 done

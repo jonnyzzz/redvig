@@ -5,13 +5,16 @@ Usage: python3 tools/release/check_archives.py VERSION ARCHIVES_DIR
 It reads the archives and runs nothing from them, so one machine checks all platforms.
 """
 
+import functools
 import glob
 import io
 import json
 import os
 import stat
+import subprocess
 import sys
 import tarfile
+import tempfile
 import zipfile
 
 import binary_format
@@ -40,6 +43,14 @@ def missing_notices(notices):
         title = f"{component['name']} {component['version']}"
         if f"\n{title}\n" not in notices or any(text.rstrip("\n") not in notices for text in texts):
             yield title
+
+
+@functools.cache
+def expected_notices():
+    with tempfile.TemporaryDirectory(prefix="redvig-notices.") as tmp:
+        subprocess.run([sys.executable, f"{ROOT}/tools/licenses/notices.py", f"{ROOT}/licenses", f"{tmp}/{NOTICES}"],
+                       check=True, stdout=subprocess.DEVNULL)
+        return read(f"{tmp}/{NOTICES}")
 
 
 def check_jar(data):
@@ -93,7 +104,11 @@ def check(path, platform):
         elif name in LEGAL and data != read(name):
             problems.append(f"{name} is not the one of redvig")
         elif name == NOTICES:
-            problems += [f"{name} has no entry for {title}" for title in missing_notices(data.decode())]
+            missing = [f"{name} has no entry for {title}" for title in missing_notices(data.decode())]
+            # A text can be there for another component only, so the whole file counts too.
+            if not missing and data != expected_notices():
+                missing = [f"{name} is not the one that this source makes"]
+            problems += missing
     return problems
 
 

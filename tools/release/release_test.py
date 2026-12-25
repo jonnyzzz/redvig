@@ -102,6 +102,12 @@ GOOD = {"linux-x64": elf(), "linux-arm64": elf(183), "macos-arm64": macho(), "wi
         "windows-arm64": pe(0xAA64)}
 
 
+def without_body(notices, title):
+    """The notices with the heading of a component, but without its text."""
+    start = notices.index(b"\n", notices.index(b"\n" + title) + 1)
+    return notices[:start] + notices[notices.index(b"\n====", start):]
+
+
 class Formats(unittest.TestCase):
     def test_accepts_what_we_ship(self):
         for platform, data in GOOD.items():
@@ -209,6 +215,9 @@ class Release(unittest.TestCase):
             ("empty", 0o755, {"THIRD-PARTY-NOTICES.txt": b""}, "THIRD-PARTY-NOTICES.txt is empty"),
             ("component", 0o755, {"THIRD-PARTY-NOTICES.txt": files["THIRD-PARTY-NOTICES.txt"].replace(b"\nmusl ", b"\n")},
              "no entry for musl 1.2.3"),
+            # The text of the license is still there, below another component.
+            ("section", 0o755, {"THIRD-PARTY-NOTICES.txt": without_body(files["THIRD-PARTY-NOTICES.txt"], b"grep-matcher ")},
+             "THIRD-PARTY-NOTICES.txt is not the one that this source makes"),
             ("license", 0o755, {"LICENSE": b"MIT"}, "LICENSE is not the one of redvig"),
             ("notice", 0o755, {"NOTICE": None}, "holds redvig, LICENSE, THIRD-PARTY-NOTICES.txt; expected"),
         ]:
@@ -296,6 +305,48 @@ class Release(unittest.TestCase):
             self.assertIn(asset, failures[0])
 
 
+class Site(unittest.TestCase):
+    def test_waits_for_the_signed_scripts(self):
+        tmp = tempfile.mkdtemp(prefix="redvig-site.")
+        self.addCleanup(shutil.rmtree, tmp)
+        for directory, text in (("signed", "new"), ("site", "old")):
+            os.mkdir(f"{tmp}/{directory}")
+            for name in ("install.sh", "install.sh.sig", "install.ps1", "install.ps1.sig"):
+                with open(f"{tmp}/{directory}/{name}", "w") as f:
+                    f.write(text)
+
+        class Handler(http.server.SimpleHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), lambda *a: Handler(*a, directory=f"{tmp}/site"))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        def wait(seconds):
+            return subprocess.Popen([sys.executable, f"{HERE}/wait_site.py", f"{tmp}/signed", "--seconds", str(seconds),
+                                     "--site", f"http://127.0.0.1:{server.server_port}"],
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+        def deploy(*names):
+            for name in names:
+                shutil.copy(f"{tmp}/signed/{name}", f"{tmp}/site/{name}")
+
+        old = wait(0)
+        self.assertEqual((old.communicate()[1].count("has other bytes"), old.returncode), (4, 1))
+        deploy("install.sh", "install.sh.sig", "install.ps1")
+        os.remove(f"{tmp}/site/install.ps1.sig")
+        partly = wait(0)
+        errors = partly.communicate()[1]
+        self.assertEqual((errors.count("FAIL"), "install.ps1.sig cannot be read" in errors, partly.returncode), (1, True, 1))
+        late = wait(60)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            late.wait(1)
+        deploy("install.ps1.sig")
+        self.assertEqual((late.communicate()[1], late.returncode), ("", 0))
+
+
 class Workflow(unittest.TestCase):
     """The order of release.yml: a human approves only a verified release, with a key that sees no archive."""
 
@@ -316,6 +367,10 @@ class Workflow(unittest.TestCase):
     def test_order(self):
         self.assertLessEqual({"build", "pack", "try", "publish", "verify"}, self.needs("sign"))
         self.assertLessEqual({"pack", "try"}, self.needs("publish"))
+        self.assertIn("land", self.needs("promote"))
+        latest = [job for job, body in self.jobs.items() if "--latest" in body]
+        self.assertEqual(latest, ["promote"])
+        self.assertLess(self.jobs["promote"].index("wait_site.py"), self.jobs["promote"].index("--latest"))
         for job in self.jobs:
             self.assertNotIn("try-macos", self.needs(job), "a Mac can take hours to start: nothing waits for it")
             self.assertNotRegex(self.jobs[job], r"\n    if: .*(always|failure|cancelled)\(|continue-on-error")
@@ -325,7 +380,7 @@ class Workflow(unittest.TestCase):
         self.assertEqual(with_secrets, {"build", "sign"})
         self.assertIn("\n    environment: release\n", self.jobs["sign"])
         can_write = {job for job, body in self.jobs.items() if ": write" in body}
-        self.assertEqual(can_write, {"publish", "land"})
+        self.assertEqual(can_write, {"publish", "land", "promote"})
 
     def test_a_failed_check_is_not_hidden_by_a_pipe(self):
         # Without `shell: bash`, a step does not notice that the command before `| tee` failed.

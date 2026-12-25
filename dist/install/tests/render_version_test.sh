@@ -8,7 +8,8 @@ effective=$(cat "$4")
 fail() { echo "FAIL: $*" >&2; exit 1; }
 for f in "$1" "$2"; do
   grep -qF -- "$render" "$f" || fail "$f does not carry the render version '$render'"
-  if [ "$effective" != "$render" ] && grep -qF -- "$effective" "$f"; then
+  # The effective version may be the beginning of the render version.
+  if [ "$effective" != "$render" ] && sed "s/$(printf %s "$render" | sed 's/\./\\./g')//g" "$f" | grep -qF -- "$effective"; then
     fail "$f carries the core's effective version '$effective'"
   fi
 done
