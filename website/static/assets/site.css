@@ -123,12 +123,11 @@ pre { margin: 0; padding: 12px 14px; border-radius: 5px; background: var(--soft)
 .code-label { font-size: 14px; }
 .install-steps { align-items: start; padding-block: clamp(40px, 5vw, 64px); }
 .install-steps > * { min-width: 0; }
-.install-steps ol { margin: 0; padding: 0; list-style: none; counter-reset: step; }
-.install-steps li { counter-increment: step; }
-.install-steps li + li { margin-top: 28px; padding-top: 24px; border-top: 1px solid #5A5048; }
+.install-steps > div > div + div { margin-top: 28px; padding-top: 24px; border-top: 1px solid #5A5048; }
 .install-steps h3 { font-size: 23px; letter-spacing: -.01em; }
-.install-steps h3::before { content: counter(step) '. '; }
 .install-steps pre { margin-top: 5px; background: #37312C; color: #FFF; }
+.install-steps .prompt { margin-top: 12px; }
+.install-steps .prompt code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .more { display: inline-block; margin-top: 26px; color: var(--action); font-weight: 700; }
 .section-lede { max-width: 640px; margin-top: 16px; color: var(--muted); font-size: 18px; }
 .ide { padding-top: 32px; }

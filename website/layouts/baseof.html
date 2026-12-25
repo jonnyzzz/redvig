@@ -29,6 +29,7 @@
   <link rel="stylesheet" href="{{ "assets/identity.css" | relURL }}?v={{ readFile "static/assets/identity.css" | md5 | truncate 10 "" }}">
   <link rel="stylesheet" href="{{ "assets/site.css" | relURL }}?v={{ readFile "static/assets/site.css" | md5 | truncate 10 "" }}">
   {{- block "scripts" . }}{{ end }}
+  <link rel="alternate" type="text/markdown" title="redvig for AI agents" href="{{ "agents.md" | relURL }}">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
