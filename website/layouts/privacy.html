@@ -48,7 +48,7 @@
       <p>The event has no code, paths, repository names, searches, arguments, results, or error texts, and no names of your agent, IDE, computer, or user.</p>
       <p>redvig sends nothing on the first day you use it, in CI, or in a container that it recognizes. Only <code>redvig mcp</code> sends it, and no other command. Versions up to 0.7.1 don't have this event.</p>
       <p><strong>Where it goes.</strong> To <a href="https://posthog.com/privacy">PostHog</a>, which stores it for us in the USA. As with every request on the internet, PostHog's server gets your IP address with it. Our project is set to discard that address, so it is not stored with the event.</p>
-      <p><strong>How long.</strong> PostHog deletes events after the <a href="https://posthog.com/docs/data/events-retention">retention period</a> of our plan there. You can ask us to delete yours earlier.</p>
+      <p><strong>How long.</strong> PostHog deletes events after the <a href="https://posthog.com/docs/data/events-retention">retention period</a> of our plan there.</p>
 
       <h2 id="off">How to turn it off</h2>
       <p>Any one of these is enough. redvig then sends no event, and makes no ID:</p>
@@ -88,9 +88,10 @@
         <li><strong>A coffee or a sponsorship.</strong> Stripe takes the payment for a coffee. We see your email address and billing details there, and not your full card number. GitHub takes the payment for GitHub Sponsors. Their privacy policies apply.</li>
       </ul>
 
-      <h2 id="rights">Your rights</h2>
-      <p>If you are in the EU, you can ask us for access to your data, for its correction or deletion, to restrict its use, or for a copy to take elsewhere. You can object to its use. You can also complain to the data protection authority where you live.</p>
-      <p>Write to <a href="mailto:poc@redvig.dev">poc@redvig.dev</a>. We know an installation only by its random ID, so for the usage event, send us the <code>id</code> from <code>~/.redvig/telemetry/state.json</code>. Copy it before you delete the file. Without it we cannot find your events.</p>
+      <h2 id="rights">Your data</h2>
+      <p><strong>The usage event.</strong> It does not say who you are, and only PostHog stores it. We cannot tell which events came from you, so we cannot look yours up by your name or email address. The random ID is the only link, and it is in <code>~/.redvig/telemetry/state.json</code> on your machine. Delete the directory <code>~/.redvig/telemetry</code>, and nothing there connects you with the events that were sent. To send no more of them, <a href="#off">turn the event off</a>.</p>
+      <p><strong>Your messages.</strong> If you wrote to us, you can ask what we have from you, and ask us to delete it: <a href="mailto:poc@redvig.dev">poc@redvig.dev</a>.</p>
+      <p>In the EU, you can also complain to the data protection authority where you live.</p>
 
       <h2 id="changes">Changes</h2>
       <p>If redvig is to send anything more, we change this page first, and the date at its top. <a href="https://github.com/jonnyzzz/redvig/commits/main/website/layouts/privacy.html">Every earlier version is on GitHub</a>, and so is <a href="https://github.com/jonnyzzz/redvig/blob/main/cli/redvig/src/telemetry.rs">the code that sends the event</a>.</p>

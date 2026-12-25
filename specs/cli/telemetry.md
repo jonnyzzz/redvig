@@ -102,8 +102,8 @@ It is also off:
 - in a container: `/.dockerenv` or `/run/.containerenv` exists, or `KUBERNETES_SERVICE_HOST` is set;
 - in a build that is not a release.
 
-An ID from before stays in `state.json`, so that its owner can still ask us to delete the events. Deleting
-`~/.redvig/telemetry` deletes it. Updates have their own switch ([../distribution/updates.md](../distribution/updates.md)):
+An ID from before stays in `state.json`. Deleting `~/.redvig/telemetry` deletes it, and then nothing on the machine
+leads to the events that were sent. Updates have their own switch ([../distribution/updates.md](../distribution/updates.md)):
 neither turns the other off.
 
 ## Transport
