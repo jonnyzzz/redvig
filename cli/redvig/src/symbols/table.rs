@@ -99,7 +99,7 @@ kinds! {
 
 kinds! {
     /// How a name is used.
-    RefKind { Call = "call", Type = "type", Inherit = "inherit", Import = "import", Other = "other" }
+    RefKind { Call = "call", Type = "type", Inherit = "inherit", Import = "import", Other = "other", Path = "path" }
 }
 
 impl Kind {

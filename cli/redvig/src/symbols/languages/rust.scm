@@ -16,7 +16,9 @@
   (use_as_clause path: (scoped_identifier name: (identifier) @import.member) @path)
   (scoped_use_list path: (_) @path)
 ])
-(use_as_clause alias: (identifier) @ignore)
+(use_as_clause alias: (identifier) @import.member)
+(use_declaration) @parts
+(extern_crate_declaration name: (identifier) @import.member)
 
 (mod_item name: (identifier) @name.module) @def
 (mod_item body: (_) @body)
@@ -58,6 +60,9 @@
 (macro_definition name: (identifier) @name.macro . (macro_rule) @body) @def
 
 [(block) (closure_expression) (match_arm) (for_expression) (if_expression) (while_expression)] @scope
+[(let_declaration) (let_condition)] @after
+(for_expression value: (_) @outside)
+(if_expression alternative: (_) @outside)
 (self) @ignore
 ((type_identifier) @ignore (#eq? @ignore "_"))
 (parameter pattern: (identifier) @local)
@@ -74,8 +79,10 @@
 ((ref_pattern (identifier) @local) (#match? @local "^[\\p{Ll}_]"))
 ((captured_pattern . (identifier) @local) (#match? @local "^[\\p{Ll}_]"))
 ((match_pattern (identifier) @local) (#match? @local "^[\\p{Ll}_]"))
+; It names a field too.
+(field_pattern name: (shorthand_field_identifier) @use)
 (field_pattern name: (shorthand_field_identifier) @local)
-(field_pattern pattern: (identifier) @local)
+((field_pattern pattern: (identifier) @local) (#match? @local "^[\\p{Ll}_]"))
 (const_parameter name: (identifier) @local)
 (type_parameter name: (type_identifier) @ignore)
 
@@ -91,8 +98,16 @@
 ])
 (macro_invocation macro: [(identifier) @call.member (scoped_identifier name: (identifier) @call.member)])
 (attribute (identifier) @other.member)
+; What is in front of `::` is a module or a type.
+(scoped_identifier path: (identifier) @other.member)
+(shorthand_field_initializer (identifier) @other.member)
 (scoped_identifier name: (identifier) @other.member)
+(scoped_type_identifier path: (identifier) @other.member)
+; The arguments of a macro are plain tokens.
+(token_tree ["." "::"] . (identifier) @other.member)
+(token_tree (identifier) @other.member . [":" "::"])
 (type_identifier) @type.member
 [(field_identifier) (shorthand_field_identifier)] @other.member
 [(lifetime (identifier) @ignore) (label (identifier) @ignore)]
+(ERROR) @doubt
 (identifier) @other

@@ -56,7 +56,7 @@ Usage: refs [OPTIONS] NAME | FILE:LINE:COL | FILE:LINE [PATH...]
        refs [OPTIONS] -e REGEX | --glob GLOB | --camel WORDS [PATH...]
 Uses of a name, in the whole Git repository or below PATH:
   PATH:LINE: KIND in DECLARATION: SOURCE LINE
-  -k KIND,...  call type inherit import other
+  -k KIND,...  call type inherit import other path; path is a part of the path of an import, a package or a type
   -p PACKAGE   uses in this package or below it, by any name that package takes
   -t LANGUAGE  java c go python javascript rust
   -e, --glob, --camel  all names that match, as for symbols; -i ignores case
@@ -192,6 +192,8 @@ struct Hit {
     /// What is shown of the source: a range, or the whole line.
     text: Option<Range<usize>>,
     tag: &'static str,
+    /// Shown after all others.
+    last: bool,
 }
 
 fn show_bytes(bytes: &[u8]) -> String {
@@ -247,7 +249,7 @@ fn line_around(text: &[u8], offset: usize) -> &[u8] {
 /// Prints hits. Those of one file must follow each other; files are rendered in
 /// parallel, a window at a time, so a full output stops the work.
 fn print(repo: &Repository, symbols: &Symbols, hits: &[Hit], io: &mut Io) {
-    let runs: Vec<&[Hit]> = hits.chunk_by(|a, b| (a.part, a.file) == (b.part, b.file)).collect();
+    let runs: Vec<&[Hit]> = hits.chunk_by(|a, b| (a.part, a.file, a.last) == (b.part, b.file, b.last)).collect();
     for window in runs.chunks(1024) {
         let render = |run: &&[Hit]| {
             let part = &symbols.parts[run[0].part];
@@ -280,7 +282,7 @@ fn sort(symbols: &Symbols, hits: &mut [Hit]) {
     let mut files: Vec<_> = paths.into_iter().collect();
     files.sort_by(|a, b| order(&a.1, &b.1));
     let place: HashMap<(usize, usize), usize> = files.into_iter().enumerate().map(|(i, f)| (f.0, i)).collect();
-    hits.sort_by_key(|h| (place[&(h.part, h.file)], h.offset));
+    hits.sort_by_key(|h| (h.last, place[&(h.part, h.file)], h.offset));
 }
 
 /// Says that nothing was found, and what was not looked at.
@@ -326,7 +328,7 @@ impl Found {
     fn hit(&self, symbols: &Symbols, tag: &'static str) -> Hit {
         let d = &self.decl;
         let label = format!("{} {}", d.kind.text(), self.qualified(symbols));
-        Hit { part: self.part, file: self.file, offset: d.name_start, label, text: Some(d.signature.0..d.signature.1), tag }
+        Hit { part: self.part, file: self.file, offset: d.name_start, label, text: Some(d.signature.0..d.signature.1), tag, last: false }
     }
 }
 
@@ -781,7 +783,7 @@ pub fn refs(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, Strin
                     });
                     let kind = r.kind.text();
                     let label = within.map_or_else(|| format!("{kind}{name}"), |w| format!("{kind}{name} in {w}"));
-                    hits.push(Hit { part: p, file, offset: r.start, label, text: None, tag: "" });
+                    hits.push(Hit { part: p, file, offset: r.start, label, text: None, tag: "", last: r.kind == RefKind::Path });
                 }
             }
             hits
@@ -813,7 +815,9 @@ pub fn refs(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, Strin
     if hits.is_empty() {
         return Ok(nothing(&symbols, &format!("refs: no use of {what} in {}", repo.root.display()), io));
     }
+    let paths = hits.iter().filter(|h| h.last).count();
     let uses = if hits.len() == 1 { "1 use".into() } else { format!("{} uses", hits.len()) };
+    let uses = if paths == 0 { uses } else { format!("{uses} ({paths} in the paths of imports, shown last)") };
     let head = match (&wanted_names, declared) {
         (Names::All(_), _) if used == 1 => format!("{uses} of 1 name that matches {what}; the syntax does not tell which declaration of a name is used"),
         (Names::All(_), _) => format!("{uses} of {used} names that match {what}; the syntax does not tell which declaration of a name is used"),

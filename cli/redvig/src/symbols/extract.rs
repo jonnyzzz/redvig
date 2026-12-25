@@ -3,7 +3,7 @@
 //! The query of a language marks nodes; this turns the marks, in the order of
 //! the text, into records. It holds no rules about any single language.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::{ControlFlow, Range};
 use std::time::{Duration, Instant};
 
@@ -58,6 +58,10 @@ pub struct Local {
     pub name: Range<usize>,
     /// Where the name means this variable.
     pub scope: Range<usize>,
+    /// The scope as a whole.
+    region: (usize, usize),
+    /// The declaration around it, or `NONE`.
+    parent: u32,
 }
 
 #[derive(Default)]
@@ -119,6 +123,8 @@ impl Extractor {
         while let Some(m) = matches.next() {
             for c in m.captures() {
                 let (start, end) = (c.node.start_byte(), c.node.end_byte());
+                // The end of a line after `#undef NAME`.
+                let end = if text[start..end].contains(&b'\n') { end } else { start + text[start..end].trim_ascii_end().len() };
                 // The parser makes up a missing name: it has no text.
                 if let Some(what) = compiled.captures[c.index as usize].filter(|_| start < end) {
                     self.marks.push((start, std::cmp::Reverse(end), m.pattern_index, what));
@@ -135,6 +141,13 @@ impl Extractor {
     }
 }
 
+/// Where a name counts, the whole scope that says so, and whether it is a local there.
+struct Meaning {
+    range: Range<usize>,
+    scope: (usize, usize),
+    local: bool,
+}
+
 fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
     let mut out = Parsed { partial, ..Parsed::default() };
     // A declaration without a name yet has the kind `None`.
@@ -144,6 +157,9 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
     // The name that was read last: other patterns may mark it too.
     let mut last_name = 0..0;
     let mut private_names: Vec<usize> = Vec::new();
+    let mut outside: Vec<((usize, usize), Range<usize>)> = Vec::new();
+    // Names that are not of a scope, although it declares them, and whether they are then global.
+    let mut foreign: HashMap<((usize, usize), &[u8]), bool> = HashMap::new();
     for (start, end, _, capture) in marks {
         let (start, end) = (*start, end.0);
         while open.last().is_some_and(|r| r.end <= start) {
@@ -152,16 +168,30 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
         let innermost = |of: fn(Capture) -> bool| open.iter().rev().find(|r| of(r.kind));
         let def = innermost(|k| k == Capture::Def).map(|r| r.decl);
         let parent = def.map_or(NONE, |d| d as u32);
+        // The scope around the first `i` regions.
+        let scope_of = |i: usize| {
+            let scope = open[..i].iter().rev().find(|r| matches!(r.kind, Capture::Scope(_)));
+            scope.map(|r| (r.start, r.end))
+        };
         if matches!(capture, Capture::Name(_) | Capture::Local | Capture::Ref(..) | Capture::Ignore) {
             if last_name == (start..end) {
                 continue;
             }
             last_name = start..end;
         }
+        let block = if innermost(|k| k == Capture::Hoisted).is_some() {
+            innermost(|k| k == Capture::Function)
+        } else {
+            innermost(|k| matches!(k, Capture::Scope(_)))
+        };
         let mut local = |name: Range<usize>| {
-            let scope = innermost(|k| matches!(k, Capture::Scope(_))).or(innermost(|k| k == Capture::Param));
-            let begin = scope.filter(|r| r.kind == Capture::Scope(true)).map_or(name.start, |r| r.start);
-            out.locals.push(Local { scope: begin..scope.map_or(text.len(), |r| r.end), name });
+            // Outside of all scopes, other files can use it.
+            let Some(scope) = block.or(innermost(|k| k == Capture::Param)) else {
+                return refs.push((Ref { name, kind: RefKind::Other, parent }, false));
+            };
+            let after = innermost(|k| matches!(k, Capture::After | Capture::Scope(_))).filter(|r| r.kind == Capture::After);
+            let begin = if scope.kind == Capture::Scope(true) { scope.start } else { after.map_or(name.start, |r| r.end) };
+            out.locals.push(Local { scope: begin..scope.end.max(begin), region: (scope.start, scope.end), parent, name });
         };
         match capture {
             Capture::Def | Capture::Top => {
@@ -170,7 +200,13 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
                 decls.push((None, decl));
                 open.push(Region { start, end, kind: Capture::Def, decl: decls.len() - 1 });
             }
-            Capture::Param | Capture::Scope(_) | Capture::Skip => open.push(Region { start, end, kind: *capture, decl: 0 }),
+            Capture::Outside => outside.extend(scope_of(open.len()).map(|scope| (scope, start..end))),
+            Capture::Global | Capture::Nonlocal => {
+                let scope = scope_of(open.len()).map(|scope| (scope, &text[start..end]));
+                foreign.extend(scope.map(|s| (s, *capture == Capture::Global)));
+            }
+            Capture::Use => refs.push((Ref { name: start..end, kind: RefKind::Other, parent }, true)),
+            Capture::Param | Capture::Scope(_) | Capture::After | Capture::Hoisted | Capture::Function | Capture::Parts | Capture::Doubt | Capture::Skip => open.push(Region { start, end, kind: *capture, decl: 0 }),
             Capture::Name(kind) => {
                 let region = innermost(|k| matches!(k, Capture::Def | Capture::Param));
                 let Some(Region { kind: Capture::Def, decl, .. }) = region else {
@@ -178,9 +214,13 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
                     continue;
                 };
                 // A variable in a block is not a declaration that others can use.
-                if *kind == Kind::Variable && innermost(|k| matches!(k, Capture::Scope(_))).is_some() {
+                if *kind == Kind::Variable && block.is_some() {
                     local(start..end);
                     continue;
+                }
+                // `def f` in a function, where `f = None` may stand too: `f` is then a use of the declaration.
+                if let Some(scope) = open.iter().position(|r| r.kind == Capture::Def && r.decl == *decl).and_then(scope_of) {
+                    foreign.insert((scope, &text[start..end]), true);
                 }
                 let (named, d) = &mut decls[*decl];
                 if named.is_none() {
@@ -223,23 +263,39 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
                 }
             }
             Capture::Package => out.package = out.package.or(Some(start..end)),
-            Capture::Path => out.imports.push(Import { path: start..end, wildcard: false, is_static: false }),
+            Capture::Path(named) => {
+                out.imports.push(Import { path: start..end, wildcard: false, is_static: false });
+                let last = start + text[start..end].iter().rposition(|b| *b == b'/').map_or(0, |i| i + 1);
+                if *named && last < end {
+                    refs.push((Ref { name: last..end, kind: RefKind::Path, parent }, true));
+                }
+            }
             Capture::Static => {
                 // It stands before the path.
                 out.imports.push(Import { path: 0..0, wildcard: false, is_static: true });
             }
             Capture::Wildcard => {
+                let is_static = out.imports.iter().rev().nth(1).is_some_and(|i| i.path.is_empty());
                 if let Some(i) = out.imports.last_mut() {
                     i.wildcard = true;
-                    // The last part of its path is a package.
                     let path = i.path.clone();
-                    refs.pop_if(|r| r.0.kind == RefKind::Import && path.contains(&r.0.name.start));
+                    // `a.b` in `import a.b.*` can be a package.
+                    let last = refs.last_mut().filter(|r| r.0.kind == RefKind::Import && path.contains(&r.0.name.start));
+                    if let Some((last, _)) = last.filter(|_| !is_static) {
+                        last.kind = RefKind::Path;
+                    }
                 }
             }
             Capture::Ref(kind, member) => {
                 let skip = *kind == RefKind::Other && open.iter().any(|r| r.kind == Capture::Skip);
+                let part = *kind == RefKind::Other && innermost(|k| k == Capture::Parts).is_some();
                 if !skip {
-                    refs.push((Ref { name: start..end, kind: *kind, parent }, *member));
+                    let kind = if part { RefKind::Path } else { *kind };
+                    refs.push((Ref { name: start..end, kind, parent }, *member || part || innermost(|k| k == Capture::Doubt).is_some()));
+                }
+                // An import in a function: what it names is no variable of that function.
+                if *kind == RefKind::Import && let Some(scope) = scope_of(open.len()) {
+                    foreign.insert((scope, &text[start..end]), true);
                 }
             }
             Capture::Ignore => {}
@@ -272,17 +328,43 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
             place.push(parent);
         }
     }
-    let mut hidden: HashMap<&[u8], Vec<&Range<usize>>> = HashMap::new();
+    // What a scope declares as foreign is a use there, and not a local.
+    out.locals.retain(|l| {
+        let own = !foreign.contains_key(&(l.region, &text[l.name.clone()]));
+        if !own {
+            refs.push((Ref { name: l.name.clone(), kind: RefKind::Other, parent: l.parent }, false));
+        }
+        own
+    });
+    let mut holes: HashMap<(usize, usize), Vec<Range<usize>>> = HashMap::new();
+    outside.into_iter().for_each(|(scope, hole)| holes.entry(scope).or_default().push(hole));
+    let mut meanings: HashMap<&[u8], Vec<Meaning>> = HashMap::new();
     for l in &out.locals {
-        hidden.entry(&text[l.name.clone()]).or_default().push(&l.scope);
+        let meaning = Meaning { range: l.scope.clone(), scope: l.region, local: true };
+        meanings.entry(&text[l.name.clone()]).or_default().push(meaning);
     }
+    for ((scope, name), _) in foreign.iter().filter(|f| *f.1) {
+        if let Some(all) = meanings.get_mut(name) {
+            all.push(Meaning { range: scope.0..scope.1, scope: *scope, local: false });
+        }
+    }
+    let is_local = |name: &Range<usize>| {
+        let counts = |m: &&Meaning| {
+            let outside = holes.get(&m.scope).is_some_and(|h| h.iter().any(|h| h.contains(&name.start)));
+            m.range.contains(&name.start) && !outside
+        };
+        let all = meanings.get(&text[name.clone()]);
+        // The innermost scope decides.
+        all.and_then(|all| all.iter().filter(counts).min_by_key(|m| m.scope.1 - m.scope.0)).is_some_and(|m| m.local)
+    };
+    let mut seen = HashSet::new();
     for (mut r, member) in refs {
-        let is_local = || hidden.get(&text[r.name.clone()]).is_some_and(|s| s.iter().any(|s| s.contains(&r.name.start)));
-        if member || !is_local() {
+        if (member || !is_local(&r.name)) && seen.insert(r.name.start) {
             r.parent = if r.parent == NONE { NONE } else { place[r.parent as usize] };
             out.refs.push(r);
         }
     }
+    out.refs.sort_by_key(|r| r.name.start);
     out
 }
 
