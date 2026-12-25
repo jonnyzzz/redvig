@@ -3,7 +3,7 @@
 //! and of the privacy policy (website/layouts/privacy.html) first.
 
 use std::fs;
-use std::io::{ErrorKind, Read, Write};
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -166,9 +166,10 @@ impl Store {
     /// due and this process has to send it.
     fn claim(&self, today: u64, new_id: String) -> Option<State> {
         let mut dir = fs::DirBuilder::new();
+        // Without ~/.redvig there is nothing to record.
+        dir.recursive(false);
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut dir, 0o700);
-        // Not recursive: without ~/.redvig there is nothing to record.
         dir.create(&self.0).or_else(|e| if e.kind() == ErrorKind::AlreadyExists { Ok(()) } else { Err(e) }).ok()?;
         let lock = self.lock()?;
         lock.lock().ok()?;
@@ -289,7 +290,7 @@ fn new_id() -> Option<String> {
 
 #[cfg(unix)]
 fn random(to: &mut [u8]) -> Option<()> {
-    fs::File::open("/dev/urandom").ok()?.read_exact(to).ok()
+    std::io::Read::read_exact(&mut fs::File::open("/dev/urandom").ok()?, to).ok()
 }
 
 #[cfg(windows)]

@@ -12,7 +12,7 @@
       <h2 id="local">What stays on your machine</h2>
       <p>redvig works on your machine. We have no server that gets your code, your searches, or their results.</p>
       <ul>
-        <li><strong>The index.</strong> The first search in a Git repository makes an index in <code>~/.redvig/index</code>. It has copies of the text of your files, also of hidden files and of files that you have not added to Git. Only files that an ignore file leaves out, such as <code>.gitignore</code>, and the <code>.git</code> directory are not in it. So if a file with secrets, such as <code>.env</code>, is not ignored, the index has a copy of it.</li>
+        <li><strong>The index.</strong> The first search in a Git repository makes an index in <code>~/.redvig/index</code>. It has copies of the text of your files, also of hidden files and of files that you have not added to Git. Files that <code>.gitignore</code> or another ignore file leaves out are not in it, and neither is the <code>.git</code> directory. So if a file with secrets, such as <code>.env</code>, is not ignored, the index has a copy of it.</li>
         <li><strong>Deleting the index.</strong> Run <code>redvig index clear</code> in a repository. It deletes the copies. It keeps empty lock files, and a small file named <code>root</code> with the path of the repository. To delete everything for all repositories, end your agent sessions and delete <code>~/.redvig/index</code>. The next search makes a new index, unless <code>REDVIG_NO_INDEX=1</code> is set for redvig.</li>
         <li><strong>Other files in <code>~/.redvig</code>.</strong> redvig itself, the logs of its updates, the IDEs that you downloaded with <code>redvig ide download</code>, and a file <code>ide/&lt;pid&gt;.json</code> for each running IDE with the plugin, which says which IDE it is and how redvig reaches it.</li>
         <li><strong>Screenshots.</strong> A screenshot of an IDE can be saved as a file, in the place you name or in the directory for temporary files. redvig prints its path and does not delete it.</li>
@@ -41,7 +41,7 @@
         <li><code>$process_person_profile</code> and <code>$geoip_disable</code> ask PostHog not to make a profile of a person, and not to look up a place.</li>
       </ul>
       <p>The event has no code, paths, repository names, searches, commands, or error texts, and no names of your agent, IDE, computer, or user.</p>
-      <p>redvig sends nothing on the first day you use it, in CI, or in a container that it recognizes. Other commands than <code>redvig mcp</code> send nothing. Versions up to 0.7.1 don't have this event.</p>
+      <p>redvig sends nothing on the first day you use it, in CI, or in a container that it recognizes. Only <code>redvig mcp</code> sends it, and no other command. Versions up to 0.7.1 don't have this event.</p>
       <p><strong>Where it goes.</strong> To <a href="https://posthog.com/privacy">PostHog</a>, which stores it for us in the USA. As with every request on the internet, PostHog's server gets your IP address with it. Our project is set to discard that address, so it is not stored with the event.</p>
       <p><strong>How long.</strong> PostHog deletes events after the <a href="https://posthog.com/docs/data/events-retention">retention period</a> of our plan there. You can ask us to delete yours earlier.</p>
 
@@ -78,7 +78,7 @@
       </ul>
 
       <h2 id="rights">Your rights</h2>
-      <p>If you are in the EU, you can ask us for access to your data, for its correction or deletion, to restrict its use, or for a copy to take elsewhere. You can object to its use. You can also complain to the data protection authority where you live. Everybody else can ask us for the same.</p>
+      <p>If you are in the EU, you can ask us for access to your data, for its correction or deletion, to restrict its use, or for a copy to take elsewhere. You can object to its use. You can also complain to the data protection authority where you live.</p>
       <p>Write to <a href="mailto:poc@redvig.dev">poc@redvig.dev</a>. We know an installation only by its random ID, so for the usage event, send us the <code>id</code> from <code>~/.redvig/telemetry/state.json</code>. Copy it before you delete the file. Without it we cannot find your events.</p>
 
       <h2 id="changes">Changes</h2>
