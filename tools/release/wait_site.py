@@ -17,7 +17,8 @@ FILES = ("install.sh", "install.sh.sig", "install.ps1", "install.ps1.sig")
 
 def differs(site, name, expected):
     # A new address each time, so that no cache answers.
-    url = f"{site}/{name}?check={time.time_ns()}"
+    # Cloudflare refuses Python's default User-Agent.
+    url = urllib.request.Request(f"{site}/{name}?check={time.time_ns()}", headers={"User-Agent": "redvig-release"})
     try:
         with urllib.request.urlopen(url, timeout=30) as response:
             return None if response.read(len(expected) + 1) == expected else "has other bytes"
@@ -43,6 +44,7 @@ def main():
             return
         if time.monotonic() >= end:
             sys.exit("\n".join(f"FAIL: {args.site}/{name} {why}" for name, why in wrong.items()))
+        print(f"waiting: {wrong}", flush=True)
         time.sleep(min(10, args.seconds))
 
 
