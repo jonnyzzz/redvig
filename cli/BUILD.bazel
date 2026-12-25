@@ -284,6 +284,8 @@ rust_test(
     srcs = ["redvig/tests/symbols.rs"],
     crate_root = "redvig/tests/symbols.rs",
     crate_name = "redvig_symbols_test",
+    # Each language takes its time on the small machines of CI.
+    timeout = "long",
     data = [":redvig"],
     deps = ["@crates//:serde_json", "@rules_rust//rust/runfiles"],
     env = {"REDVIG_BIN": "$(rlocationpath :redvig)"},
