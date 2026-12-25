@@ -2,7 +2,7 @@
 
 `rg` finds text. An agent also asks: what does this file declare, where is this name declared, who uses it, and
 what is in this package. Five commands answer that from the syntax, for Java, C, Go, Python, JavaScript, TypeScript,
-and Rust:
+Rust, and C++. `-t` takes the names of `rg -t` too: `ts` is `.ts` and `.tsx`, and `js` is `.js` and `.jsx`.
 
 | Command | Answer |
 |---|---|
@@ -26,7 +26,7 @@ tree-sitter knows the syntax and no types. So:
 
 From a place in a file, `def` sorts by this reason:
 
-| Reason | Java | C | Go | Python, JavaScript, TypeScript, Rust |
+| Reason | Java | C, C++ | Go | Python, JavaScript, TypeScript, Rust |
 |---|---|---|---|---|
 | `[same file]` | the file itself | the file itself | the file itself | the file itself |
 | `[imported]` | the class is imported by name, or it is a member of such a class | the header is included, or it is the definition of what an included header declares | the directory is imported | the file is imported |
@@ -35,11 +35,11 @@ From a place in a file, `def` sorts by this reason:
 | `[elsewhere]` | | also a header that another header includes | | also what an imported file passes on |
 | `[private there]` | `private` in another file | `static` in another `.c` file | a small first letter, in another directory | |
 
-- Candidates are of the language of the place. JavaScript and TypeScript use each other.
+- Candidates are of the language of the place. JavaScript and TypeScript use each other, and so do C and C++.
 
 - A place on a parameter or a local variable gives that variable, and the line where its scope ends.
 - For a call, only what can be called is shown, and for a type only types, unless no declaration of the name fits.
-  In C, `a->f` is a field, and `f` alone is none.
+  In C, `a->f` is a field, and `f` alone is none. In C++, `a.f` is a field or a method.
 - A Go import is the package with this import path, see [below](#packages). In Kubernetes each of the 75,825 imports
   of a package that is in the repository leads to its directory and to no other, and none of the 39,953 imports of the
   standard library leads to one. `replace` in a `go.mod` is not read. Without a `go.mod`, the end of a path counts,
@@ -70,10 +70,11 @@ From a place in a file, `def` sorts by this reason:
 | Python | the dotted name `a.b`, from the chain of directories with an `__init__.py`; the directory |
 | Rust | the module `tokio::sync::mutex`: the crate from the nearest `Cargo.toml`, the rest from the path; the directory |
 | JavaScript, TypeScript | `@scope/name/src/shop`: the name in the nearest `package.json` that has one, and the directory below it; the directory |
-| C | the directory |
+| C, C++ | the directory |
 
 - `package NAME` looks for a directory, an import path, or a dotted name first. Only when there is none is it the declared
-  name of Go. When several packages declare it, as with `package v1`, they are listed. When NAME has no files itself, the packages below it are listed.
+  name of Go. When several packages declare it, as with `package v1`, they are listed. When NAME has no files itself, the
+  packages below it are listed.
 - Tests in `package shop_test` are a package of their own, `example.org/shop_test`. The directory has both.
 - `outline` begins with the package: `package scheduler (k8s.io/kubernetes/pkg/scheduler)`. It has no such line where
   the directory is the only name.
@@ -111,10 +112,12 @@ where the syntax allows nothing else. Where it leaves a doubt, the name is a use
   the default value and the type of a Python parameter, the first `in` of a comprehension.
 - A field, a type, a module, and what stands before `::` in Rust are never locals, and neither is a called name in C, which
   can be a macro. The short forms `{ size }` in JavaScript and `Job { size }` in Rust use the field as well.
+- In C++, a variable in the condition of an `if` is of that `if`, `for (auto items : items)` and `[size = size]` read the outer
+  name, and `a::size` is never a local.
 - `var` in JavaScript is of the function, or without one of the file.
 - Where the parser found an error, no name is a local. So is the last name in `container_of(work, struct job, work)`: no
   C function takes a type as an argument, and `typeof(*job)` is one. The same holds for a last argument that repeats an
-  earlier one, as in `list_for_each_entry(job, list, list)`.
+  earlier one in a macro such as `list_for_each_entry(job, list, list)`.
 
 Not known: a field that a class inside of a function inherits, when a variable of that function has its name.
 
@@ -131,13 +134,16 @@ in JavaScript and C none does, since they name files.
   `DEVICE_ATTR_RO(...)`. For the parser these are calls.
 - Python fields that only `self.name = ...` declares; JavaScript properties that are no functions. Their uses are found.
 - The names in a Rust format string, as in `"{name}"`.
+- Python takes `é` as one letter and `é` as a letter with an accent for the same name; here they are two.
+- `await using x = ...` in TypeScript and JavaScript: `x` is shown as a use, and not known as a variable.
+- C++: conversions such as `operator bool`, and that a member is private. The qualified name of `void Shop::open()` that
+  is defined outside of its class has no namespace: `Shop.open`.
 - Go files with `new(expression)`: the grammar does not know it yet and skips a part. In Kubernetes that is 257 of
   18,390 files.
 - What the parser skips in a file with an error. Half of the C files of Linux have one, nearly always a macro that is
   no C by itself; the parser goes on behind it. `outline` says so.
 - Anything in a file over 2 MB, a binary one, or one that the parser cannot handle in time. When nothing is
   found, the answer has the number of such files.
-- `.h` files are read as C, also those of C++.
 
 ## Files
 
@@ -211,6 +217,8 @@ The captures of a query:
 | `@top` | a declaration that is never local |
 | `@scope`, `@param`, `@local` | where local names end; a parameter; the name of a local. In a `@scope.whole` a name counts from the beginning |
 | `@after`, `@outside` | a local that is declared in it counts only after it; a part of a scope where its names do not count |
+| `@assigned` | a pattern that is assigned to: its names are uses |
+| `@members` | the body of a type: a scope, but its names are declarations and no locals |
 | `@global`, `@nonlocal` | the name is not of this scope, but of the file, or of the scope around it |
 | `@hoisted`, `@function` | locals that are declared in it count in the whole `@function` |
 | `@doubt`, `@use` | no name in it is a local; a use, whatever else the name is |
@@ -261,7 +269,8 @@ were added, to within the noise of the measurement.
 
 Each further grammar, compiled alone for macOS arm64 with `-Os`: Go 0.21 MB, JavaScript 0.41 MB, Python 0.45 MB,
 Rust 1.11 MB. The first three take the macOS binary from 5.15 to 6.29 MB, and Rust to 7.48 MB.
-TypeScript is two grammars, for `.ts` and `.tsx`: 2.85 MB, and a binary of 10.37 MB. A parser table packs to about a
+TypeScript is two grammars, for `.ts` and `.tsx`: 2.85 MB, and a binary of 10.37 MB. C++ takes
+3.44 MB, and the binary 13.84 MB. A parser table packs to about a
 tenth in the download.
 The start of redvig and `rg` take the same time with the larger binary.
 
@@ -287,12 +296,23 @@ variables.
   variants, and declarations in functions.
 - TypeScript (Keycloak, 1,076 files): 5,823 in both. Only ctags: local variables, parameters, imports, and
   misread words, such as `_000` of `15_000`. Only redvig: fields of types, methods in objects, and constructors.
+- C++, without counting parameters and `using` names. Abseil, 889 files: 23,108 in both, 615 only in ctags, of them 272
+  functions and 210 prototypes, many of them conversions or near a macro; 6 classes. RocksDB, 1,430 files: 59,064 in both,
+  732 only in ctags, of them 618 prototypes.
 - JavaScript, 195 files, was only read through: ctags lists each property of an object, and many of the files are
   minified.
 - C, only ctags: 3,520 "prototypes", in the sample calls of macros like `EXPORT_SYMBOL_GPL(...)`; 306 functions,
   mostly made by macros like `SYSCALL_DEFINE5`; the rest is near a macro that the parser cannot read, and real: 191
   variables, 121 enumerators, 73 macros, 62 members, and 36 others. Only redvig: declarations behind attributes
   and macros, and wrong ones, where a macro looks like a type or a name (`__maybe_unused`).
+
+## C++
+
+- A `.h` file is C++ when a line begins as only C++ can: `namespace`, `template <`, `class X`, `public:`, `using X =`. In Linux
+  that is so for 8 of 27,355 headers, and in Abseil for 361 of 390; the others have macros alone, and are read as C.
+- The parser does not see macros in three places where the grammar has none, and would lose the declaration:
+  `class SHOP_API Shop {`, `SHOP_NAMESPACE_BEGIN` before a declaration, and `int size GUARDED_BY(lock);`. They are blanks for
+  the parser, and still uses of the macro. Without this, 78 classes and 261 namespaces of Abseil were missing; now 6 and 1.
 
 ## Corrections to the first proposal
 

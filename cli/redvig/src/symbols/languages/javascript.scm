@@ -22,16 +22,17 @@
 (variable_declarator
   name: (identifier) @name.function
   value: [(arrow_function body: (_) @body) (function_expression body: (_) @body) (generator_function body: (_) @body)])
-(variable_declarator name: [
-  (identifier) @name.variable
-  (object_pattern [
-    (shorthand_property_identifier_pattern) @name.variable
-    (pair_pattern value: (identifier) @name.variable)
-    (object_assignment_pattern left: (shorthand_property_identifier_pattern) @name.variable)
-    (rest_pattern (identifier) @name.variable)
-  ])
-  (array_pattern (identifier) @name.variable)
-]) @def
+(variable_declarator) @def
+(variable_declarator name: (identifier) @name.variable)
+; In a pattern, at any depth: a variable, a parameter, or in `({ size } = shop)` what is there already.
+(shorthand_property_identifier_pattern) @use
+(shorthand_property_identifier_pattern) @name.variable
+(pair_pattern value: (identifier) @name.variable)
+(array_pattern (identifier) @name.variable)
+(rest_pattern (identifier) @name.variable)
+(assignment_pattern left: (identifier) @name.variable)
+(assignment_expression left: [(object_pattern) (array_pattern)] @assigned)
+(for_in_statement !kind left: [(object_pattern) (array_pattern)] @assigned)
 (variable_declarator value: [(object) (array)] @body)
 ; `Shop.open = function`, `Shop.prototype.sell = () =>`, `exports.close = function`, `module.exports.close = function`
 ((assignment_expression left: (member_expression object: (identifier) @owner property: (property_identifier) @name.method) right: [(arrow_function body: (_) @body) (function_expression body: (_) @body)]) @def
@@ -62,15 +63,7 @@
 (method_definition body: (_) @function)
 (class_static_block body: (_) @function)
 (function_expression name: (identifier) @local)
-(formal_parameters [
-  (identifier) @local
-  (assignment_pattern left: (identifier) @local)
-  (rest_pattern (identifier) @local)
-])
-; It names a property too.
-(shorthand_property_identifier_pattern) @use
-(shorthand_property_identifier_pattern) @local
-(pair_pattern value: (identifier) @local)
+(formal_parameters (identifier) @local)
 (arrow_function parameter: (identifier) @local)
 (catch_clause parameter: (identifier) @local)
 (for_in_statement kind: _ left: (identifier) @local)

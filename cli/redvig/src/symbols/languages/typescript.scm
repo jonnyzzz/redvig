@@ -20,12 +20,17 @@
 (abstract_class_declaration (decorator) @annotation)
 (interface_declaration name: (type_identifier) @name.interface body: (_) @body) @def
 (enum_declaration name: (identifier) @name.enum body: (_) @body) @def
-(enum_body name: (property_identifier) @def @name.constant)
-(enum_assignment name: (property_identifier) @name.constant) @def
+(enum_body name: [(property_identifier) @def @name.constant (string (string_fragment) @def @name.constant)])
+(enum_assignment name: [(property_identifier) @name.constant (string (string_fragment) @name.constant)]) @def
 (type_alias_declaration name: (type_identifier) @name.type) @def
 (type_alias_declaration value: (object_type) @body)
 (internal_module name: [(identifier) @name.module (nested_identifier property: (property_identifier) @name.module)]) @def
 (module name: [(identifier) @name.module (nested_identifier property: (property_identifier) @name.module) (string (string_fragment) @name.module)]) @def
+; `namespace N.M`: `N` is one as well.
+(internal_module name: (nested_identifier object: [
+  (identifier) @def.outer @name.module
+  (member_expression object: (identifier) @def.outer @name.module property: (property_identifier) @def.outer @name.module)
+]))
 (internal_module body: (_) @body)
 (module body: (_) @body)
 
@@ -63,16 +68,17 @@
 (variable_declarator
   name: (identifier) @name.function
   value: [(arrow_function body: (_) @body) (function_expression body: (_) @body) (generator_function body: (_) @body)])
-(variable_declarator name: [
-  (identifier) @name.variable
-  (object_pattern [
-    (shorthand_property_identifier_pattern) @name.variable
-    (pair_pattern value: (identifier) @name.variable)
-    (object_assignment_pattern left: (shorthand_property_identifier_pattern) @name.variable)
-    (rest_pattern (identifier) @name.variable)
-  ])
-  (array_pattern (identifier) @name.variable)
-]) @def
+(variable_declarator) @def
+(variable_declarator name: (identifier) @name.variable)
+; In a pattern, at any depth: a variable, a parameter, or in `({ size } = shop)` what is there already.
+(shorthand_property_identifier_pattern) @use
+(shorthand_property_identifier_pattern) @name.variable
+(pair_pattern value: (identifier) @name.variable)
+(array_pattern (identifier) @name.variable)
+(rest_pattern (identifier) @name.variable)
+(assignment_pattern left: (identifier) @name.variable)
+(assignment_expression left: [(object_pattern) (array_pattern)] @assigned)
+(for_in_statement !kind left: [(object_pattern) (array_pattern)] @assigned)
 (variable_declarator value: [(object) (array)] @body)
 ; `Shop.open = function`, `Shop.prototype.sell = () =>`, `exports.close = function`, `module.exports.close = function`
 ((assignment_expression left: (member_expression object: (identifier) @owner property: (property_identifier) @name.method) right: [(arrow_function body: (_) @body) (function_expression body: (_) @body)]) @def
@@ -116,15 +122,13 @@
 (method_definition body: (_) @function)
 (class_static_block body: (_) @function)
 (function_expression name: (identifier) @local)
-(required_parameter pattern: [(identifier) @local (rest_pattern (identifier) @local)])
+(required_parameter pattern: (identifier) @local)
 (optional_parameter pattern: (identifier) @local)
 [(required_parameter name: (identifier) @ignore) (optional_parameter name: (identifier) @ignore)]
 (index_signature name: (identifier) @ignore)
+; `import('./s').Deep<Shape>` is an error to the grammar, with a parameter in it.
+(ERROR (type_parameters (type_parameter name: (type_identifier) @type.member)))
 (type_parameter name: (type_identifier) @ignore)
-; It names a property too.
-(shorthand_property_identifier_pattern) @use
-(shorthand_property_identifier_pattern) @local
-(pair_pattern value: (identifier) @local)
 (arrow_function parameter: (identifier) @local)
 (catch_clause parameter: (identifier) @local)
 (for_in_statement kind: _ left: (identifier) @local)

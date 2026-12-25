@@ -385,6 +385,21 @@ fn def_follows_the_imports_of_each_language() {
     assert_eq!(def(app, "Tax ="), ["ts/types.d.ts [imported]", "ts/other/shop.ts [elsewhere]"]);
     assert_eq!(names(&repo.same(&["symbols", "-t", "typescript", "^(till|tax)$"])), ["tax", "Shop.till"]);
 
+    // A `.h` with a class is C++, and C++ uses the functions of C.
+    repo.write("cpp/include/till/till.h", "#pragma once\nnamespace till {\nclass Till {\n public:\n  void ring(int times);\n  int size;\n};\n}\n");
+    repo.write("cpp/include/till/bell.h", "int bell_ring(int times);\n");
+    repo.write("cpp/src/till.cc", "#include \"till/till.h\"\nnamespace till {\nvoid Till::ring(int times) {}\n}\n");
+    repo.write("cpp/src/bell.c", "#include <till/bell.h>\nint bell_ring(int times) { return times; }\n");
+    repo.write("cpp/src/main.cpp", "#include <till/till.h>\n#include <till/bell.h>\nint main() {\n  till::Till t;\n  t.ring(t.size + bell_ring(2));\n}\n");
+    repo.write("cpp/other/ring.h", "void ring(void);\nint size;\n");
+    let main = "cpp/src/main.cpp";
+    // The definition before the declaration, and no function: it is called with `t.`.
+    assert_eq!(def(main, "ring(t"), ["cpp/src/till.cc [imported]", "cpp/include/till/till.h [imported]"]);
+    assert_eq!(def(main, "size +"), ["cpp/include/till/till.h [imported]", "c/include/shop/list.h [elsewhere]"]);
+    assert_eq!(def(main, "bell_ring"), ["cpp/src/bell.c [imported]", "cpp/include/till/bell.h [imported]"]);
+    assert_eq!(names(&repo.same(&["symbols", "-t", "cpp", "^(ring|size)$"])), ["till.Till.ring", "till.Till.size", "Till.ring"]);
+    assert_eq!(names(&repo.same(&["symbols", "-t", "c", "^(ring|size)$"])), ["list.size", "ring", "size"]);
+
     repo.write("rs/app/src/main.rs", "use crate::shop::Shop;\nuse big_store::disk::{self, save};\nuse crate::Root;\nuse std::disk::load;\nmod shop;\nstruct Root;\nfn main() { Shop::open(save(Root)); load() }\n");
     repo.write("rs/app/src/shop/mod.rs", "use super::Root;\nuse self::inner::deep;\nmod inner;\npub struct Shop;\nimpl Shop { pub fn open(_: Root) { deep() } }\n");
     repo.write("rs/app/src/shop/inner.rs", "use super::Shop;\npub fn deep() -> Shop { Shop }\n");
@@ -510,6 +525,13 @@ fn no_use_is_taken_for_a_local() {
         ("macro.c", "min", "2 3", "#define min(a, b) ((a) < (b) ? (a) : (b))\nint f(int a) { int min = min(a, 1); return min; }\n#undef min /* gone */\n"),
         ("package.go", "shape", "3 4 5 2", "package a\nimport \"example.org/shape\"\nfunc f(shape shape.Circle) {}\nvar x shape.T\nfunc g() { shape.New() }\n"),
         ("case.py", "json", "1 4", "import json\ndef m(v):\n    match v:\n        case json.X: return 1\n"),
+        ("pointer.c", "size", "5 7", "int size;\nint f(void (*of)(int size), int a) {\n\tint (*g)(int size) = a;\n\tint *h(int size);\n\treturn size; }\nint k(void (*of)(int size)) {\n\treturn size; }\n"),
+        ("prototype.cpp", "size", "6 7", "struct Shop {\n  Shop(int size);\n  void set(int size);\n  Shop &with(int size);\n  template <class T> void add(int size);\n  int a() { return size; }\n  int b = size;\n  int size; };\n"),
+        ("friend.cpp", "size", "4", "class Shop {\n  friend int size = 1;\n  int size;\n  int a() { return size; } };\n"),
+        ("vexing.cpp", "limit", "2 3 4 5", "void f(int count) {\n  Generator<V> g(count * limit);\n  Rows &r(count & limit);\n  const Row &last(count.limit());\n  use(limit);\n}\n"),
+        ("macros.cpp", "absl_nonnull", "1 2", "bool f(std::string* absl_nonnull out, int size);\nconst char* absl_nonnull g(int size);\n"),
+        ("bound.cpp", "ABSL_BOUND", "1 1", "int f(const T& v ABSL_BOUND, View size ABSL_BOUND) { return v + size; }\n"),
+        ("twice.c", "size", "", "int f(int size) { return g(a, size, size); }\n"),
         // Several in one call, not only the first.
         ("macro_members.rs", "size", "2 3 4 5 5 5", "fn f(job: Job, run: Run, size: u32) {\n    println!(\"{} {}\", job.at, job.size);\n    assert_eq!(run.job.size, size);\n    assert_eq!(run.job().size, [size][..size].len());\n    vec![(job.size, job.at), (a::b, a::size), Job { at: 1, size: size }];\n}\n"),
         ("typeof.c", "work", "1 1", "void f(void *work) { struct job *j = container_of(work, typeof(*j), work); }\n"),
@@ -538,10 +560,28 @@ fn no_use_is_taken_for_a_local() {
         ("type.ts", "Shop", "1 1 2", "function f(Shop: Shop, b: Shop.Item) { return Shop; }\nfunction g(Shop: number, b: Array<Shop>) { return Shop; }\n"),
         ("space.ts", "shape", "1", "function f(shape: shape.Circle) { return shape; }\n"),
         ("error.ts", "size", "2", "function f(size: number) {\n  @@ size ##;\n}\n"),
+        // C++
+        ("own.cpp", "size", "3 5", "int size;\nint f(int size) {\n  struct Own { int size = 3; int g() { return size; } };\n  return size; }\nint g() { return size; }\n"),
+        ("range.cpp", "items", "2", "std::vector<Item> items;\nvoid f() { for (auto items : items) { use(items); } }\n"),
+        ("capture.cpp", "size", "2", "int size;\nauto f = [n = size](int size) { return n + size; };\n"),
+        ("condition.cpp", "size", "4 6", "int size;\nvoid f() {\n  if (int size = g()) { h(size); }\n  h(size);\n  while (auto size = g()) { h(size); }\n  h(size);\n}\n"),
+        ("scope.cpp", "size", "1 1 2 3 3", "int f(int size) { return a::size + a::b::size + size; }\nint g(int size) { return size(size); }\nint h(size::Item size) { return ::size; }\n"),
+        ("init.cpp", "size", "2 3", "struct Job { int size;\n  Job(int size) : size(size) {}\n  void set(int size) { this->size = size; } };\n"),
+        ("extern.cc", "total", "3 4", "int total;\nint f() {\n\textern int total;\n\treturn total;\n}\n"),
+        ("field.cc", "work", "2 2 3", "struct job { int work; };\nvoid f(void *work) { struct job *j = container_of(work, struct job, work); }\nvoid g(void *work) { j->work = work; }\n"),
+        ("macro.cc", "min", "2 3", "#define min(a, b) ((a) < (b) ? (a) : (b))\nint f(int a) { int min = min(a, 1); return min; }\n#undef min\n"),
+        // Patterns: an assignment to one declares nothing.
+        ("assigned.js", "size", "3 4 5 6", "let size = 1, b;\nfunction f(o) {\n  ({ size } = o);\n  [size, b] = o;\n  [b, { c: size }] = o;\n  return size;\n}\n"),
+        ("assigned.ts", "size", "3 4 5 6", "let size = 1, b;\nfunction f(o) {\n  ({ size } = o);\n  [size, b] = o;\n  [b, { c: size }] = o;\n  return size;\n}\n"),
+        ("patterns.js", "value", "", "function f({ x, ...value }) { return value; }\nconst g = ([key, value]) => value;\nconst h = ([a, { c: [value = 1] }]) => value;\nfunction i(z) { const { a: [value] } = z; return value; }\n"),
+        ("patterns.ts", "value", "", "function f({ x, ...value }) { return value; }\nconst g = ([key, value]) => value;\nconst h = ([a, { c: [value = 1] }]) => value;\nfunction i(z) { const { a: [value] } = z; return value; }\n"),
+        ("deep.ts", "Shape", "1 2", "type A = import('./s').Deep<Shape>;\ntype B = import('./s').Deep<Shape, C>;\n"),
     ] {
         repo.write(path, text);
         let answer = if lines.is_empty() { String::new() } else { repo.same(&["refs", name, path]) };
-        assert_eq!(repo.run(&["refs", name, path]).status.code(), Some(i32::from(lines.is_empty())), "{path}");
+        if repo.run(&["refs", name, path]).status.code() != Some(i32::from(lines.is_empty())) {
+            wrong.push(format!("{path}: refs {name} finds something only when it must not"));
+        }
         let line = |l: &str| l.strip_prefix(path)?.strip_prefix(':')?.split(':').next().map(String::from);
         let found = answer.lines().filter_map(line).collect::<Vec<_>>().join(" ");
         if found != lines {
@@ -737,6 +777,48 @@ fn only_regular_files_are_read() {
     assert_eq!(check("a pipe became a file").lines().count(), 1);
     let mut server = Server::new(&repo);
     assert_eq!(server.call(&["symbols", "Later"]).0.lines().count(), 1);
+}
+
+/// Names in unusual places are declarations too.
+#[test]
+fn deep_names_are_declared() {
+    let repo = Repo::new("deep");
+    let text = "const { des, tr: [uc, { v: deep = 1 }], ...rest } = z;\n";
+    repo.write("deep/a.js", text);
+    repo.write("deep/a.ts", &format!("{text}enum E {{ 'B-c' = 1, 'D' }}\nnamespace N.M.K {{ export const inner = 1; }}\n"));
+    assert_eq!(names(&repo.same(&["symbols", "", "deep/a.js"])), ["des", "uc", "deep", "rest"]);
+    let ts = ["des", "uc", "deep", "rest", "E", "E.B-c", "E.D", "N", "M", "K", "K.inner"];
+    assert_eq!(names(&repo.same(&["symbols", "", "deep/a.ts"])), ts);
+    repo.write("deep/a.cpp", "class SHOP_API_ [[nodiscard]] Shop : public Base {\n  int size_;\n  friend int limit = 1;\n};\n");
+    assert_eq!(names(&repo.same(&["symbols", "", "deep/a.cpp"])), ["Shop", "Shop.size_", "Shop.limit"]);
+    // No macro of a parameter, although it stands behind two words.
+    repo.write("deep/b.cpp", "enum class Level {\n  // The first one\n  LEVEL_ONE,\n  LEVEL_TWO, };\n");
+    assert_eq!(names(&repo.same(&["symbols", "", "deep/b.cpp"])), ["Level", "Level.LEVEL_ONE", "Level.LEVEL_TWO"]);
+}
+
+/// As in `rg -t`.
+#[test]
+fn a_language_has_short_names() {
+    let repo = Repo::new("types");
+    for (path, text, names) in [
+        ("a.ts", "class Shop {}", &["ts", "tsx", "typescript"][..]),
+        ("b.js", "class Shop {}", &["js", "jsx", "javascript"]),
+        ("c.py", "class Shop: pass", &["py", "python"]),
+        ("d.rs", "struct Shop;", &["rs", "rust"]),
+        ("e.go", "package a\ntype Shop struct{}", &["go", "golang"]),
+        ("F.java", "class Shop {}", &["java"]),
+        ("g.c", "struct Shop { int a; };", &["c"]),
+        ("h.cpp", "class Shop {};", &["cpp", "c++"]),
+    ] {
+        repo.write(&format!("types/{path}"), &format!("{text}\n"));
+        for name in names {
+            let found = repo.same(&["symbols", "-t", name, "^Shop$", "types"]);
+            assert!(found.starts_with(&format!("types/{path}:")) && found.lines().count() == 1, "{name}: {found}");
+        }
+    }
+    let unknown = repo.run(&["refs", "-t", "cobol", "Shop"]);
+    let message = String::from_utf8(unknown.stderr).unwrap();
+    assert!(message.contains("unknown language cobol; known are java, c, go (golang), python (py), javascript (js, jsx)"), "{message}");
 }
 
 /// Where a name is in the table does not matter.

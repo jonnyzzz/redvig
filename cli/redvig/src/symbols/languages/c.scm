@@ -37,6 +37,25 @@
   (for_statement)
 ] @scope
 
+; The names in a prototype, or in the type of a function pointer, are of these brackets alone.
+(declaration declarator: [
+  (function_declarator parameters: (_) @scope)
+  (pointer_declarator declarator: (function_declarator parameters: (_) @scope))
+  (pointer_declarator declarator: (pointer_declarator declarator: (function_declarator parameters: (_) @scope)))
+  (init_declarator declarator: (function_declarator parameters: (_) @scope))
+  (init_declarator declarator: (pointer_declarator declarator: (function_declarator parameters: (_) @scope)))
+])
+(field_declaration declarator: [
+  (function_declarator parameters: (_) @scope)
+  (pointer_declarator declarator: (function_declarator parameters: (_) @scope))
+  (pointer_declarator declarator: (pointer_declarator declarator: (function_declarator parameters: (_) @scope)))
+])
+(parameter_declaration declarator: [
+  (function_declarator parameters: (_) @scope)
+  (pointer_declarator declarator: (function_declarator parameters: (_) @scope))
+  (pointer_declarator declarator: (pointer_declarator declarator: (function_declarator parameters: (_) @scope)))
+])
+
 ; A macro can have the name of a variable: `min = min(a, b)`.
 (call_expression function: (identifier) @call.member)
 (call_expression function: (field_expression field: (field_identifier) @call.member))
@@ -50,8 +69,8 @@
 (argument_list (ERROR)) @doubt
 ((argument_list (call_expression function: (identifier) @_typeof)) @doubt (#any-of? @_typeof "typeof" "__typeof__" "__typeof" "typeof_member"))
 ; `list_for_each_entry(node, head, node)`, and with `&list, list`: twice the same name.
-((argument_list (identifier) @_same (identifier) @other.member .) (#eq? @_same @other.member))
-((argument_list (pointer_expression argument: (identifier) @_same) (identifier) @other.member .) (#eq? @_same @other.member))
+((call_expression function: (identifier) @_each arguments: (argument_list [(identifier) @_same (pointer_expression argument: (identifier) @_same)] (identifier) @other.member .))
+  (#match? @_each "each|entry") (#eq? @_same @other.member))
 (macro_type_specifier (ERROR)) @doubt
 (ERROR) @doubt
 ((identifier) @ignore (#any-of? @ignore "struct" "union" "enum"))

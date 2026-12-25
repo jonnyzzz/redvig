@@ -251,9 +251,10 @@ cc_library(
     srcs = %s,
     hdrs = glob(["src/**/*.h", "include/**/*.h"], allow_empty = True),
     textual_hdrs = %s,
+    # Optimized in the tests too: without that, each process spends seconds on the queries of a large grammar.
     copts = select({
-        "@platforms//os:windows": ["/std:c11", "/utf-8", "/w"],
-        "//conditions:default": ["-std=c11", "-w", "-fvisibility=hidden"],
+        "@platforms//os:windows": ["/std:c11", "/utf-8", "/w", "/O2"],
+        "//conditions:default": ["-std=c11", "-w", "-fvisibility=hidden", "-O2"],
     }),
     features = ["static_link_msvcrt"],
     includes = ["include", "src", "src/wasm", "typescript/src"],
@@ -287,6 +288,7 @@ crate.annotation(
     )
     for grammar in [
         "tree-sitter-c",
+        "tree-sitter-cpp",
         "tree-sitter-go",
         "tree-sitter-java",
         "tree-sitter-javascript",

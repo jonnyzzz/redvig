@@ -3,6 +3,7 @@
 //! The query of a language marks nodes; this turns the marks, in the order of
 //! the text, into records. It holds no rules about any single language.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::ops::{ControlFlow, Range};
 use std::time::{Duration, Instant};
@@ -12,8 +13,8 @@ use tree_sitter::{ParseOptions, ParseState, Parser, QueryCursor, QueryCursorOpti
 use super::languages::{Capture, LANGUAGES};
 use super::table::{Kind, NONE, RefKind};
 
-/// Raise it when this file reads the same source in another way.
-pub const VERSION: u32 = 4;
+/// Raise it when this file, or the macros in languages.rs, read the same source in another way.
+pub const VERSION: u32 = 5;
 
 /// Larger files are generated tables: 59 of the 65 489 C files of Linux, with a
 /// quarter of all its bytes.
@@ -106,7 +107,15 @@ impl Extractor {
     }
 
     fn parse_in_time(&mut self, language: usize, text: &[u8]) -> Option<Parsed> {
-        let compiled = LANGUAGES.get(language)?.compiled()?;
+        let language = LANGUAGES.get(language)?;
+        let compiled = language.compiled()?;
+        let hidden = language.hidden(text);
+        let source = text;
+        let mut seen = Cow::Borrowed(text);
+        for range in &hidden {
+            seen.to_mut()[range.clone()].iter_mut().filter(|b| **b != b'\n').for_each(|b| *b = b' ');
+        }
+        let text = &seen[..];
         let end = Instant::now() + TIME + TIME_PER_BYTE * text.len() as u32;
         let go_on = || if Instant::now() > end { ControlFlow::Break(()) } else { ControlFlow::Continue(()) };
         self.parser.set_language(&compiled.language).ok()?;
@@ -127,6 +136,10 @@ impl Extractor {
                 let end = if text[start..end].contains(&b'\n') { end } else { start + text[start..end].trim_ascii_end().len() };
                 // The parser makes up a missing name: it has no text.
                 if let Some(what) = compiled.captures[c.index as usize].filter(|_| start < end) {
+                    // One name is one line of the table; `operator` can stand apart from its sign.
+                    if matches!(what, Capture::Name(_) | Capture::Ref(..)) && text[start..end].contains(&b'\n') {
+                        continue;
+                    }
                     self.marks.push((start, std::cmp::Reverse(end), m.pattern_index, what));
                 }
             }
@@ -135,9 +148,21 @@ impl Extractor {
         if go_on().is_break() {
             return None;
         }
+        // What was hidden is still a use of these names.
+        let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+        for range in hidden {
+            let mut at = range.start;
+            for name in source[range].split_inclusive(|b| !word(*b)) {
+                let end = at + name.iter().take_while(|b| word(**b)).count();
+                if end > at && !source[at].is_ascii_digit() {
+                    self.marks.push((at, std::cmp::Reverse(end), usize::MAX, Capture::Ref(RefKind::Other, true)));
+                }
+                at += name.len();
+            }
+        }
         let partial = tree.root_node().has_error() || self.cursor.did_exceed_match_limit();
         self.marks.sort_by_key(|m| (m.0, m.1, m.2));
-        Some(read(&self.marks, text, partial))
+        Some(read(&self.marks, source, partial))
     }
 }
 
@@ -170,7 +195,7 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
         let parent = def.map_or(NONE, |d| d as u32);
         // The scope around the first `i` regions.
         let scope_of = |i: usize| {
-            let scope = open[..i].iter().rev().find(|r| matches!(r.kind, Capture::Scope(_)));
+            let scope = open[..i].iter().rev().find(|r| matches!(r.kind, Capture::Scope(_) | Capture::Members));
             scope.map(|r| (r.start, r.end))
         };
         if matches!(capture, Capture::Name(_) | Capture::Local | Capture::Ref(..) | Capture::Ignore) {
@@ -182,11 +207,12 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
         let block = if innermost(|k| k == Capture::Hoisted).is_some() {
             innermost(|k| k == Capture::Function)
         } else {
-            innermost(|k| matches!(k, Capture::Scope(_)))
+            innermost(|k| matches!(k, Capture::Scope(_) | Capture::Members)).filter(|r| r.kind != Capture::Members)
         };
         let mut local = |name: Range<usize>| {
             // Outside of all scopes, other files can use it.
-            let Some(scope) = block.or(innermost(|k| k == Capture::Param)) else {
+            let assigned = innermost(|k| matches!(k, Capture::Assigned | Capture::Scope(_))).is_some_and(|r| r.kind == Capture::Assigned);
+            let Some(scope) = block.filter(|_| !assigned).or(innermost(|k| k == Capture::Param)) else {
                 return refs.push((Ref { name, kind: RefKind::Other, parent }, false));
             };
             let after = innermost(|k| matches!(k, Capture::After | Capture::Scope(_))).filter(|r| r.kind == Capture::After);
@@ -210,13 +236,17 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
                 foreign.extend(scope.map(|s| (s, *capture == Capture::Global)));
             }
             Capture::Use => refs.push((Ref { name: start..end, kind: RefKind::Other, parent }, true)),
-            Capture::Param | Capture::Scope(_) | Capture::After | Capture::Hoisted | Capture::Function | Capture::Parts | Capture::Doubt | Capture::Skip => open.push(Region { start, end, kind: *capture, decl: 0 }),
+            Capture::Param | Capture::Scope(_) | Capture::Members | Capture::Assigned | Capture::After | Capture::Hoisted | Capture::Function | Capture::Parts | Capture::Doubt | Capture::Skip => open.push(Region { start, end, kind: *capture, decl: 0 }),
             Capture::Name(kind) => {
                 let region = innermost(|k| matches!(k, Capture::Def | Capture::Param));
                 let Some(Region { kind: Capture::Def, decl, .. }) = region else {
                     local(start..end);
                     continue;
                 };
+                if innermost(|k| matches!(k, Capture::Assigned | Capture::Scope(_) | Capture::Def)).is_some_and(|r| r.kind == Capture::Assigned) {
+                    local(start..end);
+                    continue;
+                }
                 // A variable in a block is not a declaration that others can use.
                 if *kind == Kind::Variable && block.is_some() {
                     local(start..end);
@@ -436,6 +466,7 @@ mod tests {
             sample!("rust", "rs"),
             sample!("typescript", "ts"),
             sample!("typescript-tsx", "tsx"),
+            sample!("cpp", "cc"),
         ];
         assert!(samples.iter().map(|s| s.0.split('-').next().unwrap()).eq(LANGUAGES.iter().map(|l| l.name)));
         let mut wrong = String::new();
