@@ -319,6 +319,12 @@ class Site(unittest.TestCase):
             def log_message(self, *args):
                 pass
 
+            def do_GET(self):
+                # Cloudflare, in front of redvig.dev, refuses Python by its default name.
+                if self.headers["User-Agent"].startswith("Python-urllib"):
+                    return self.send_error(403)
+                super().do_GET()
+
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), lambda *a: Handler(*a, directory=f"{tmp}/site"))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
