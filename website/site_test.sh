@@ -50,7 +50,7 @@ if [ -e "$site/install.sh.sig" ] || [ -e "$site/install.ps1.sig" ]; then
   "$redvig" verify-script "$site/install.ps1" >/dev/null || fail 'install.ps1.sig does not verify'
 fi
 
-for page in index.html search/index.html pricing/index.html plugin-testing/index.html; do
+for page in index.html search/index.html languages/index.html pricing/index.html plugin-testing/index.html; do
   test -s "$site/$page" || fail "missing page $page"
 done
 test "$(cat "$site/CNAME")" = redvig.dev || fail 'CNAME is not redvig.dev'
@@ -74,6 +74,22 @@ for command in rg grep find ls cat head tail sed wc index; do
 done
 grep -qF 'https://github.com/jonnyzzz/redvig/tree/main/benchmarks/search' "$site/search/index.html" ||
   fail 'search/ does not link the benchmark'
+
+for command in refs def symbols code outline package; do
+  grep -qF "<code>$command</code>" "$site/index.html" || fail "index.html does not list $command"
+done
+# The languages: what redvig knows, and what is only planned.
+for language in Java Kotlin C C++ Go Python JavaScript TypeScript Rust; do
+  grep -qF "<li>$language</li>" "$site/languages/index.html" || fail "languages/ does not list $language"
+done
+grep -qF '<li>COBOL</li>' "$site/languages/index.html" && fail 'languages/ says that the syntax of COBOL works'
+grep -q 'Planned next:.*COBOL' "$site/languages/index.html" || fail 'languages/ does not say that COBOL is planned'
+# Pricing: three cards, the server that does not exist yet, and the contact address.
+for id in plan-personal plan-team plan-enterprise shared-index; do
+  grep -qE "id=\"?$id\"?[ >]" "$site/pricing/index.html" || fail "pricing/ has no $id"
+done
+grep -q 'In development' "$site/pricing/index.html" || fail 'pricing/ does not say that the shared index is in development'
+grep -qF 'mailto:poc@redvig.dev' "$site/pricing/index.html" || fail 'pricing/ has no contact address'
 
 # Support for the author: on both pages, and in the footer of every page.
 for page in index.html search/index.html pricing/index.html plugin-testing/index.html; do

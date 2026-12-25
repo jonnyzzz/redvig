@@ -1,0 +1,31 @@
+{{ define "main" }}
+{{- $l := hugo.Data.languages }}
+    <section class="pricing-hero wrap" aria-labelledby="languages-title">
+      <h1 id="languages-title">Languages, and what redvig <span class="underlined">knows</span> of them.</h1>
+      <p>Text search works in every text file. In nine languages redvig also reads the syntax, so your agent can ask for a declaration, its uses, or a shape of code.</p>
+    </section>
+    <section class="commands wrap" aria-labelledby="symbols-title">
+      <div>
+        <h2 id="symbols-title">Syntax and text, today.</h2>
+        <p>The commands <code>def</code>, <code>refs</code>, <code>symbols</code>, <code>outline</code>, <code>package</code>, and <code>code</code> work in these languages.</p>
+        <p>redvig reads the syntax and the imports. It does not run a compiler: when two declarations share a name, it shows both and says so.</p>
+      </div>
+      <ul class="languages">
+        {{- range $l.symbols }}
+        <li>{{ . }}</li>
+        {{- end }}
+      </ul>
+    </section>
+    <section class="commands wrap" aria-labelledby="text-title">
+      <div>
+        <h2 id="text-title">Text search, today.</h2>
+        <p>Large companies have a lot of code in these languages and technologies. In those that are not in the list above, your agent gets the indexed <code>rg</code>, <code>grep</code>, and <code>find</code>, without the syntax commands.</p>
+        <p><strong>Planned next:</strong> the syntax of {{ delimit $l.planned ", " }}. Do you need another one? <a href="https://github.com/jonnyzzz/redvig/issues">Tell us in an issue</a>.</p>
+      </div>
+      <dl class="command-list">
+        {{- range $l.groups }}
+        <div><dt>{{ .name }}</dt><dd>{{ .text }}</dd></div>
+        {{- end }}
+      </dl>
+    </section>
+{{ end }}

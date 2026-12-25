@@ -2,8 +2,8 @@
     <section class="hero wrap" aria-labelledby="hero-title">
       <div>
         <h1 id="hero-title">Give your<br class="hero-break"> coding agent<br class="hero-break"> a <span class="underlined">real IDE.</span></h1>
-        <p>Use any coding agent with any model provider or subscription you already have. redvig gives it fast search across your whole repository, and lets it use your own JetBrains IDE, for example to rename a class everywhere at once.</p>
-        <p class="hero-next">The IDE part is new and tested only with IntelliJ IDEA on Linux so far. <a href="#workflows">What it does today</a></p>
+        <p>Use any coding agent with any model provider or subscription you already have. redvig gives it fast search across your whole repository, shows it where a name is declared and used, and lets it work in your own JetBrains IDE, for example to rename a class everywhere at once.</p>
+        <p class="hero-next">The IDE part is new, and tested with IntelliJ IDEA on Linux so far. <a href="#workflows">What it does today</a></p>
         <div class="hero-actions">
           <a class="button button-primary" href="#install">Install for free <span aria-hidden="true">↓</span></a>
           <a class="button" href="https://github.com/jonnyzzz/redvig">Open-source core <span aria-hidden="true">↗</span></a>
@@ -48,6 +48,32 @@
       </div>
       <a class="more" href="{{ "search/" | relURL }}">How search works, and where it gains less ↘</a>
     </section>
+    <section class="workflows ide wrap" id="code" aria-labelledby="code-title">
+      <h2 id="code-title">It finds code, not only text.</h2>
+      <p class="section-lede">Your agent asks who uses a method, and gets the uses with the code around them, instead of every line that has the word.</p>
+      <div class="ide-layout">
+        <dl class="command-list">
+          <div><dt><code>refs</code></dt><dd>The uses of a name: calls, types, imports, and implementations.</dd></div>
+          <div><dt><code>def</code></dt><dd>Where a name is declared, by the imports of the file that uses it.</dd></div>
+          <div><dt><code>symbols</code></dt><dd>Declarations by a regex, a glob, or initials: <code>UsProv</code> finds <code>UserProvider</code>.</dd></div>
+          <div><dt><code>code</code></dt><dd>Code of a shape, such as <code>catch ($E) { }</code>, also over several lines.</dd></div>
+          <div><dt><code>outline</code></dt><dd>The declarations of a file, so that the agent reads only the part it needs.</dd></div>
+          <div><dt><code>package</code></dt><dd>The files of a package, and what they import.</dd></div>
+        </dl>
+        <figure class="example">
+          <div class="example-head"><span>Who implements UserProvider?</span><span>Keycloak</span></div>
+          <pre><code>redvig refs -k inherit UserProvider</code></pre>
+          <ol class="trace">
+            <li><span>JpaUserProvider</span><code>JpaUserProvider.java:103</code></li>
+            <li><span>UserCache</span><code>UserCache.java:30</code></li>
+            <li><span>UserStorageManager</span><code>UserStorageManager.java:97</code></li>
+          </ol>
+          <figcaption>Its answer, shortened: the real one has the full paths and the source lines.</figcaption>
+        </figure>
+      </div>
+      <p class="ide-status">For {{ delimit hugo.Data.languages.symbols ", " ", and " }}. redvig reads the syntax, not the types: when several declarations share a name, it says so. Uses inside C macros are not found.</p>
+      <a class="more" href="{{ "languages/" | relURL }}">All languages, and what works in each ↘</a>
+    </section>
     <section class="workflows ide wrap" id="workflows" aria-labelledby="workflow-title">
       <h2 id="workflow-title">Your own IDE, open to your agent.</h2>
       <p class="section-lede">redvig connects your agent to the JetBrains IDE you already use. It does not replace it. The agent asks for a rename, and the IDE does it, on your open project. Under the hood, the agent writes a short Kotlin script, and redvig runs it in the IDE.</p>
@@ -56,6 +82,9 @@
           <dl class="command-list">
             <div><dt><code>ide install</code></dt><dd>Put the redvig plugin into your installed IDEs. They load it at their next start.</dd></div>
             <div><dt><code>ide list</code></dt><dd>Show the running IDEs and their open projects.</dd></div>
+            <div><dt><code>ide guide</code></dt><dd>Print guides with tested code for the agent: refactorings, inspections, tests, the debugger.</dd></div>
+            <div><dt><code>ide screenshot</code></dt><dd>Show the agent a window of the IDE.</dd></div>
+            <div><dt><code>ide download</code></dt><dd>Download an IDE from JetBrains, if you have none.</dd></div>
             <div><dt><code>ide run</code></dt><dd>Compile Kotlin and run it in the IDE. Agents call it through the <code>ide</code> MCP tool.</dd></div>
           </dl>
           <pre><code>redvig ide install
@@ -77,10 +106,9 @@ redvig ide run -e 'println("hello " + project.name)'</code></pre>
       <div class="workflow-grid">
         <article><h3>Find the right symbol</h3><p>Resolve declarations and follow their references across modules using the IDE’s project model.</p></article>
         <article><h3>Change code structurally</h3><p>Run typed refactors through the IDE. Its inspections are part of the same API.</p></article>
-        <article><h3>Check it by running it</h3><p>The API also reaches the IDE’s debugger and run configurations. We have not tested this part yet.</p></article>
+        <article><h3>Check it by running it</h3><p>Build the project, run its tests, and stop in the debugger to read the values.</p></article>
       </div>
-      <p class="ide-status"><strong>Tested so far:</strong> IntelliJ IDEA 2026.1 and 2026.3.2 on Linux, including a rename. Other JetBrains IDEs, macOS, and Windows are not tested yet.</p>
-      <p class="ide-status"><strong>Still in development:</strong> screenshots, guides for agents, and downloading an IDE.</p>
+      <p class="ide-status"><strong>Tested so far:</strong> IntelliJ IDEA 2026.1 and 2026.3.2 on Linux, with a rename, a build, tests, and a debugger session. The plugin is not yet tested in other JetBrains IDEs, on macOS, or on Windows.</p>
     </section>
     <section class="install-band" id="editions" aria-labelledby="editions-title">
       <div class="wrap install-layout">
@@ -90,7 +118,7 @@ redvig ide run -e 'println("hello " + project.name)'</code></pre>
         </div>
         <ul class="edition-strip">
           <li><span><strong>Personal</strong> Free. Try it on your own projects.</span><a href="#install">Install ↑</a></li>
-          <li><span><strong>Enterprise</strong> Tuned to your agents, IDEs, and providers.</span><a href="mailto:poc@redvig.dev?subject=redvig%20enterprise">Call us ↗</a></li>
+          <li><span><strong>Enterprise</strong> Tuned to your setup. In development: one index for all your agents and people.</span><a href="mailto:poc@redvig.dev?subject=redvig%20enterprise">Call us ↗</a></li>
         </ul>
       </div>
     </section>

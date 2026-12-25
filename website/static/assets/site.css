@@ -158,3 +158,14 @@ pre { margin: 0; padding: 12px 14px; border-radius: 5px; background: var(--soft)
 .coffee .plan-actions { margin-top: 0; }
 .button-coffee, .button-coffee:hover { color: var(--ink); background: #FFD54A; border-color: #FFD54A; }
 .button-coffee:hover { background: #FFC61A; border-color: #FFC61A; }
+.languages { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.languages li { padding: 9px 15px; border: 1px solid #CFC1B5; border-radius: 5px; background: #FFFDF9; font-size: 18px; font-weight: 700; }
+.commands p a { color: var(--action); }
+.example pre { margin: 0; border-radius: 0; background: none; border-bottom: 1px solid var(--line); }
+.questions { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 24px; padding-block: 40px; border-top: 1px solid var(--line); }
+.questions h2 { font-size: clamp(30px, 3.4vw, 48px); letter-spacing: -.02em; line-height: 1.08; }
+.questions details { border-bottom: 1px solid var(--line); }
+.questions summary { padding: 14px 0; font-weight: 700; cursor: pointer; }
+.questions details p { padding-bottom: 16px; color: var(--muted); }
+.questions a { color: var(--action); }
+@media (max-width: 890px) { .questions { grid-template-columns: minmax(0, 1fr); } }
