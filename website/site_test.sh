@@ -116,6 +116,12 @@ find "$site" -name '*.html' | while read -r file; do
 done
 grep -qE 'href="?/privacy/#usage' "$site/index.html" || fail 'index.html does not link the usage event'
 
+# A page asks no other site for anything until the reader follows a link.
+if grep -rhoE '<(img|script|iframe|video|audio|source)[^>]* src="?(https?:)?//[^" >]*' "$site" --include='*.html' | grep -v '//redvig.dev/'; then
+  fail 'a page loads something from another site'
+fi
+grep -qF '60,000 bytes' "$site/search/index.html" || fail 'search/ does not tell the limit of an MCP answer'
+
 # Every served font needs its OFL text beside it and a /licenses file that records its exact SHA-256.
 if command -v sha256sum >/dev/null 2>&1; then sha() { sha256sum "$1" | cut -d' ' -f1; }
 else sha() { shasum -a 256 "$1" | cut -d' ' -f1; }; fi
