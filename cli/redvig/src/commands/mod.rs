@@ -49,6 +49,10 @@ JetBrains IDEs, also as an MCP tool:
   redvig ide open DIR       open a project in a running IDE
   redvig ide windows        list the IDE windows; also: ide screenshot, ide input
 
+Privacy: a release of redvig mcp reports at most once a week that it is in use, with a random ID.
+  Off: DO_NOT_TRACK=1, REDVIG_NO_TELEMETRY=1, or the file ~/.redvig/no-telemetry
+  https://redvig.dev/privacy/
+
 Exit codes:
   0                         success
   1                         runtime failure
@@ -99,6 +103,9 @@ pub fn run(
                 let _ = write!(stderr, "{USAGE}");
                 let _ = stderr.flush();
                 return 2;
+            }
+            if let Ok(user) = home::user_home_dir() {
+                crate::telemetry::start(user.join(home::HOME_DIR));
             }
             let version = version::version();
             let updates = home::user_home_dir().ok().zip(crate::updater::Config::load());

@@ -1,0 +1,87 @@
+{{ define "main" }}
+    <section class="pricing-hero wrap" aria-labelledby="privacy-title">
+      <h1 id="privacy-title">Privacy</h1>
+      <p>Your code stays on your machine, unless your agent sends it to its model. At most once a week, redvig tells us that it is in use. You can turn that off.</p>
+    </section>
+    <article class="policy wrap">
+      <p>December 25, 2026</p>
+
+      <h2 id="responsible">Who is responsible</h2>
+      <p>Eugene Petrenko. For anything about your data, write to <a href="mailto:poc@redvig.dev">poc@redvig.dev</a>. The postal address is in the <a href="https://jonnyzzz.com/impressum/">Impressum</a>.</p>
+
+      <h2 id="local">What stays on your machine</h2>
+      <p>redvig works on your machine. We have no server that gets your code, your searches, or their results.</p>
+      <ul>
+        <li><strong>The index.</strong> The first search in a Git repository makes an index in <code>~/.redvig/index</code>. It has copies of the text of your files, also of hidden files and of files that you have not added to Git. Only files that an ignore file leaves out, such as <code>.gitignore</code>, and the <code>.git</code> directory are not in it. So if a file with secrets, such as <code>.env</code>, is not ignored, the index has a copy of it.</li>
+        <li><strong>Deleting the index.</strong> Run <code>redvig index clear</code> in a repository. It deletes the copies. It keeps empty lock files, and a small file named <code>root</code> with the path of the repository. To delete everything for all repositories, end your agent sessions and delete <code>~/.redvig/index</code>. The next search makes a new index, unless <code>REDVIG_NO_INDEX=1</code> is set for redvig.</li>
+        <li><strong>Other files in <code>~/.redvig</code>.</strong> redvig itself, the logs of its updates, the IDEs that you downloaded with <code>redvig ide download</code>, and a file <code>ide/&lt;pid&gt;.json</code> for each running IDE with the plugin, which says which IDE it is and how redvig reaches it.</li>
+        <li><strong>Screenshots.</strong> A screenshot of an IDE can be saved as a file, in the place you name or in the directory for temporary files. redvig prints its path and does not delete it.</li>
+        <li><strong>What your agent sees.</strong> What a command returns goes to the agent that asked: lines of code, paths, text from the IDE, screenshots. Your agent can send it to its model provider. Their terms apply to that. We don't get it.</li>
+      </ul>
+
+      <h2 id="usage">The weekly usage event</h2>
+      <p>We want to know how many people use redvig, and which versions and systems. So <code>redvig mcp</code>, the server that your agent starts, sends one event, <code>redvig_active</code>, at most once in 7 days. This is all of it:</p>
+<pre><code>{
+  "api_key": "phc_IPtbjwwy9YIGg0YNHNxYBePijvTvHEcKAjohah6obYW",
+  "event": "redvig_active",
+  "distinct_id": "7f3c1b52-9d0e-4c7a-8a46-2f1d5b0c9e83",
+  "properties": {
+    "version": "0.8.1-g0123456789ab",
+    "platform": "macos-arm64",
+    "days": 5,
+    "$process_person_profile": false,
+    "$geoip_disable": true
+  }
+}</code></pre>
+      <ul>
+        <li><code>api_key</code> names our project at PostHog. It is the same for everybody.</li>
+        <li><code>distinct_id</code> is a random ID of your installation. It is not made from your computer, name, or network. It stays the same from week to week, so that we count you once.</li>
+        <li><code>version</code> and <code>platform</code> are the version of redvig, and your operating system and processor type.</li>
+        <li><code>days</code> is the number of days on which redvig was started since the last event, from 1 to 7.</li>
+        <li><code>$process_person_profile</code> and <code>$geoip_disable</code> ask PostHog not to make a profile of a person, and not to look up a place.</li>
+      </ul>
+      <p>The event has no code, paths, repository names, searches, commands, or error texts, and no names of your agent, IDE, computer, or user.</p>
+      <p>redvig sends nothing on the first day you use it, in CI, or in a container that it recognizes. Other commands than <code>redvig mcp</code> send nothing. Versions up to 0.7.1 don't have this event.</p>
+      <p><strong>Where it goes.</strong> To <a href="https://posthog.com/privacy">PostHog</a>, which stores it for us in the USA. As with every request on the internet, PostHog's server gets your IP address with it. Our project is set to discard that address, so it is not stored with the event.</p>
+      <p><strong>How long.</strong> PostHog deletes events after the <a href="https://posthog.com/docs/data/events-retention">retention period</a> of our plan there. You can ask us to delete yours earlier.</p>
+
+      <h2 id="off">How to turn it off</h2>
+      <p>Any one of these is enough. redvig then sends no event, and makes no ID:</p>
+      <ul>
+        <li>Create the file <code>~/.redvig/no-telemetry</code>. This always works.</li>
+        <li>Set the environment variable <code>REDVIG_NO_TELEMETRY=1</code>.</li>
+        <li>Set <code>DO_NOT_TRACK=1</code>, which other tools know too.</li>
+      </ul>
+      <p>Some agents pass only a few environment variables to the servers they start. If you use a variable, set it in the MCP configuration of your agent.</p>
+      <p>The ID is in <code>~/.redvig/telemetry/state.json</code>. Turning the event off keeps an ID that is already there. Delete the directory <code>~/.redvig/telemetry</code> to remove it.</p>
+
+      <h2 id="updates">Installing and updates</h2>
+      <p>The install command downloads a script from redvig.dev, and the script downloads redvig from GitHub. While <code>redvig mcp</code> runs, a release of redvig looks for a new version on redvig.dev every few hours, and installs it from GitHub. These requests carry no ID and no version. redvig.dev and GitHub get your IP address with them.</p>
+      <p>To turn updates off, create the file <code>~/.redvig/no-update</code>, or set <code>REDVIG_NO_UPDATE=1</code>. This is a separate switch: it does not turn off the usage event, and the other way round.</p>
+
+      <h2 id="ide">JetBrains IDEs</h2>
+      <p>The redvig plugin makes no network connections of its own, and opens no network port. It talks to redvig over a local socket. Code that your agent runs in the IDE can do what the IDE can do, and that includes the network.</p>
+      <p><code>redvig ide download</code> gets the list of releases and the IDE from JetBrains, and only when you or your agent run it. JetBrains gets your IP address and the name of the product. What the IDE itself sends is between you and JetBrains, under <a href="https://www.jetbrains.com/legal/docs/privacy/privacy/">their privacy policy</a>.</p>
+
+      <h2 id="website">This website</h2>
+      <p>We have no analytics here and set no cookies. The fonts and pictures come from this site.</p>
+      <ul>
+        <li>GitHub Pages hosts the site, and Cloudflare delivers it. Both get your IP address and what your browser says about itself. Cloudflare adds a small script that hides email addresses from robots, and asks your browser to report failed connections to it.</li>
+        <li>The pages load nothing from other sites. YouTube, Stripe, and GitHub are only links: they get a request when you follow one.</li>
+      </ul>
+
+      <h2 id="contact">When you write to us or support us</h2>
+      <ul>
+        <li><strong>Email.</strong> When you write to poc@redvig.dev, we use your address and message to answer you.</li>
+        <li><strong>GitHub issues.</strong> They are public. Check what you paste: code, paths, and screenshots too.</li>
+        <li><strong>A coffee or a sponsorship.</strong> Stripe takes the payment for a coffee. We see your email address and billing details there, and not your full card number. GitHub takes the payment for GitHub Sponsors. Their privacy policies apply.</li>
+      </ul>
+
+      <h2 id="rights">Your rights</h2>
+      <p>If you are in the EU, you can ask us for access to your data, for its correction or deletion, to restrict its use, or for a copy to take elsewhere. You can object to its use. You can also complain to the data protection authority where you live. Everybody else can ask us for the same.</p>
+      <p>Write to <a href="mailto:poc@redvig.dev">poc@redvig.dev</a>. We know an installation only by its random ID, so for the usage event, send us the <code>id</code> from <code>~/.redvig/telemetry/state.json</code>. Copy it before you delete the file. Without it we cannot find your events.</p>
+
+      <h2 id="changes">Changes</h2>
+      <p>If redvig is to send anything more, we change this page first, and the date at its top. <a href="https://github.com/jonnyzzz/redvig/commits/main/website/layouts/privacy.html">Every earlier version is on GitHub</a>, and so is <a href="https://github.com/jonnyzzz/redvig/blob/main/cli/redvig/src/telemetry.rs">the code that sends the event</a>.</p>
+    </article>
+{{ end }}

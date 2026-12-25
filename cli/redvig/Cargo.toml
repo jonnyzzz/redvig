@@ -43,7 +43,8 @@ tree-sitter-typescript = "=0.23.2"
 
 [features]
 # Test-only: the updater reads its URL, keys, and timings from
-# REDVIG_TEST_UPDATE_*, and `ide download` its server from REDVIG_TEST_IDE_*
+# REDVIG_TEST_UPDATE_*, `ide download` its server from REDVIG_TEST_IDE_*, and
+# the usage event its server from REDVIG_TEST_TELEMETRY_*
 # (specs/distribution/test-strategy.md). Never shipped.
 update-fixture = []
 

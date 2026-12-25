@@ -173,8 +173,9 @@ rust_binary(
 )
 
 # The same code as an updater under test: its URL, keys, and timings come from
-# REDVIG_TEST_UPDATE_* (specs/distribution/test-strategy.md). Never shipped;
-# //dist/install:update_end_to_end checks that :redvig has none of those names.
+# REDVIG_TEST_UPDATE_* (specs/distribution/test-strategy.md), and the server of the
+# usage event from REDVIG_TEST_TELEMETRY_*. Never shipped;
+# //cli:telemetry_end_to_end checks that :redvig has no REDVIG_TEST_* name.
 rust_binary(
     name = "redvig_update_fixture",
     testonly = True,
@@ -207,6 +208,35 @@ sh_test(
     # The disk images of macOS and `open` do not work in a sandbox.
     local = True,
     env_inherit = ["PATH"],
+    target_compatible_with = select({
+        "@platforms//os:osx": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
+# The weekly usage event, to a local HTTPS server (specs/cli/telemetry.md). The policy and the spec have to
+# show the event that this test receives.
+sh_test(
+    name = "telemetry_end_to_end",
+    srcs = ["tests/telemetry_e2e.sh"],
+    args = [
+        "$(location :redvig_update_fixture)",
+        "$(location :redvig)",
+        "$(location tests/telemetry_e2e.py)",
+        "$(location //website:layouts/privacy.html)",
+        "$(location //:specs/cli/telemetry.md)",
+    ],
+    data = [
+        "tests/telemetry_e2e.py",
+        ":redvig",
+        ":redvig_update_fixture",
+        "//:specs/cli/telemetry.md",
+        "//website:layouts/privacy.html",
+    ],
+    env_inherit = ["PATH"],
+    # It needs the network of this computer, and `ps`.
+    local = True,
     target_compatible_with = select({
         "@platforms//os:osx": [],
         "@platforms//os:linux": [],

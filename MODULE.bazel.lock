@@ -539,7 +539,7 @@
           "REPO_MAPPING:rules_rust+,rules_rust rules_rust+",
           "FILE:@@//cli/Cargo.lock 89c57b8bfc8851e4eecb4acf0325dd6d3788c9db0b1f25830abc8234627bb6c8",
           "FILE:@@//cli/Cargo.toml fcc6d1f1c96b4e519fabf4926fa488d278b07f860e925147cc70ecf7a4ef692c",
-          "FILE:@@//cli/redvig/Cargo.toml 7ffeee51e8f1fd52bc99590e0f8b8cd01e1782cdfdfb0f727ed5bed87cdcd794",
+          "FILE:@@//cli/redvig/Cargo.toml 1fccf312f7e604fa068251dd47f8a87d13978378f2774c213a50377e8691495f",
           "FILE:@@//cli/installgen/Cargo.toml 1d9a86bb3fb6bc2f2bc1b67fd1a6bfae9e58efa62d4c2b4036e59ac96f9b2989",
           "FILE:@@//cli/testing/Cargo.toml 89b15bc8cada0962f1cc3616e77ac63ba2af757336caccf412bd310ca9954ab9"
         ],

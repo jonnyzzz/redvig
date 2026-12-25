@@ -18,6 +18,9 @@ Auto-update is off when any of these applies:
 - `REDVIG_NO_UPDATE` is `1`, `true`, `yes`, or `on`, ignoring case.
 - The running binary is a development build, lacks the updater, or has no recorded installer ID.
 
+The weekly usage event has its own switches ([../cli/telemetry.md](../cli/telemetry.md)): turning updates off does
+not turn it off, nor the reverse.
+
 Check the off switches before each network request and before starting the installer.
 
 ## Session ID

@@ -12,6 +12,7 @@ mod path_windows;
 mod script;
 mod sshsig;
 mod symbols;
+mod telemetry;
 mod tools;
 mod updater;
 mod version;

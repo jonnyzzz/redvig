@@ -52,6 +52,8 @@ The server uses newline-delimited JSON-RPC 2.0 over stdio. Stdout carries only M
   `ide download` stops and deletes what it has.
 - `ping` → `{}`.
 
+A release also sends one small usage event, at most once a week, and never waits for it: [telemetry.md](telemetry.md).
+
 Accept `notifications/initialized` silently. No notification receives a response. An
 unknown method on a request with an ID gets `-32601`. The process exits `0` on clean stdin EOF.
 Agent registration is a later PR. See
@@ -78,7 +80,7 @@ with no argument at all is a missing-argument usage error: the usage text on std
 
 ## `redvig --help` and unknown commands
 
-Usage text is short: the command list, one line per command, and the exit-code rules. An unknown
+Usage text is short: the command list, one line per command, the usage event with its off switches, and the exit-code rules. An unknown
 command prints that usage text on stderr and exits `2`. There is no crash path for a bad command, a
 usage error, or an unknown argument.
 
