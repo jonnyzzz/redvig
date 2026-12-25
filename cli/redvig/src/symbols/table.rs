@@ -18,6 +18,7 @@
 //! of the text; an `end` is the place after the last record, and the previous
 //! record has the first. Offsets are bytes in the source file.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io;
 use std::ops::Range;
@@ -113,7 +114,7 @@ impl Kind {
 
 /// Collects the files of a table, in order.
 pub struct Builder<'a> {
-    names: HashMap<&'a [u8], u32>,
+    names: HashMap<Cow<'a, [u8]>, u32>,
     /// The records, with names numbered as they came.
     words: [Vec<u32>; 6],
     /// Name, and the two words.
@@ -125,9 +126,9 @@ impl<'a> Builder<'a> {
         Builder { names: HashMap::new(), words: Default::default(), refs: Vec::new() }
     }
 
-    fn name(&mut self, text: &'a [u8]) -> u32 {
+    fn name(&mut self, text: impl Into<Cow<'a, [u8]>>) -> u32 {
         let next = self.names.len() as u32;
-        *self.names.entry(text).or_insert(next)
+        *self.names.entry(text.into()).or_insert(next)
     }
 
     /// Adds a file. `language` is `None` for one that is no source file, and
@@ -143,7 +144,11 @@ impl<'a> Builder<'a> {
             for d in &p.decls {
                 let name = self.name(&text[d.name.clone()]);
                 let parent = match &d.owner {
-                    Some(owner) => OWNER | self.name(&text[owner.clone()]),
+                    // With all that is around it: `acme::shop::Till` for `void Till::ring()` in a namespace.
+                    Some(owner) => match p.around(text, d) {
+                        all if all.len() > 1 => OWNER | self.name(all.join(&b"::"[..])),
+                        _ => OWNER | self.name(&text[owner.clone()]),
+                    },
                     None if d.parent == NONE => NONE,
                     None => first + d.parent,
                 };
@@ -171,7 +176,7 @@ impl<'a> Builder<'a> {
     }
 
     pub fn encode(mut self) -> Vec<u8> {
-        let mut sorted: Vec<(&[u8], u32)> = self.names.iter().map(|(t, n)| (*t, *n)).collect();
+        let mut sorted: Vec<(&[u8], u32)> = self.names.iter().map(|(t, n)| (&t[..], *n)).collect();
         sorted.sort_unstable();
         let mut place = vec![0; sorted.len()];
         sorted.iter().enumerate().for_each(|(new, (_, old))| place[*old as usize] = new as u32);

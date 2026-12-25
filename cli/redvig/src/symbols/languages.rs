@@ -101,7 +101,8 @@ pub enum Capture {
     Annotation,
     Private,
     /// The type that a declaration outside of it belongs to, as in `func (s *Shop) Open()`.
-    Owner,
+    /// `true` for `a::b::c`, where the last name is that of the declaration.
+    Owner(bool),
     // Names.
     Name(Kind),
     Local,
@@ -114,6 +115,14 @@ pub enum Capture {
     Path(bool),
     Static,
     Wildcard,
+    /// An import of one name; one inside of another adds to its path.
+    Bind,
+    /// From which module.
+    BindFrom,
+    /// What it is called there.
+    BindItem,
+    /// What it is called here, if that differs, or for a whole module.
+    BindName,
     // References.
     /// `true` for a name that cannot be a local variable.
     Ref(super::table::RefKind, bool),
@@ -220,7 +229,8 @@ fn capture(name: &str) -> Option<Capture> {
         "body" => Capture::Body,
         "annotation" => Capture::Annotation,
         "private" => Capture::Private,
-        "owner" => Capture::Owner,
+        "owner" => Capture::Owner(false),
+        "owners" => Capture::Owner(true),
         "assigned" => Capture::Assigned,
         "members" => Capture::Members,
         "outside" => Capture::Outside,
@@ -236,6 +246,10 @@ fn capture(name: &str) -> Option<Capture> {
         "part" => Capture::Ref(RefKind::Path, true),
         "package" => Capture::Package,
         "path" => Capture::Path(member),
+        "bind" => Capture::Bind,
+        "bind.from" => Capture::BindFrom,
+        "bind.item" => Capture::BindItem,
+        "bind.name" => Capture::BindName,
         "static" => Capture::Static,
         "wildcard" => Capture::Wildcard,
         "ignore" => Capture::Ignore,

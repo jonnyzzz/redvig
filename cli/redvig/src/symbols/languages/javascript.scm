@@ -76,3 +76,12 @@
 (statement_identifier) @ignore
 (ERROR) @doubt
 (identifier) @other
+
+; What each import makes a name mean.
+(import_statement source: (string (string_fragment) @bind.from)) @bind
+(import_clause (identifier) @bind @bind.item)
+(import_specifier name: (identifier) @bind.item) @bind
+(import_specifier alias: (identifier) @bind.name)
+(namespace_import (identifier) @bind @bind.name)
+((variable_declarator name: (identifier) @bind.name value: (call_expression function: (identifier) @_require arguments: (arguments . (string (string_fragment) @bind.from) .))) @bind
+  (#eq? @_require "require"))

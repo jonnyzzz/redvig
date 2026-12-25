@@ -87,3 +87,7 @@
 [(blank_identifier) (label_name)] @ignore
 (ERROR) @doubt
 (identifier) @other
+
+; What each import makes a name mean.
+(import_spec !name path: (interpreted_string_literal (interpreted_string_literal_content) @bind.from @bind.name)) @bind
+(import_spec name: (package_identifier) @bind.name path: (interpreted_string_literal (interpreted_string_literal_content) @bind.from)) @bind

@@ -397,7 +397,7 @@ fn def_follows_the_imports_of_each_language() {
     assert_eq!(def(main, "ring(t"), ["cpp/src/till.cc [imported]", "cpp/include/till/till.h [imported]"]);
     assert_eq!(def(main, "size +"), ["cpp/include/till/till.h [imported]", "c/include/shop/list.h [elsewhere]"]);
     assert_eq!(def(main, "bell_ring"), ["cpp/src/bell.c [imported]", "cpp/include/till/bell.h [imported]"]);
-    assert_eq!(names(&repo.same(&["symbols", "-t", "cpp", "^(ring|size)$"])), ["till.Till.ring", "till.Till.size", "Till.ring"]);
+    assert_eq!(names(&repo.same(&["symbols", "-t", "cpp", "^(ring|size)$"])), ["till.Till.ring", "till.Till.size", "till.Till.ring"]);
     assert_eq!(names(&repo.same(&["symbols", "-t", "c", "^(ring|size)$"])), ["list.size", "ring", "size"]);
 
     repo.write("rs/app/src/main.rs", "use crate::shop::Shop;\nuse big_store::disk::{self, save};\nuse crate::Root;\nuse std::disk::load;\nmod shop;\nstruct Root;\nfn main() { Shop::open(save(Root)); load() }\n");
@@ -409,10 +409,11 @@ fn def_follows_the_imports_of_each_language() {
     // The directory has another name than the crate.
     repo.write("rs/warehouse/Cargo.toml", "[package]\nname = \"big-store\"\n");
     let main = "rs/app/src/main.rs";
-    // `disk` is imported, and with it all that is in it.
-    assert_eq!(def(main, "Shop::open"), ["rs/app/src/shop/mod.rs [imported]", "rs/warehouse/src/disk.rs [imported]"]);
+    // `disk` is imported too, but `Shop` comes from `crate::shop`.
+    assert_eq!(def(main, "Shop::open"), ["rs/app/src/shop/mod.rs [imported]", "rs/warehouse/src/disk.rs [elsewhere]"]);
     assert_eq!(def(main, "save(Root)"), ["rs/warehouse/src/disk.rs [imported]", "rs/warehouse/src/lib.rs [elsewhere]"]);
-    assert_eq!(def(main, "load() }"), ["rs/warehouse/src/disk.rs [imported]"]);
+    // `std::disk` is not the `disk` of this repository.
+    assert_eq!(def(main, "load() }"), ["rs/warehouse/src/disk.rs [elsewhere]"]);
     assert_eq!(def("rs/app/src/shop/inner.rs", "Shop {"), ["rs/app/src/shop/mod.rs [imported]", "rs/warehouse/src/disk.rs [elsewhere]"]);
     assert_eq!(def("rs/app/src/shop/mod.rs", "deep() }"), ["rs/app/src/shop/inner.rs [imported]", "rs/warehouse/src/lib.rs [elsewhere]"]);
     assert_eq!(def("rs/app/src/shop/mod.rs", "Root) {"), ["rs/app/src/main.rs [imported]", "rs/warehouse/src/lib.rs [elsewhere]"]);
@@ -428,6 +429,94 @@ fn def_follows_the_imports_of_each_language() {
     }
     assert_eq!(repo.same(&["refs", "#bell"]).lines().count(), 2);
     assert_eq!(repo.same(&["package", "-t", "go"]), "go/lib/errors: 1 file\ngo/other: 1 file\ngo/pkg/store: 1 file\ngo/shop: 2 files\n");
+}
+
+/// The first line of `def` for a place, and the candidates without their text.
+fn believed(repo: &Repo, file: &str, text: &str) -> (String, Vec<String>) {
+    let out = repo.same(&["def", &repo.place(file, text)]);
+    let (head, rest) = out.split_once('\n').unwrap();
+    let tag = |l: &str| format!("{}{}", l.split(": ").next().unwrap(), l.rfind(" [").map_or("", |i| &l[i..]));
+    (head.to_string(), rest.lines().map(tag).collect())
+}
+
+/// What an import names decides, and what it contradicts is never offered as the declaration.
+#[test]
+fn def_believes_the_import() {
+    let repo = Repo::new("believe");
+    let def = |file: &str, text: &str| believed(&repo, file, text);
+    // An alias leads to the name that it stands for.
+    repo.write("py/m.py", "def real_name(): pass\ndef close(): pass\nclass Till:\n    def close(self): pass\n");
+    repo.write("py/other.py", "def nick(): pass\nclass Till:\n    def close(self): pass\n");
+    repo.write("py/use.py", "from .m import real_name as nick, close\nfrom . import m as store\nimport os.path as far\nnick(); close(); store.real_name(); far()\n");
+    let real = ["py/m.py:1 [imported]"];
+    for text in ["nick,", "nick(", "real_name as", "real_name("] {
+        assert_eq!(def("py/use.py", text).1, real, "{text}");
+    }
+    assert_eq!(def("py/use.py", "nick(").0, "1 candidate by the name real_name, which is nick here");
+    // A method is not what `from m import close` names.
+    assert_eq!(def("py/use.py", "close()").1, ["py/m.py:2 [imported]"]);
+    // One of them at a time: each uses the declarations of the other.
+    for e in ["js", "ts"] {
+        let repo = Repo::new(&format!("believe-{e}"));
+        let def = |file: &str, text: &str| believed(&repo, file, text);
+        repo.write(&format!("{e}/m.{e}"), "export function real() {}\nexport const open = 1;\n");
+        repo.write(&format!("{e}/other.{e}"), "export function nick() {}\nexport class Till { open() {} real() {} }\nexport function real() {}\n");
+        repo.write(&format!("{e}/use.{e}"), &format!("import {{ real as nick, open }} from './m.{e}';\nimport * as all from './m.{e}';\nimport {{ gone }} from './m.{e}';\nnick(); use(open); all.real(); gone();\n"));
+        repo.write(&format!("{e}/far.{e}"), "export function gone() {}\n");
+        let (file, m, other, far) = (format!("{e}/use.{e}"), format!("{e}/m.{e}"), format!("{e}/other.{e}"), format!("{e}/far.{e}"));
+        assert_eq!(def(&file, "nick(").1, [format!("{m}:1 [imported]"), format!("{other}:3 [same package]")]);
+        assert_eq!(def(&file, "open)").1, [format!("{m}:2 [imported]")]);
+        assert_eq!(def(&file, "real(").1[0], format!("{m}:1 [imported]"));
+        let (head, rest) = def(&file, "gone()");
+        assert_eq!(head, format!("no declaration of gone found in ./m.{e}, which is imported here; 1 other by this name"));
+        assert_eq!(rest, [format!("{far}:1 [same package]")]);
+    }
+    // The package before the name decides. Both are imported.
+    repo.write("go/go.mod", "module example.org/go\n");
+    repo.write("go/labels/labels.go", "package labels\ntype Set map[string]string\nconst Unknown = 1\n");
+    repo.write("go/fields/fields.go", "package fields\ntype Set map[string]string\ntype Unknown int\n");
+    repo.write("go/use/use.go", "package use\nimport (\n\t\"example.org/go/fields\"\n\tl \"example.org/go/labels\"\n\t\"errors\"\n)\nvar a l.Set // one\nvar b fields.Set // two\nvar c = new(l.Unknown)\nvar d = errors.Lost()\n");
+    repo.write("go/lost/lost.go", "package lost\nfunc Lost() {}\n");
+    assert_eq!(def("go/use/use.go", "Set // one").1, ["go/labels/labels.go:2 [imported]", "go/fields/fields.go:2 [elsewhere]"]);
+    assert_eq!(def("go/use/use.go", "Set // two").1, ["go/fields/fields.go:2 [imported]", "go/labels/labels.go:2 [elsewhere]"]);
+    // `new` takes a value too.
+    assert_eq!(def("go/use/use.go", "Unknown)").1, ["go/labels/labels.go:3 [imported]", "go/fields/fields.go:3 [elsewhere]"]);
+    assert_eq!(def("go/use/use.go", "Lost()").0, "no declaration of Lost found in errors, which is imported here; 1 other by this name");
+    // Also before the one of this file.
+    repo.write("go/own/own.go", "package own\nimport \"example.org/go/labels\"\ntype Set struct{}\nvar a labels.Set // one\n");
+    assert_eq!(def("go/own/own.go", "Set // one").1, ["go/labels/labels.go:2 [imported]", "go/own/own.go:3 [same file]", "go/fields/fields.go:2 [elsewhere]"]);
+    // What a macro declares is not found.
+    repo.write("rs/Cargo.toml", "[package]\nname = \"rs\"\n");
+    repo.write("rs/src/lib.rs", "mod report;\nmod daemon;\nmod call;\n");
+    repo.write("rs/src/report.rs", "wire! { pub enum Status { Done } }\npub struct Real;\npub fn make() {}\n");
+    repo.write("rs/src/daemon.rs", "pub struct Status;\npub struct Nick;\npub fn make() {}\n");
+    repo.write("rs/src/call.rs", "use crate::report::Status;\nuse crate::{report::{Real as Nick, make}, daemon};\nfn f(s: Status) -> Nick { make(); daemon::make(); crate::report::make() }\n");
+    let (head, rest) = def("rs/src/call.rs", "Status)");
+    assert_eq!(head, "no declaration of Status found in crate::report, which is imported here; 1 other by this name");
+    assert_eq!(rest, ["rs/src/daemon.rs:1 [same package]"]);
+    assert_eq!(def("rs/src/call.rs", "Nick {").1, ["rs/src/report.rs:2 [imported]"]);
+    assert_eq!(def("rs/src/call.rs", "make(); d").1, ["rs/src/report.rs:3 [imported]", "rs/src/daemon.rs:3 [same package]"]);
+    assert_eq!(def("rs/src/call.rs", "make(); c").1, ["rs/src/daemon.rs:3 [imported]", "rs/src/report.rs:3 [same package]"]);
+    assert_eq!(def("rs/src/call.rs", "make() }").1, ["rs/src/report.rs:3 [imported]", "rs/src/daemon.rs:3 [same package]"]);
+    // The same in Java, for a class of the JDK.
+    repo.write("java/other/List.java", "package other;\nclass List {}\n");
+    repo.write("java/use/Use.java", "package use;\nimport java.util.List;\nclass Use { List list; }\n");
+    assert_eq!(def("java/use/Use.java", "List list").0, "no declaration of List found in java.util, which is imported here; 1 other by this name");
+}
+
+/// The namespaces are part of a name in C++, wherever it is declared.
+#[test]
+fn namespaces_are_in_the_names() {
+    let repo = Repo::new("namespaces");
+    repo.write("box.hpp", "namespace acme::shop {\nclass Box { void run(); };\n}\nnamespace acme { namespace shop { namespace {\nint hidden;\n} } }\nnamespace a::b::c { int deep; }\n");
+    repo.write("box.cpp", "namespace acme::shop {\nvoid Box::run() {}\n}\n");
+    repo.write("other.cpp", "class Box {};\n");
+    assert_eq!(names(&repo.same(&["symbols", "^(Box|run|hidden|deep)$"])), ["acme.shop.Box.run", "acme.shop.Box", "acme.shop.Box.run", "acme.shop.hidden", "a.b.c.deep", "Box"]);
+    for name in ["acme::shop::Box", "shop::Box", "acme.shop.Box"] {
+        assert_eq!(repo.same(&["def", name]), "1 candidate by the name ".to_string() + name + "\nbox.hpp:2: class acme.shop.Box: class Box\n");
+    }
+    assert_eq!(repo.same(&["def", "acme::shop::Box::run"]).lines().count(), 3);
+    assert_eq!(names(&repo.same(&["symbols", "--glob", "acme.shop.*"])).len(), 2);
 }
 
 #[test]

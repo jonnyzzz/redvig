@@ -3,7 +3,9 @@
 
 (preproc_include path: [(string_literal) (system_lib_string)] @path)
 
-(namespace_definition name: [(namespace_identifier) @name.module (nested_namespace_specifier (namespace_identifier) @name.module .)] body: (_) @body) @def
+(namespace_definition name: (_) body: (_) @body) @def
+(namespace_definition name: [(namespace_identifier) @name.module (nested_namespace_specifier (namespace_identifier) @name.module .)])
+(namespace_definition name: (nested_namespace_specifier) @owners)
 (namespace_definition name: (nested_namespace_specifier (nested_namespace_specifier (namespace_identifier) @name.module .) .))
 (function_definition body: (_) @body) @def @scope
 (function_definition) @def @scope

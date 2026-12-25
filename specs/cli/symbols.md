@@ -59,6 +59,19 @@ From a place in a file, `def` sorts by this reason:
     names that are imported by a relative path lead to the right file alone, and one also to a second imported file.
 - At most 20 candidates are shown for a place; the first line has the full number.
 
+## What an import says
+
+`def FILE:LINE:COL` first reads what the imports of the file say about the name:
+
+- `import { real as nick }` leads from `nick` to the declarations of `real`, and the first line says so. The same in Python and Rust.
+- The name before it decides in `labels.Set`, `store.open`, and `daemon::make`, where that name is an import.
+- A declaration in the module that the import names comes first. Any other one is never `[imported]`.
+- When no declaration is found there, the first line says `no declaration of Status found in crate::report, which is imported
+  here`, and what follows are others by that name. This happens with what a macro declares, and with a library that is not in the
+  repository.
+
+In C++, a name has its namespaces, also in a definition outside of its class: `acme.shop.Till.ring`. `def` takes `::` and `.`.
+
 ## Packages
 
 `package NAME` and `-p PACKAGE` take each name that a package has:
@@ -136,8 +149,8 @@ in JavaScript and C none does, since they name files.
 - The names in a Rust format string, as in `"{name}"`.
 - Python takes `é` as one letter and `é` as a letter with an accent for the same name; here they are two.
 - `await using x = ...` in TypeScript and JavaScript: `x` is shown as a use, and not known as a variable.
-- C++: conversions such as `operator bool`, and that a member is private. The qualified name of `void Shop::open()` that
-  is defined outside of its class has no namespace: `Shop.open`.
+- C++: conversions such as `operator bool`, and that a member is private. `package` and `-p` know directories, not namespaces;
+  a namespace is in the qualified name: `symbols --glob 'acme.shop.**'`.
 - Go files with `new(expression)`: the grammar does not know it yet and skips a part. In Kubernetes that is 257 of
   18,390 files.
 - What the parser skips in a file with an error. Half of the C files of Linux have one, nearly always a macro that is
@@ -213,7 +226,7 @@ The captures of a query:
 | `@name.<kind>` | the name of a declaration, and its kind |
 | `@body`, `@annotation` | not part of the signature |
 | `@private` | other files, or in Go other packages, cannot name it. On the name itself, it is for that name alone |
-| `@owner` | the type that a declaration outside of it belongs to |
+| `@owner`, `@owners` | the type that a declaration outside of it belongs to, and `a::b::c`, the names around `c` |
 | `@top` | a declaration that is never local |
 | `@scope`, `@param`, `@local` | where local names end; a parameter; the name of a local. In a `@scope.whole` a name counts from the beginning |
 | `@after`, `@outside` | a local that is declared in it counts only after it; a part of a scope where its names do not count |
@@ -222,6 +235,7 @@ The captures of a query:
 | `@global`, `@nonlocal` | the name is not of this scope, but of the file, or of the scope around it |
 | `@hoisted`, `@function` | locals that are declared in it count in the whole `@function` |
 | `@doubt`, `@use` | no name in it is a local; a use, whatever else the name is |
+| `@bind`, `@bind.from`, `@bind.item`, `@bind.name` | an import of one name, its module, the name there, and the name here |
 | `@parts`, `@part` | the path of an import, and a part of one |
 | `@package`, `@path`, `@static`, `@wildcard` | the package, and the parts of an import. The last part of a `@path.member` is a name |
 | `@call`, `@type`, `@inherit`, `@import`, `@other` | a reference. With `.member` it is never a local variable |
