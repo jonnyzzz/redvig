@@ -2,11 +2,10 @@
 //! files, such as `go.mod` and `__init__.py`, is read from the disk when it is asked for, so it is never old.
 
 use std::collections::HashMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use crate::index::{join, path_bytes};
+use crate::index::{join, path_bytes, read_regular};
 
 /// Where the package of a language is named.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -146,17 +145,21 @@ fn has_init(dir: &Path) -> bool {
     dir.join("__init__.py").is_file() || dir.join("__init__.pyi").is_file()
 }
 
+fn read(path: &Path) -> Option<String> {
+    String::from_utf8(read_regular(path).ok()?).ok()
+}
+
 fn module_of(dir: &Path) -> Option<String> {
-    module(&fs::read_to_string(dir.join("go.mod")).ok()?)
+    module(&read(&dir.join("go.mod"))?)
 }
 
 fn cargo_of(dir: &Path) -> Option<Cargo> {
-    Some(cargo(&fs::read_to_string(dir.join("Cargo.toml")).ok()?))
+    Some(cargo(&read(&dir.join("Cargo.toml"))?))
 }
 
 /// One without a name only sets options for a directory.
 fn npm_of(dir: &Path) -> Option<String> {
-    let text = fs::read(dir.join("package.json")).ok()?;
+    let text = read_regular(&dir.join("package.json")).ok()?;
     let json: serde_json::Value = serde_json::from_slice(&text).ok()?;
     json.get("name")?.as_str().filter(|n| !n.is_empty()).map(String::from)
 }

@@ -7,9 +7,9 @@
   (#eq? @_require "require"))
 (call_expression function: (import) arguments: (arguments . (string (string_fragment) @path)))
 (import_specifier name: (identifier) @import.member)
-(import_specifier alias: (identifier) @ignore)
+(import_specifier alias: (identifier) @import.member)
 (import_clause (identifier) @import.member)
-(namespace_import (identifier) @ignore)
+(namespace_import (identifier) @import.member)
 
 (class_declaration name: (identifier) @name.class body: (_) @body) @def
 (class name: (identifier) @name.class body: (_) @body) @def
@@ -53,12 +53,22 @@
   (for_in_statement)
   (catch_clause)
 ] @scope
+(variable_declaration) @hoisted
+(function_declaration body: (_) @function)
+(generator_function_declaration body: (_) @function)
+(function_expression body: (_) @function)
+(generator_function body: (_) @function)
+(arrow_function body: (_) @function)
+(method_definition body: (_) @function)
+(class_static_block body: (_) @function)
 (function_expression name: (identifier) @local)
 (formal_parameters [
   (identifier) @local
   (assignment_pattern left: (identifier) @local)
   (rest_pattern (identifier) @local)
 ])
+; It names a property too.
+(shorthand_property_identifier_pattern) @use
 (shorthand_property_identifier_pattern) @local
 (pair_pattern value: (identifier) @local)
 (arrow_function parameter: (identifier) @local)
@@ -69,6 +79,7 @@
 (call_expression function: (member_expression property: [(property_identifier) (private_property_identifier)] @call.member))
 (new_expression constructor: [(identifier) @call (member_expression property: (property_identifier) @call.member)])
 [(property_identifier) (private_property_identifier)] @other.member
-(shorthand_property_identifier) @other
+(shorthand_property_identifier) @other.member
 (statement_identifier) @ignore
+(ERROR) @doubt
 (identifier) @other

@@ -14,7 +14,7 @@ use ignore::{WalkBuilder, WalkState};
 use rayon::prelude::*;
 
 use super::Context;
-use crate::index::manifest::{BINARY, LINK, LIVE, SHOWN, order};
+use crate::index::manifest::{BINARY, LINK, LIVE, SHOWN, SPECIAL, order};
 use crate::index::trigram::Query;
 use crate::index::{Index, Shown, Snapshot, bytes_path, git_root, join, path_bytes};
 
@@ -23,6 +23,8 @@ pub enum Kind {
     File,
     Dir,
     Link,
+    /// A socket, a pipe, or a device: listed, never read.
+    Special,
 }
 
 /// Where an entry comes from: one path argument.
@@ -199,6 +201,26 @@ fn below(cx: &Context, scope: Arc<Scope>, filter: &Filter, want: &Want, out: &mu
     }
 }
 
+impl Want<'_> {
+    fn takes(&self, kind: Kind) -> bool {
+        match kind {
+            Kind::File => true,
+            Kind::Link => self.links,
+            // Who asks for directories only lists names.
+            Kind::Dir | Kind::Special => self.dirs,
+        }
+    }
+}
+
+/// Of a file of the index, by its flags.
+fn kind(flags: u32) -> Kind {
+    match flags & (LINK | SPECIAL) {
+        0 => Kind::File,
+        LINK => Kind::Link,
+        _ => Kind::Special,
+    }
+}
+
 /// Whether the index could answer.
 fn from_index(cx: &Context, scope: &Arc<Scope>, filter: &Filter, want: &Want, out: &mut Vec<Entry>) -> bool {
     let Some(snapshot) = git_root(&scope.abs).and_then(|root| cx.snapshot(root)) else { return false };
@@ -254,8 +276,8 @@ fn from_index(cx: &Context, scope: &Arc<Scope>, filter: &Filter, want: &Want, ou
         .collect();
     let mut path = Vec::new();
     let mut add = |i: usize, out: &mut Vec<Entry>, on_disk: bool| {
-        let link = m.flags(i) & LINK != 0;
-        if link && !want.links {
+        let kind = kind(m.flags(i));
+        if !want.takes(kind) {
             return;
         }
         if !keep_dir(m.file_dir(i), &mut known, &one, &parent) {
@@ -264,7 +286,6 @@ fn from_index(cx: &Context, scope: &Arc<Scope>, filter: &Filter, want: &Want, ou
         m.write_path(i, &mut path);
         if filter.keep(&scope.abs, &path[cut..], false, m.flags(i) & SHOWN != 0) {
             let indexed = (!on_disk).then(|| (index.clone(), i as u32));
-            let kind = if link { Kind::Link } else { Kind::File };
             out.push(Entry { scope: scope.clone(), rel: path[cut..].to_vec(), kind, indexed });
         }
     };
@@ -289,9 +310,8 @@ fn from_index(cx: &Context, scope: &Arc<Scope>, filter: &Filter, want: &Want, ou
     let inside = |p: &[u8]| cut == 0 || (p.starts_with(&dir) && p.get(dir.len()) == Some(&b'/'));
     for (path, _, flags) in changes.added.iter().filter(|a| inside(&a.0)) {
         let rel = &path[cut..];
-        let link = flags & LINK != 0;
-        if (want.links || !link) && keep_new(rel) && filter.keep(&scope.abs, rel, false, flags & SHOWN != 0) {
-            let kind = if link { Kind::Link } else { Kind::File };
+        let kind = kind(*flags);
+        if want.takes(kind) && keep_new(rel) && filter.keep(&scope.abs, rel, false, flags & SHOWN != 0) {
             out.push(Entry { scope: scope.clone(), rel: rel.to_vec(), kind, indexed: None });
         }
     }
@@ -348,16 +368,12 @@ fn from_disk(scope: &Arc<Scope>, filter: &Filter, want: &Want, out: &mut Vec<Ent
                 Kind::Dir
             } else if t.is_symlink() {
                 Kind::Link
-            } else {
+            } else if t.is_file() {
                 Kind::File
+            } else {
+                Kind::Special
             };
-            let wanted = match kind {
-                Kind::Dir => want.dirs,
-                Kind::Link => want.links,
-                // Sockets and devices are listed, but never read.
-                Kind::File => t.is_file() || want.dirs,
-            };
-            if wanted && let Ok(rel) = entry.path().strip_prefix(&scope.abs) {
+            if want.takes(kind) && let Ok(rel) = entry.path().strip_prefix(&scope.abs) {
                 let entry = Entry { scope: scope.clone(), rel: path_bytes(rel), kind, indexed: None };
                 found.lock().unwrap_or_else(|e| e.into_inner()).push(entry);
             }

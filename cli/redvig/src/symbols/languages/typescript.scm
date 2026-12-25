@@ -7,11 +7,11 @@
   (#eq? @_require "require"))
 (call_expression function: (import) arguments: (arguments . (string (string_fragment) @path)))
 (import_specifier name: (identifier) @import.member)
-(import_specifier alias: (identifier) @ignore)
+(import_specifier alias: (identifier) @import.member)
 (import_clause (identifier) @import.member)
-(namespace_import (identifier) @ignore)
+(namespace_import (identifier) @import.member)
 
-(import_require_clause (identifier) @ignore source: (string (string_fragment) @path))
+(import_require_clause (identifier) @import.member source: (string (string_fragment) @path))
 
 (class_declaration name: (type_identifier) @name.class body: (_) @body) @def
 (abstract_class_declaration name: (type_identifier) @name.class body: (_) @body) @def
@@ -107,12 +107,22 @@
   (for_in_statement)
   (catch_clause)
 ] @scope
+(variable_declaration) @hoisted
+(function_declaration body: (_) @function)
+(generator_function_declaration body: (_) @function)
+(function_expression body: (_) @function)
+(generator_function body: (_) @function)
+(arrow_function body: (_) @function)
+(method_definition body: (_) @function)
+(class_static_block body: (_) @function)
 (function_expression name: (identifier) @local)
 (required_parameter pattern: [(identifier) @local (rest_pattern (identifier) @local)])
 (optional_parameter pattern: (identifier) @local)
 [(required_parameter name: (identifier) @ignore) (optional_parameter name: (identifier) @ignore)]
 (index_signature name: (identifier) @ignore)
 (type_parameter name: (type_identifier) @ignore)
+; It names a property too.
+(shorthand_property_identifier_pattern) @use
 (shorthand_property_identifier_pattern) @local
 (pair_pattern value: (identifier) @local)
 (arrow_function parameter: (identifier) @local)
@@ -128,7 +138,11 @@
 ])
 (new_expression constructor: [(identifier) @call (member_expression property: (property_identifier) @call.member)])
 [(property_identifier) (private_property_identifier)] @other.member
-(shorthand_property_identifier) @other
+(shorthand_property_identifier) @other.member
 (statement_identifier) @ignore
-(type_identifier) @type
+; A variable is no type and no namespace: `shape: shape.Circle`.
+(nested_type_identifier module: (identifier) @other.member)
+(nested_type_identifier module: (nested_identifier object: (identifier) @other.member))
+(type_identifier) @type.member
+(ERROR) @doubt
 (identifier) @other

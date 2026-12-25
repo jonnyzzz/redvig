@@ -17,6 +17,12 @@
 (preproc_function_def name: (identifier) @name.macro value: (_)? @body) @def @scope
 (preproc_params (identifier) @local)
 (init_declarator value: (initializer_list) @body)
+; `extern int total;` in a function.
+((declaration (storage_class_specifier) @_extern declarator: [
+  (identifier) @global
+  (pointer_declarator declarator: (identifier) @global)
+  (array_declarator declarator: (identifier) @global)
+]) (#eq? @_extern "extern"))
 
 ; A declarator nests pointers, arrays, and functions around the name.
 (function_declarator declarator: (identifier) @name.function)
@@ -31,10 +37,22 @@
   (for_statement)
 ] @scope
 
-(call_expression function: (identifier) @call)
+; A macro can have the name of a variable: `min = min(a, b)`.
+(call_expression function: (identifier) @call.member)
 (call_expression function: (field_expression field: (field_identifier) @call.member))
 (type_identifier) @type.member
 (field_identifier) @other.member
 (preproc_ifdef name: (identifier) @other.member)
 (preproc_defined (identifier) @other.member)
+(preproc_if condition: (identifier) @other.member)
+((preproc_call directive: (preproc_directive) @_undef argument: (preproc_arg) @other.member) (#match? @_undef "undef"))
+; `container_of(work, struct job, work)`: no function has a type as an argument, so this can be a field.
+(argument_list (ERROR)) @doubt
+((argument_list (call_expression function: (identifier) @_typeof)) @doubt (#any-of? @_typeof "typeof" "__typeof__" "__typeof" "typeof_member"))
+; `list_for_each_entry(node, head, node)`, and with `&list, list`: twice the same name.
+((argument_list (identifier) @_same (identifier) @other.member .) (#eq? @_same @other.member))
+((argument_list (pointer_expression argument: (identifier) @_same) (identifier) @other.member .) (#eq? @_same @other.member))
+(macro_type_specifier (ERROR)) @doubt
+(ERROR) @doubt
+((identifier) @ignore (#any-of? @ignore "struct" "union" "enum"))
 (identifier) @other

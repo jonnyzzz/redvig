@@ -1,9 +1,10 @@
 ; Go. What the captures mean is in specs/cli/symbols.md, § A language.
 ; Of two patterns that name the same node, the first one counts.
 
-(import_spec path: (interpreted_string_literal (interpreted_string_literal_content) @path))
-(package_clause (package_identifier) @package)
-(package_identifier) @ignore
+(import_spec path: (interpreted_string_literal (interpreted_string_literal_content) @path.member))
+(import_spec name: (package_identifier) @import.member)
+(package_clause (package_identifier) @package @ignore)
+(package_identifier) @other.member
 ((identifier) @ignore (#eq? @ignore "_"))
 
 (function_declaration name: (identifier) @name.function) @def @scope
@@ -30,7 +31,7 @@
   (pointer_type [(type_identifier) @inherit (qualified_type name: (type_identifier) @inherit)])
 ])
 (method_elem name: (field_identifier) @name.method) @def
-(type_elem . (type_identifier) @inherit .)
+(interface_type (type_elem . (type_identifier) @inherit .))
 
 (source_file (const_declaration (const_spec (identifier) @name.constant) @def))
 (const_spec (identifier) @local)
@@ -60,8 +61,12 @@
 ] @scope
 ; The names in the type of a function, an interface method, or a result reach nothing.
 [(function_type) (method_elem)] @scope
+[(short_var_declaration) (var_spec) (const_spec) (receive_statement)] @after
+(range_clause right: (_) @outside)
+(type_switch_statement value: (_) @outside)
 (parameter_declaration name: (identifier) @local)
 (variadic_parameter_declaration name: (identifier) @local)
+(type_spec type_parameters: (type_parameter_list (type_parameter_declaration name: (identifier) @ignore)))
 (type_parameter_declaration name: (identifier) @local)
 (short_var_declaration left: (expression_list (identifier) @local))
 (range_clause left: (expression_list (identifier) @local) ":=")
@@ -80,4 +85,5 @@
 (type_identifier) @type.member
 (field_identifier) @other.member
 [(blank_identifier) (label_name)] @ignore
+(ERROR) @doubt
 (identifier) @other

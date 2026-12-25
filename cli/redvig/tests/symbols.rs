@@ -4,7 +4,7 @@
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, ChildStdout, Command, Output, Stdio};
 
 use serde_json::{Value, json};
 
@@ -126,6 +126,36 @@ impl Repo {
         let source = fs::read_to_string(self.root.join(file)).unwrap();
         let (line, column) = source.lines().enumerate().filter_map(|(i, l)| Some((i + 1, l.find(text)? + 1))).last().unwrap();
         format!("{file}:{line}:{column}")
+    }
+}
+
+/// `redvig mcp`, which keeps the index open between the calls.
+struct Server {
+    child: Child,
+    lines: std::io::Lines<BufReader<ChildStdout>>,
+    root: PathBuf,
+}
+
+impl Server {
+    fn new(repo: &Repo) -> Server {
+        let mut child = repo.command("").arg("mcp").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+        let lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        Server { child, lines, root: repo.root.clone() }
+    }
+
+    /// The text, and whether it is an error.
+    fn call(&mut self, args: &[&str]) -> (String, bool) {
+        let params = json!({ "name": args[0], "arguments": { "args": &args[1..], "cwd": self.root } });
+        let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params });
+        writeln!(self.child.stdin.as_mut().unwrap(), "{request}").unwrap();
+        let answer: Value = serde_json::from_str(&self.lines.next().unwrap().unwrap()).unwrap();
+        let r = &answer["result"];
+        (r["content"][0]["text"].as_str().unwrap().to_string(), r["isError"].as_bool().unwrap())
+    }
+
+    fn end(mut self) {
+        drop(self.child.stdin.take());
+        assert!(self.child.wait().unwrap().success());
     }
 }
 
@@ -445,6 +475,82 @@ fn an_import_before_a_wildcard_is_a_use() {
     assert!(missed.is_empty(), "{missed:?}");
 }
 
+/// Each text is one way to lose a use, mostly because a local variable has the same name. The numbers are the lines
+/// that `refs` has to show, and no others; the paths of imports come last.
+#[test]
+fn no_use_is_taken_for_a_local() {
+    let repo = Repo::new("uses");
+    let mut wrong = Vec::new();
+    for (path, name, lines, text) in [
+        // Names that a function takes from outside.
+        ("global.py", "counter", "3 4 4 5", "counter = 0\ndef bump():\n    global counter\n    counter = counter + 1\n    return counter\ndef own():\n    counter = 1\n    return counter\n"),
+        ("nested.py", "n", "4 5 5", "def outer():\n    n = 0\n    def inner():\n        global n\n        n = n + 1\n    return n\n"),
+        ("inner.py", "make", "5 6", "def outer(flag):\n    def make():\n        return 1\n    if flag:\n        make = None\n    return make\n"),
+        ("import.py", "dumps", "3 5 6", "def f():\n    try:\n        from fast import dumps\n    except ImportError:\n        dumps = None\n    return dumps\n"),
+        ("extern.c", "total", "3 4", "int total;\nint f(void) {\n\textern int total;\n\treturn total;\n}\nint g(int total) { return total; }\n"),
+        ("Anonymous.java", "size", "3", "class Anonymous {\n  Object f(int size) {\n    return new Object() { int size = 3; int g() { return size; } };\n  }\n  int h(int size) { return size; }\n}\n"),
+        // What is evaluated outside of the scope that declares the name.
+        ("default.py", "limit", "2 3 4", "limit = 5\ndef f(limit=limit): return limit\ndef g(limit: int = limit): return limit\nh = lambda limit=limit: limit\n"),
+        ("later.py", "socket", "1 2", "import socket\ndef f(family=socket.AF_INET, socket=None):\n    return socket\n"),
+        ("annotation.py", "size", "2 2", "size = int\ndef f(size: size) -> size:\n    return size\n"),
+        ("each.py", "x", "2 3", "x = [1]\ny = [x for x in x]\nz = {x: 1 for x in x if x}\n"),
+        ("own.go", "size", "4 8", "package a\nfunc size() int { return 1 }\nfunc f() {\n\tsize := size()\n\tif size := g(func() int { return size }); size > 0 {}\n\t_ = size\n}\nfunc h() { if size := size(); size > 0 {} }\n"),
+        ("var.go", "obj", "4", "package a\nvar obj = 1\nfunc f() {\n\tvar obj = obj + 1\n\t_ = obj\n}\n"),
+        ("range.go", "all", "3 4", "package a\nvar all []int\nfunc f() { for _, all := range all { _ = all } }\nfunc g(i any) { switch all := all.(type) { case int: _ = all } }\n"),
+        ("Each.java", "items", "3", "class Each {\n  List items;\n  void f() { for (Item items : items) { use(items); } }\n}\n"),
+        ("Is.java", "shop", "5 8", "class Is {\n  Shop shop;\n  void f(Object o) {\n    if (o instanceof Shop shop) { shop.a(); }\n    shop.b();\n    Object p = o instanceof Shop(int shop)\n      ? shop\n      : shop;\n  }\n}\n"),
+        ("own.rs", "size", "3 7 8 9 9", "fn size() -> u32 { 4 }\nfn a() -> u32 {\n    let size = size();\n    size\n}\nfn b() {\n    let (size, _) = (size(), 1);\n    let Some(size) = Some(crate::size()) else { return };\n    if let Some(size) = f(crate::size) { size } else { crate::size };\n}\n"),
+        ("else.rs", "none", "3 3 4", "static none: u32 = 1;\nfn a(x: Option<u32>) {\n    if let Some(none) = none { none } else { none };\n    for none in none { none; }\n}\n"),
+        // A field, a macro, a module, or a type, whatever variables there are.
+        ("member.rs", "size", "3 4 5 6 7 7 8", "struct Job { size: u32 }\nfn f(job: Job, size: u32) {\n    assert_eq!(job.size, size);\n    let job = Job { size };\n    let Job { size } = job;\n    vec![Job { size: size }];\n    vec![size::MAX, a::size];\n    size::max();\n    size;\n}\n"),
+        ("constant.rs", "LIMIT", "4 4 5 5", "const LIMIT: u32 = 3;\nfn f(job: Job) {\n    match job {\n        Job { size: LIMIT, .. } => LIMIT,\n        LIMIT => LIMIT,\n    }\n}\n"),
+        ("property.js", "size", "2 3 4 6", "function f(size) {\n  g({ size });\n  const { size: a } = h;\n  return { size, a };\n}\nfunction i(o) { const { size } = o; return size; }\n"),
+        ("field.c", "work", "2 2 3", "struct job { int work; };\nvoid f(void *work) { struct job *j = container_of(work, struct job, work); }\nvoid g(void *work) { j->work = work; }\n"),
+        ("tag.c", "key", "2 2 3", "struct key { int size; };\nint f(void *n) { struct key *key = rb_entry(n, struct key, size);\n\tg(struct key *, n);\n\treturn key->size; }\n"),
+        ("macro.c", "min", "2 3", "#define min(a, b) ((a) < (b) ? (a) : (b))\nint f(int a) { int min = min(a, 1); return min; }\n#undef min /* gone */\n"),
+        ("package.go", "shape", "3 4 5 2", "package a\nimport \"example.org/shape\"\nfunc f(shape shape.Circle) {}\nvar x shape.T\nfunc g() { shape.New() }\n"),
+        ("case.py", "json", "1 4", "import json\ndef m(v):\n    match v:\n        case json.X: return 1\n"),
+        // Several in one call, not only the first.
+        ("macro_members.rs", "size", "2 3 4 5 5 5", "fn f(job: Job, run: Run, size: u32) {\n    println!(\"{} {}\", job.at, job.size);\n    assert_eq!(run.job.size, size);\n    assert_eq!(run.job().size, [size][..size].len());\n    vec![(job.size, job.at), (a::b, a::size), Job { at: 1, size: size }];\n}\n"),
+        ("typeof.c", "work", "1 1", "void f(void *work) { struct job *j = container_of(work, typeof(*j), work); }\n"),
+        ("each.c", "list", "2 3", "void f(struct head list, struct job *node) {\n\tlist_for_each_entry_safe(j, next, &list, list) { g(j); }\n\tlist_for_each_entry(list, node, list) { g(node); }\n}\n"),
+        ("tried.py", "shapes", "5 6 6 3", "def f(x):\n    try:\n        import shapes.box\n    except ImportError:\n        shapes = None\n    if shapes: return shapes.box\n"),
+        ("type_call.py", "type", "2", "def f(self):\n    type(self).shared = True\n"),
+        ("nothing.rs", "_", "", "use a::B as _;\n"),
+        // `var` is of the function or the file, and not of the block.
+        ("var.js", "late", "1 2 3", "if (x) { var late = 1; late = 2; }\nuse(late);\nfunction f() { use(late); { var x = 1; } }\nfunction g() { { var late = 1; } return late; }\n"),
+        // The parts and the other names of an import.
+        ("Import.java", "Outer", "2 3 1 4", "import a.Outer.Inner;\nimport static a.Outer.VALUE;\nimport static a.Outer.*;\nimport a.Outer.*;\nclass Import {}\n"),
+        ("package-info.java", "Status", "1 2 2", "@Status.Internal\n@a.Status(of = Status.OLD)\npackage a;\n"),
+        ("path.py", "model", "1 2 3 4", "import shop.model.item\nfrom shop.model import Item\nfrom .model.item import Item\nimport shop.model.item as m\n"),
+        ("path.rs", "model", "1 2 3", "use shop::model::Item;\nuse shop::{model::{Item, Price}, till};\nuse model::*;\n"),
+        ("path.go", "store", "3 4", "package a\nimport (\n\t\"example.org/store\"\n\tdb \"example.org/store\"\n)\n"),
+        ("alias.go", "db", "2 3", "package a\nimport db \"example.org/store\"\nvar x db.Item\n"),
+        ("alias.py", "np", "1 2", "import numpy as np\nnp.zeros()\n"),
+        ("alias.rs", "Map", "1 2", "use std::collections::HashMap as Map;\ntype M = Map;\n"),
+        ("alias.js", "st", "1 3", "import { state as st } from './a';\nimport * as all from './b';\nst(all);\n"),
+        ("export.js", "state", "1 2", "export { state } from './a';\nexport { state as other } from './b';\n"),
+        // TypeScript, where types and namespaces have names of their own.
+        ("property.ts", "size", "2 3 4 6", "function f(size: number) {\n  g({ size });\n  const { size: a } = h;\n  return { size, a };\n}\nfunction i(o: any) { const { size } = o; return size; }\n"),
+        ("var.tsx", "late", "1 2 3", "if (x) { var late = 1; late = 2; }\nuse(late);\nfunction f() { use(late); { var x = 1; } }\nfunction g() { { var late = 1; } return late; }\n"),
+        ("alias.ts", "st", "1 4", "import { state as st } from './a';\nimport * as all from './b';\nimport type { T as other } from './c';\nst(all);\n"),
+        ("require.ts", "st", "1 3", "import st = require('./a');\nimport other = Base.Inner;\nst();\n"),
+        ("type.ts", "Shop", "1 1 2", "function f(Shop: Shop, b: Shop.Item) { return Shop; }\nfunction g(Shop: number, b: Array<Shop>) { return Shop; }\n"),
+        ("space.ts", "shape", "1", "function f(shape: shape.Circle) { return shape; }\n"),
+        ("error.ts", "size", "2", "function f(size: number) {\n  @@ size ##;\n}\n"),
+    ] {
+        repo.write(path, text);
+        let answer = if lines.is_empty() { String::new() } else { repo.same(&["refs", name, path]) };
+        assert_eq!(repo.run(&["refs", name, path]).status.code(), Some(i32::from(lines.is_empty())), "{path}");
+        let line = |l: &str| l.strip_prefix(path)?.strip_prefix(':')?.split(':').next().map(String::from);
+        let found = answer.lines().filter_map(line).collect::<Vec<_>>().join(" ");
+        if found != lines {
+            wrong.push(format!("{path}: refs {name} shows the lines [{found}], not [{lines}]"));
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
 #[test]
 fn answers_follow_the_disk() {
     let repo = Repo::new("changes");
@@ -493,6 +599,210 @@ fn answers_follow_the_disk() {
 }
 
 /// Only a symbol query pays for symbols.
+/// The rules of an ignore file count, whether or not another one ignores that file.
+#[test]
+fn an_ignored_ignore_file_counts() {
+    let repo = Repo::new("rules");
+    repo.write(".ignore", ".gitignore\n.rgignore\n");
+    repo.write("deep/a/old.rs", "fn old_name() {}\n");
+    repo.write("deep/b/old.rs", "fn old_name() {}\n");
+    repo.write("deep/a/.gitignore", "");
+    let mut server = Server::new(&repo);
+    let mut found = |when: &str| {
+        let answer = repo.same(&["symbols", "old_name"]);
+        assert_eq!(repo.same(&["rg", "--sort", "path", "-l", "old_name"]).lines().count(), answer.lines().count(), "{when}");
+        assert_eq!(server.call(&["symbols", "old_name"]).0.matches(": function").count(), answer.lines().count(), "{when}");
+        answer.lines().count()
+    };
+    assert_eq!(found("at first"), 2);
+    // In place, so that no directory changes.
+    repo.write("deep/a/.gitignore", "old.rs\n");
+    assert_eq!(found("an exclusion"), 1);
+    repo.write("deep/a/.gitignore", "");
+    assert_eq!(found("no exclusion"), 2);
+    repo.write("deep/b/.rgignore", "old.rs\n");
+    assert_eq!(found("a new file"), 1);
+    fs::remove_file(repo.root.join("deep/b/.rgignore")).unwrap();
+    assert_eq!(found("a deleted file"), 2);
+    repo.write("deep/c/old.rs", "fn old_name() {}\n");
+    repo.write("deep/c/.gitignore", "");
+    assert_eq!(found("a new directory"), 3);
+    repo.write("deep/c/.gitignore", "old.rs\n");
+    assert_eq!(found("an exclusion there"), 2);
+    fs::remove_file(repo.root.join(".ignore")).unwrap();
+    repo.write("deep/b/.gitignore", "*\n");
+    assert_eq!(found("one that ignores itself"), 1);
+    fs::remove_file(repo.root.join("deep/b/.gitignore")).unwrap();
+    assert_eq!(found("not any more"), 2);
+    server.end();
+}
+
+/// Links are not followed, also where a directory was.
+#[cfg(unix)]
+#[test]
+fn a_directory_becomes_a_link() {
+    let repo = Repo::new("links");
+    repo.write("src/deep/a.rs", "fn inside() {}\nfn call() { inside() }\n");
+    let other = repo.base.join("other");
+    fs::create_dir_all(other.join("deep")).unwrap();
+    fs::write(other.join("deep/a.rs"), "fn outside() { inside() }\n").unwrap();
+    let mut server = Server::new(&repo);
+    let mut found = |when: &str| {
+        let mut count = |args: &[&str]| {
+            let answer = repo.same(args);
+            assert_eq!(server.call(args).0.matches("src/deep/").count(), answer.matches("src/deep/").count(), "{when}: {args:?}");
+            answer.lines().count()
+        };
+        [count(&["symbols", "side$"]), count(&["refs", "inside"]), count(&["rg", "--sort", "path", "-l", "side"]), count(&["find", ".", "-name", "a.rs"])]
+    };
+    assert_eq!(found("at first"), [1, 2, 1, 1]);
+    fs::rename(repo.root.join("src"), repo.base.join("src")).unwrap();
+    std::os::unix::fs::symlink(&other, repo.root.join("src")).unwrap();
+    assert_eq!(found("a link"), [0, 0, 0, 0]);
+    fs::remove_file(repo.root.join("src")).unwrap();
+    assert_eq!(found("nothing"), [0, 0, 0, 0]);
+    fs::rename(repo.base.join("src"), repo.root.join("src")).unwrap();
+    assert_eq!(found("the directory again"), [1, 2, 1, 1]);
+    server.end();
+}
+
+/// On a disk that ignores case, the old name still leads to the file.
+#[test]
+fn a_name_changes_only_its_case() {
+    let repo = Repo::new("case");
+    repo.write("src/Deep/B.java", "class Only { Only next; }\n");
+    let mut server = Server::new(&repo);
+    let mut found = |path: &str| {
+        for (args, count) in [(&["refs", "Only"][..], 1), (&["symbols", "Only"], 1), (&["rg", "-l", "Only"], 1), (&["find", ".", "-name", "[Bb].java"], 1)] {
+            let answer = repo.same(args);
+            assert_eq!((answer.matches(path).count(), answer.matches(".java").count()), (count, count), "{args:?}: {answer}");
+            assert_eq!(server.call(args).0.matches(path).count(), count, "{args:?}");
+        }
+    };
+    found("src/Deep/B.java");
+    fs::rename(repo.root.join("src/Deep/B.java"), repo.root.join("src/Deep/b.java")).unwrap();
+    found("src/Deep/b.java");
+    fs::rename(repo.root.join("src/Deep"), repo.root.join("src/deep")).unwrap();
+    found("src/deep/b.java");
+}
+
+/// To open a pipe would wait for ever.
+#[cfg(unix)]
+#[test]
+fn only_regular_files_are_read() {
+    let repo = Repo::new("pipes");
+    let pipe = |path: &str| {
+        fs::create_dir_all(repo.root.join(path).parent().unwrap()).unwrap();
+        assert!(Command::new("mkfifo").arg(repo.root.join(path)).status().unwrap().success());
+    };
+    pipe("java/shop/Pipe.java");
+    pipe("go/go.mod");
+    pipe("rust/Cargo.toml");
+    repo.write("go/a.go", "package a\n");
+    repo.write("rust/src/a.rs", "fn a() {}\n");
+    repo.write("java/shop/Later.java", "class Later {}\n");
+    let _socket = std::os::unix::net::UnixListener::bind(repo.root.join("c/socket.c")).unwrap();
+    // Ends a command that waits.
+    let ends = |args: &[&str], disk: bool| {
+        let mut c = repo.command("");
+        if disk {
+            c.env("REDVIG_NO_INDEX", "1");
+        }
+        let mut child = c.args(args).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        for _ in 0..600 {
+            if child.try_wait().unwrap().is_some() {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        child.kill().unwrap();
+        child.wait().unwrap();
+        false
+    };
+    let check = |when: &str| {
+        for args in [&["refs", "Later"][..], &["package"], &["rg", "Later"], &["grep", "-r", "Later", "."], &["outline", "java/shop/Pipe.java"], &["find", "."]] {
+            assert!(ends(args, false) && ends(args, true), "{when}: {args:?} waits");
+        }
+        repo.same(&["find", "."]);
+        repo.same(&["find", ".", "-type", "f"]);
+        repo.same(&["rg", "--sort", "path", "Later"]);
+        repo.same(&["symbols", "Later"])
+    };
+    assert_eq!(check("at first").lines().count(), 1);
+    fs::remove_file(repo.root.join("java/shop/Later.java")).unwrap();
+    pipe("java/shop/Later.java");
+    assert_eq!(check("a file became a pipe").lines().count(), 0);
+    fs::remove_file(repo.root.join("java/shop/Pipe.java")).unwrap();
+    repo.write("java/shop/Pipe.java", "class Later {}\n");
+    assert_eq!(check("a pipe became a file").lines().count(), 1);
+    let mut server = Server::new(&repo);
+    assert_eq!(server.call(&["symbols", "Later"]).0.lines().count(), 1);
+}
+
+/// Where a name is in the table does not matter.
+#[test]
+fn a_regex_sees_one_name() {
+    let repo = Repo::new("anchors");
+    repo.write("a.py", "class Alpha: pass\n");
+    repo.write("z.py", "class Zebra: pass\n");
+    repo.ok(&["symbols", "Alpha"]);
+    let patterns = [r"\AZebra", r"Zebra\z", r"\AAlpha\z", r"(?-m)^Zebra$", r"(?-m:^Al)pha", r"\A(?:Zeb|Alp)", r"(?x) \A Zebra"];
+    let ask = || patterns.map(|p| names(&repo.same(&["symbols", p])).len());
+    assert_eq!(ask(), [1, 1, 1, 1, 1, 2, 1]);
+    repo.write("z.py", "# Changed.\nclass Zebra: pass\n");
+    assert_eq!(ask(), [1, 1, 1, 1, 1, 2, 1]);
+    let mut server = Server::new(&repo);
+    assert_eq!(server.call(&["symbols", r"\AZebra"]), (repo.ok(&["symbols", r"\AZebra"]), false));
+    server.end();
+}
+
+#[test]
+fn a_column_is_in_its_line() {
+    let repo = Repo::new("columns");
+    repo.write("a.py", "#\ndef target(): pass\n\ndef last(): pass");
+    repo.write("crlf.py", "#\r\ndef target(): pass\r\n");
+    for command in ["def", "refs"] {
+        for place in ["a.py:1:7", "a.py:1:2", "a.py:3:1", "a.py:3:5", "a.py:4:99", "a.py:1:18446744073709551615", "crlf.py:1:2", "crlf.py:1:8"] {
+            let o = repo.run(&[command, place]);
+            assert_eq!(o.status.code(), Some(2), "{command} {place}: {o:?}");
+        }
+    }
+    for place in ["a.py:2:5", "a.py:4:5", "crlf.py:2:5"] {
+        assert!(repo.same(&["def", place]).contains("def "), "{place}");
+    }
+    let mut server = Server::new(&repo);
+    assert!(server.call(&["def", "a.py:1:7"]).1);
+    server.end();
+}
+
+/// The module `src` of a crate is not its directory `src`.
+#[test]
+fn a_rust_module_can_be_named_src() {
+    let repo = Repo::new("src");
+    repo.write("demo/Cargo.toml", "[package]\nname = \"demo\"\n");
+    repo.write("demo/src/lib.rs", "pub mod api;\npub mod src;\n");
+    repo.write("demo/src/api.rs", "pub struct Thing;\n");
+    repo.write("demo/src/src.rs", "use crate::api::Thing;\npub fn take(_: Thing) {}\n");
+    repo.write("demo/src/src/api.rs", "pub struct Thing;\n");
+    repo.write("demo/src/a/src/b.rs", "use crate::api::Thing;\npub fn give() -> Thing {}\n");
+    repo.write("src/Cargo.toml", "[package]\nname = \"src\"\n");
+    repo.write("src/src/api.rs", "pub struct Other;\n");
+    repo.write("src/src/lib.rs", "use crate::api::Other;\npub fn take(_: Other) {}\n");
+    // Without a `Cargo.toml`, the directory `src` is the crate.
+    repo.write("plain/src/api.rs", "pub struct Plain;\n");
+    repo.write("plain/src/a.rs", "use crate::api::Plain;\npub fn take(_: Plain) {}\n");
+    for (file, name, found) in [
+        ("demo/src/src.rs", "Thing", "demo/src/api.rs"),
+        ("demo/src/a/src/b.rs", "Thing", "demo/src/api.rs"),
+        ("src/src/lib.rs", "Other", "src/src/api.rs"),
+        ("plain/src/a.rs", "Plain", "plain/src/api.rs"),
+    ] {
+        let answer = repo.same(&["def", &repo.place(file, name)]);
+        let imported: Vec<_> = answer.lines().filter(|l| l.ends_with("[imported]")).collect();
+        assert!(imported.len() == 1 && imported[0].starts_with(found), "{file}: {answer}");
+    }
+}
+
 #[test]
 fn a_text_search_builds_no_symbols() {
     let repo = Repo::new("lazy");
@@ -575,18 +885,8 @@ fn a_tree_without_git() {
 #[test]
 fn mcp_gives_the_same() {
     let repo = Repo::new("mcp");
-    let mut child = repo.command("").arg("mcp").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
-    let mut stdin = child.stdin.take().unwrap();
-    let mut stdout = BufReader::new(child.stdout.take().unwrap()).lines();
-    let mut id = 0;
-    let mut call = |args: &[&str]| {
-        id += 1;
-        let params = json!({ "name": args[0], "arguments": { "args": &args[1..], "cwd": repo.root } });
-        writeln!(stdin, "{}", json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": params })).unwrap();
-        let answer: Value = serde_json::from_str(&stdout.next().unwrap().unwrap()).unwrap();
-        let r = &answer["result"];
-        (r["content"][0]["text"].as_str().unwrap().to_string(), r["isError"].as_bool().unwrap())
-    };
+    let mut server = Server::new(&repo);
+    let mut call = |args: &[&str]| server.call(args);
     let all = [
         &["outline", "java/shop/Shop.java"][..],
         &["symbols", "S"],
@@ -611,8 +911,7 @@ fn mcp_gives_the_same() {
     let (text, failed) = call(&["symbols", "Absent"]);
     assert!(text.contains("no declaration matches Absent") && !failed, "{text}");
     assert!(call(&["def", "java/shop/Shop.java:1:1"]).1);
-    drop(stdin);
-    assert!(child.wait().unwrap().success());
+    server.end();
 }
 
 #[test]
