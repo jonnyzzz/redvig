@@ -68,6 +68,8 @@
   - `layouts/home.html` is the homepage.
   - `layouts/search.html` with `content/search.md` is `/search/`. The search times on it and on the homepage
     come from `data/search_benchmark.toml`; never write a number into a layout.
+  - `layouts/languages.html` with `content/languages.md` is `/languages/`; `data/languages.toml` has the lists. Keep what works
+    today apart from what is planned.
   - `layouts/pricing.html` with `content/pricing.md` is `/pricing/`.
   - Build asset and page links with `relURL` so they work from any page.
 - Deploy: `.github/workflows/pages.yml` publishes to GitHub Pages on push to `main`. The custom domain is `redvig.dev`, behind Cloudflare DNS.
@@ -86,9 +88,13 @@
 
 ## Commercial messaging
 
-- **Two editions:**
+- **Three offers:**
   - **Personal** is free for personal use. The main CTA is to try it and tell us what you find, with feedback through GitHub issues.
+  - **Shared index** is a subscription, "call us": a server indexes a company's repositories once for all agents and people.
+    It does not exist yet. Say so, and make no claim about its speed. The 1,000 agents on the pricing page are arithmetic from
+    our measured index time.
   - **Enterprise** is "call us". It is fine-tuned to the customer's agents, IDEs, model providers, and tools.
 - **What we sell:** a paid proof-of-concept and an enterprise support contract. That revenue pays for infrastructure, evals, and product work to make redvig the best way to give AI agents real tools.
 - **Contact:** `poc@redvig.dev`. Link https://jonnyzzz.com/services/ and nothing more. Do not copy personal rates, terms, or wording from that page.
-- We are looking for funding, mainly to extend the evals. Say so plainly on the pricing page.
+- **Focus:** large repositories.
+- We are raising to continue the development of the product, and for evals. Say so plainly on the pricing page.

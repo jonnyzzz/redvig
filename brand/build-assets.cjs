@@ -93,32 +93,40 @@ ${markShape(signal)}
     writePng('avatar-512.png', appIcon, 512, 512),
   ]);
 
-  // The share card uses the same paper, ink and pencil accents as the homepage.
-  const card = svg(1200, 630, 'redvig — Give your coding agent a real IDE', `  <rect width="1200" height="630" fill="${paper}"/>
-  <path d="M61 135H1139M61 544H1139" stroke="${line}"/>
-  <g transform="translate(54 55) scale(.9)">
+  // The share card shows one measurement. Its numbers come from the data of the website.
+  const data = await readFile(join(__dirname, '..', 'website', 'data', 'search_benchmark.toml'), 'utf8');
+  const linux = data.match(/name = "linux"\nfiles = "(.+)"\nripgrep_ms = (\d+)\nredvig_ms = (\d+)/);
+  const [, files, ripgrep, redvig] = linux;
+  const [, machine] = data.match(/^machine = "(.+)"/m);
+  const [, runs] = data.match(/^runs = (\d+)/m);
+  const times = Math.floor(ripgrep / redvig);
+  const bar = 1078;
+  const font = 'font-family="Inter Tight, system-ui, -apple-system, Helvetica, Arial, sans-serif"';
+  const card = svg(1200, 630, `redvig — ${times}× faster than ripgrep on the Linux kernel`, `  <rect width="1200" height="630" fill="${paper}"/>
+  <g transform="translate(56 42) scale(.9)">
 ${lockupShape(signal, ink)}
   </g>
-  <rect x="801" y="190" width="350" height="304" rx="9" fill="${soft}"/>
-  <rect x="790" y="179" width="350" height="304" rx="9" fill="${ink}"/>
-  <g transform="translate(859 225) scale(3.3125)">
-${markShape(signal)}
+  <g fill="${ink}" ${font} font-weight="700">
+    <text x="50" y="262" font-size="168" letter-spacing="-8" fill="${signal}">${times}×</text>
+    <text x="336" y="188" font-size="68" letter-spacing="-2.2">faster than ripgrep</text>
+    <text x="336" y="260" font-size="68" letter-spacing="-2.2">on the Linux kernel.</text>
   </g>
-  <g fill="${ink}" font-family="system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif" font-size="78" font-weight="700" letter-spacing="-2.8">
-    <text x="56" y="286">Give your coding</text>
-    <text x="56" y="377">agent a real IDE.</text>
+  <g ${font} font-size="34" font-weight="700" fill="${ink}">
+    <text x="61" y="350" fill="${muted}">ripgrep</text>
+    <text x="1139" y="350" text-anchor="end" fill="${muted}">${ripgrep} ms</text>
+    <rect x="61" y="366" width="${bar}" height="40" rx="5" fill="${line}"/>
+    <text x="61" y="460">redvig</text>
+    <text x="1139" y="460" text-anchor="end">${redvig} ms</text>
+    <rect x="61" y="476" width="${(bar * redvig / ripgrep).toFixed(1)}" height="40" rx="5" fill="${signal}"/>
   </g>
-  <g fill="none" stroke="${signal}" stroke-linecap="round">
-    <path d="M323 400c61-6 176-10 263-5" stroke-width="4"/>
-    <path d="M341 406c64-5 161-7 231-5" opacity=".65" stroke-width="1.6"/>
-  </g>
-  <g fill="${muted}" font-family="system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif" font-size="22">
-    <text x="61" y="469">Refactors, inspections, debugging, and real test runs.</text>
-    <text x="1139" y="584" text-anchor="end" font-size="21" font-weight="700">redvig.dev</text>
+  <g fill="${muted}" ${font} font-size="22">
+    <text x="61" y="582">Searching ${files} files for text that is not there. Index built, median of ${runs} runs, ${machine}.</text>
+    <text x="1139" y="78" text-anchor="end" font-size="26" font-weight="700" fill="${ink}">redvig.dev</text>
   </g>`);
   await Promise.all([
     writeSvg('social-card.svg', card),
     writePng('social-card.png', card, 1200, 630),
+    writePng('../../website/static/assets/preview.png', card, 1200, 630),
   ]);
 }
 

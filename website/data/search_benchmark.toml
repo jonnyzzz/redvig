@@ -1,6 +1,7 @@
 # The search measurement shown on the homepage and on /search/. The pages take every number from here.
 # The values are the medians of benchmarks/search/results.json, rounded; the ratios are ranges over its four
-# repositories. Change them together with that file.
+# repositories. Change them together with that file, and then run `node brand/build-assets.cjs`: the share card
+# shows the row of linux.
 source = "https://github.com/jonnyzzz/redvig/tree/main/benchmarks/search"
 machine = "Apple M5 Max"
 redvig = "redvig 0.3.1"
