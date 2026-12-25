@@ -37,8 +37,8 @@ are what each command owes.
 
 The server uses newline-delimited JSON-RPC 2.0 over stdio. Stdout carries only MCP frames.
 
-- `initialize` → `protocolVersion`, a `capabilities` object, and a `serverInfo` block naming the
-  binary and its version. The supported revisions are `2025-11-25`, `2025-06-18`, and `2025-03-26`:
+- `initialize` → `protocolVersion`, a `capabilities` object, a `serverInfo` block naming the
+  binary and its version, and `instructions` for the agent ([search.md](search.md) § MCP). The supported revisions are `2025-11-25`, `2025-06-18`, and `2025-03-26`:
   echo the requested one when it is in that list, otherwise answer `2025-11-25`. The
   capabilities are `{"tools": {}}`; a build with the updater adds `"logging": {}` and accepts
   `logging/setLevel`, for the restart notice
