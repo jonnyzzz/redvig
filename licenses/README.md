@@ -119,6 +119,7 @@ generates `THIRD-PARTY-NOTICES.txt` from these files.
 | [tree-sitter-rust.cdx.json](tree-sitter-rust.cdx.json) | tree-sitter-rust 0.24.2 (Rust grammar for tree-sitter) | MIT | `bundled` |
 | [tree-sitter-typescript.cdx.json](tree-sitter-typescript.cdx.json) | tree-sitter-typescript 0.23.2 (TypeScript and TSX grammars for tree-sitter) | MIT | `bundled` |
 | [tree-sitter-cpp.cdx.json](tree-sitter-cpp.cdx.json) | tree-sitter-cpp 0.23.4 (C++ grammar for tree-sitter) | MIT | `bundled` |
+| [tree-sitter-kt.cdx.json](tree-sitter-kt.cdx.json) | tree-sitter-kt 0.1.0 (Kotlin grammar for tree-sitter) | MIT | `bundled` |
 | [checkout.cdx.json](checkout.cdx.json) | checkout 7.0.1 (actions/checkout, checks out this repository in every workflow) | MIT | `build-tool` |
 | [upload-artifact.cdx.json](upload-artifact.cdx.json) | upload-artifact 7.0.2 (actions/upload-artifact, hands files from one job to the next) | MIT | `build-tool` |
 | [download-artifact.cdx.json](download-artifact.cdx.json) | download-artifact 7.0.0 (actions/download-artifact, takes the files that another job uploaded) | MIT | `build-tool` |

@@ -35,6 +35,7 @@ _CORE_DEPS = [
     "@crates//:tree-sitter-go",
     "@crates//:tree-sitter-java",
     "@crates//:tree-sitter-javascript",
+    "@crates//:tree-sitter-kt",
     "@crates//:tree-sitter-language",
     "@crates//:tree-sitter-python",
     "@crates//:tree-sitter-rust",

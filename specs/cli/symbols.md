@@ -2,7 +2,7 @@
 
 `rg` finds text. An agent also asks: what does this file declare, where is this name declared, who uses it, and
 what is in this package. Five commands answer that from the syntax, for Java, C, Go, Python, JavaScript, TypeScript,
-Rust, and C++. `-t` takes the names of `rg -t` too: `ts` is `.ts` and `.tsx`, and `js` is `.js` and `.jsx`.
+Rust, C++, and Kotlin. `-t` takes the names of `rg -t` too: `ts` is `.ts` and `.tsx`, and `js` is `.js` and `.jsx`.
 
 | Command | Answer |
 |---|---|
@@ -26,7 +26,7 @@ tree-sitter knows the syntax and no types. So:
 
 From a place in a file, `def` sorts by this reason:
 
-| Reason | Java | C, C++ | Go | Python, JavaScript, TypeScript, Rust |
+| Reason | Java, Kotlin | C, C++ | Go | Python, JavaScript, TypeScript, Rust |
 |---|---|---|---|---|
 | `[same file]` | the file itself | the file itself | the file itself | the file itself |
 | `[imported]` | the class is imported by name, or it is a member of such a class | the header is included, or it is the definition of what an included header declares | the directory is imported | the file is imported |
@@ -35,7 +35,8 @@ From a place in a file, `def` sorts by this reason:
 | `[elsewhere]` | | also a header that another header includes | | also what an imported file passes on |
 | `[private there]` | `private` in another file | `static` in another `.c` file | a small first letter, in another directory | |
 
-- Candidates are of the language of the place. JavaScript and TypeScript use each other, and so do C and C++.
+- Candidates are of the language of the place. JavaScript and TypeScript use each other, and so do C and C++, and
+  Java and Kotlin. A Java `import static a.ShopKt.close` leads to the function `close` of the Kotlin package `a`.
 
 - A place on a parameter or a local variable gives that variable, and the line where its scope ends.
 - For a call, only what can be called is shown, and for a type only types, unless no declaration of the name fits.
@@ -78,7 +79,7 @@ In C++, a name has its namespaces, also in a definition outside of its class: `a
 
 | Language | Names |
 |---|---|
-| Java | the declared one |
+| Java, Kotlin | the declared one |
 | Go | the import path, from the nearest `go.mod` above the file or below `vendor`; the directory; the declared name |
 | Python | the dotted name `a.b`, from the chain of directories with an `__init__.py`; the directory |
 | Rust | the module `tokio::sync::mutex`: the crate from the nearest `Cargo.toml`, the rest from the path; the directory |
@@ -132,6 +133,8 @@ where the syntax allows nothing else. Where it leaves a doubt, the name is a use
   C function takes a type as an argument, and `typeof(*job)` is one. The same holds for a last argument that repeats an
   earlier one in a macro such as `list_for_each_entry(job, list, list)`.
 
+In Kotlin, the parameters of a class without `val` or `var` are no declarations, and the uses of their names are shown.
+
 Not known: a field that a class inside of a function inherits, when a variable of that function has its name.
 
 ## Import paths
@@ -148,6 +151,8 @@ in JavaScript and C none does, since they name files.
 - Python fields that only `self.name = ...` declares; JavaScript properties that are no functions. Their uses are found.
 - The names in a Rust format string, as in `"{name}"`.
 - Python takes `é` as one letter and `é` as a letter with an accent for the same name; here they are two.
+- Kotlin: the type that a call or a property has without naming it. A label is found by `return@name`, and `this@Name` is a use of
+  the type. The uses in a `get()` or `set(value)` on a line of its own belong to the class around the property.
 - `await using x = ...` in TypeScript and JavaScript: `x` is shown as a use, and not known as a variable.
 - C++: conversions such as `operator bool`, and that a member is private. `package` and `-p` know directories, not namespaces;
   a namespace is in the qualified name: `symbols --glob 'acme.shop.**'`.
@@ -235,7 +240,7 @@ The captures of a query:
 | `@global`, `@nonlocal` | the name is not of this scope, but of the file, or of the scope around it |
 | `@hoisted`, `@function` | locals that are declared in it count in the whole `@function` |
 | `@doubt`, `@use` | no name in it is a local; a use, whatever else the name is |
-| `@bind`, `@bind.from`, `@bind.item`, `@bind.name` | an import of one name, its module, the name there, and the name here |
+| `@bind`, `@bind.from`, `@bind.item`, `@bind.name` | an import of one name, its module, the name there, and the name here. `@bind.path` is the first two, as in `a.b.C` |
 | `@parts`, `@part` | the path of an import, and a part of one |
 | `@package`, `@path`, `@static`, `@wildcard` | the package, and the parts of an import. The last part of a `@path.member` is a name |
 | `@call`, `@type`, `@inherit`, `@import`, `@other` | a reference. With `.member` it is never a local variable |

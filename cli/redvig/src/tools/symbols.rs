@@ -68,7 +68,7 @@ Usage: package [-t LANGUAGE] [NAME]
        package [-t LANGUAGE] [-i] -e REGEX | --glob GLOB
 Without NAME, all packages with their number of source files. With it, the files of the package, and what they
 import. With a pattern, the packages that match.
-  Java              org.keycloak.models
+  Java, Kotlin      org.keycloak.models
   Go                the import path, the directory, or the name in the source: several packages can have that one
   Python            a.b, from the directories with an __init__.py, or the directory
   Rust              tokio::sync, from the Cargo.toml and the path, or the directory
@@ -414,7 +414,7 @@ fn target(cx: &Context, arg: &str) -> Answer<(Repository, Target)> {
         }
     });
     let Some((file, line, column)) = place else {
-        if arg.is_empty() || arg.replace("::", ".").contains(['/', ' ', ':']) {
+        if arg.is_empty() || arg.replace("::", ".").contains(['/', ':']) {
             return Err(format!("{arg:?} is neither a name nor FILE:LINE:COL"));
         }
         return Ok((Repository::around(cx, &cx.cwd), Target::Name(arg.into())));
@@ -553,7 +553,10 @@ impl Bound {
             return false;
         }
         if language.imports == Imports::Packages {
-            return format!("{}.{}", found.package, found.chain.join(".")) == format!("{}.{item}", self.from);
+            let is = |from: &str| format!("{}.{}", found.package, found.chain.join(".")) == format!("{from}.{item}");
+            // Kotlin: `Shop.Companion.open` is `Shop.open`, and Java finds a function of shop.kt in `ShopKt`.
+            let file = self.from.rsplit_once('.').filter(|(_, class)| class.ends_with("Kt"));
+            return is(&self.from) || is(self.from.strip_suffix(".Companion").unwrap_or(&self.from)) || file.is_some_and(|(package, _)| is(package));
         }
         let Some(of) = &self.of else {
             // `use Status::Done` names a member of a type.

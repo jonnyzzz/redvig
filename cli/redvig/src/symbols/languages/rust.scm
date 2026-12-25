@@ -38,14 +38,14 @@
   (reference_type type: (type_identifier) @owner)
 ]) @def
 (impl_item trait: [
-  (type_identifier) @inherit
-  (generic_type type: [(type_identifier) @inherit (scoped_type_identifier name: (type_identifier) @inherit)])
-  (scoped_type_identifier name: (type_identifier) @inherit)
+  (type_identifier) @inherit.member
+  (generic_type type: [(type_identifier) @inherit.member (scoped_type_identifier name: (type_identifier) @inherit.member)])
+  (scoped_type_identifier name: (type_identifier) @inherit.member)
 ])
 (trait_item bounds: (trait_bounds [
-  (type_identifier) @inherit
-  (generic_type type: (type_identifier) @inherit)
-  (scoped_type_identifier name: (type_identifier) @inherit)
+  (type_identifier) @inherit.member
+  (generic_type type: (type_identifier) @inherit.member)
+  (scoped_type_identifier name: (type_identifier) @inherit.member)
 ]))
 (impl_item body: (declaration_list (function_item name: (identifier) @name.method)))
 (trait_item body: (declaration_list [

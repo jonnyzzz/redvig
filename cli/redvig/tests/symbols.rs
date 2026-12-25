@@ -385,6 +385,19 @@ fn def_follows_the_imports_of_each_language() {
     assert_eq!(def(app, "Tax ="), ["ts/types.d.ts [imported]", "ts/other/shop.ts [elsewhere]"]);
     assert_eq!(names(&repo.same(&["symbols", "-t", "typescript", "^(till|tax)$"])), ["tax", "Shop.till"]);
 
+    // Kotlin and Java use each other: Java finds the functions of shop.kt in `ShopKt`.
+    repo.write("kt/shop/shop.kt", "package kt.shop\nclass Shop { fun open() {}\n  companion object { fun make() = Shop() } }\nfun close(s: Shop) {}\n");
+    repo.write("kt/shop/Other.java", "package kt.shop;\npublic class Other { static void run() { ShopKt.close(Shop.Companion.make()); } }\n");
+    repo.write("kt/till/till.kt", "package kt.till\nimport kt.shop.Other\nimport kt.shop.close as shut\nimport kt.shop.Shop.Companion.make\nfun close() {}\nfun f() { shut(make()); Other.run(); close() }\n");
+    repo.write("kt/till/T.java", "package kt.till;\nimport static kt.shop.ShopKt.close;\nimport kt.shop.Shop;\nclass T { Shop shop; void f() { close(shop); } }\n");
+    let (kotlin, java) = ("kt/till/till.kt", "kt/till/T.java");
+    assert_eq!(def(kotlin, "shut(")[0], "kt/shop/shop.kt [imported]");
+    assert_eq!(def(kotlin, "make("), ["kt/shop/shop.kt [imported]"]);
+    assert_eq!(def(kotlin, "Other.run"), ["kt/shop/Other.java [imported]"]);
+    assert_eq!(def(kotlin, "close() }")[0], "kt/till/till.kt [same file]");
+    assert_eq!(def(java, "close(shop")[0], "kt/shop/shop.kt [imported]");
+    assert_eq!(def(java, "Shop shop")[0], "kt/shop/shop.kt [imported]");
+
     // A `.h` with a class is C++, and C++ uses the functions of C.
     repo.write("cpp/include/till/till.h", "#pragma once\nnamespace till {\nclass Till {\n public:\n  void ring(int times);\n  int size;\n};\n}\n");
     repo.write("cpp/include/till/bell.h", "int bell_ring(int times);\n");
@@ -665,6 +678,25 @@ fn no_use_is_taken_for_a_local() {
         ("patterns.js", "value", "", "function f({ x, ...value }) { return value; }\nconst g = ([key, value]) => value;\nconst h = ([a, { c: [value = 1] }]) => value;\nfunction i(z) { const { a: [value] } = z; return value; }\n"),
         ("patterns.ts", "value", "", "function f({ x, ...value }) { return value; }\nconst g = ([key, value]) => value;\nconst h = ([a, { c: [value = 1] }]) => value;\nfunction i(z) { const { a: [value] } = z; return value; }\n"),
         ("deep.ts", "Shape", "1 2", "type A = import('./s').Deep<Shape>;\ntype B = import('./s').Deep<Shape, C>;\n"),
+        // Kotlin
+        ("own.kt", "size", "2 3", "class Shop {\n  val size = size()\n  fun f() { val size = size\n    if (size > 0) { val size = size }; g(size) }\n}\n"),
+        ("default.kt", "limit", "1", "fun f(limit: Int = limit) = limit\n"),
+        ("loop.kt", "item", "1 2 2", "fun f() { for (item in item) { g(item) }\n  when (val item = item) { is A -> item }; try { } catch (item: E) { item }; item }\n"),
+        ("called.kt", "size", "1 2 2", "fun f(size: Int) { size(size) }\nfun g(size: Int) { a.size; b { size -> size.size } }\n"),
+        ("constructor.kt", "size", "1 2 3", "class Shop(size: Int) : Base(size) {\n  val a = size\n  fun f() = size\n}\n"),
+        ("named.kt", "size", "1", "fun f(size: Int) = g(size = size)\n"),
+        ("type.kt", "Item", "1 2", "fun f(Item: Item) = Item\nval a: (Item) -> Unit = { Item -> Item }\n"),
+        ("import.kt", "it", "1", "import it.unimi.IntList\nval a = b.map { it }\n"),
+        ("alias.kt", "Cost", "1 2", "import shop.Price as Cost\nval a: Cost? = null\n"),
+        ("setter.kt", "text", "1", "fun f(text: String) { update { set(text) { this.a = it } } }\n"),
+        ("setters.kt", "set", "1", "fun f() { update { set(text) { this.a = it } } }\n"),
+        ("object.kt", "part", "2 3", "fun f() { g(object : A(b), P<K> {\n  private val own = part\n  override fun h() = part.i() }) }\n"),
+        ("member.kt", "own", "2", "fun f() { g(object : A(b), P<K> { private val own = 1\n  override fun h() = own.i() }) }\n"),
+        ("dollar.kt", "name", "1 2", "val a = \"\\$this\\$${name}\"\nval b = \"\\$$name\"\nval c = \"\\$name\"\n"),
+        ("base.kt", "shop", "1 1 2", "fun f(shop: Int) { val a = object : shop.model.Base(shop), shop.Named { } }\nval b = shop\n"),
+        ("Base.java", "shop", "1 1", "class A { void f(int shop) { class B extends shop implements shop { int a = shop; } } }\n"),
+        ("label.kt", "open", "1 1", "fun a() { open { return@open } }\n"),
+        ("quoted.kt", "is it, or not", "1", "fun a() { `is it, or not`() }\n"),
     ] {
         repo.write(path, text);
         let answer = if lines.is_empty() { String::new() } else { repo.same(&["refs", name, path]) };

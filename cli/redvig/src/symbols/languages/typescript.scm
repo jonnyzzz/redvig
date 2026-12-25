@@ -36,14 +36,14 @@
 
 (extends_clause value: [(identifier) @inherit (member_expression property: (property_identifier) @inherit)])
 (extends_type_clause [
-  (type_identifier) @inherit
-  (nested_type_identifier name: (type_identifier) @inherit)
-  (generic_type name: [(type_identifier) @inherit (nested_type_identifier name: (type_identifier) @inherit)])
+  (type_identifier) @inherit.member
+  (nested_type_identifier name: (type_identifier) @inherit.member)
+  (generic_type name: [(type_identifier) @inherit.member (nested_type_identifier name: (type_identifier) @inherit.member)])
 ])
 (implements_clause [
-  (type_identifier) @inherit
-  (nested_type_identifier name: (type_identifier) @inherit)
-  (generic_type name: [(type_identifier) @inherit (nested_type_identifier name: (type_identifier) @inherit)])
+  (type_identifier) @inherit.member
+  (nested_type_identifier name: (type_identifier) @inherit.member)
+  (generic_type name: [(type_identifier) @inherit.member (nested_type_identifier name: (type_identifier) @inherit.member)])
 ])
 
 ((method_definition name: (property_identifier) @name.constructor) (#eq? @name.constructor "constructor"))

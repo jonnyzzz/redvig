@@ -48,7 +48,7 @@ const fn language(
 }
 
 /// The index stores a language by its place here.
-pub static LANGUAGES: [Language; 9] = [
+pub static LANGUAGES: [Language; 10] = [
     language("java", &["java"], Imports::Packages, Naming::Source, tree_sitter_java::LANGUAGE, include_str!("languages/java.scm")),
     language("c", &["c", "h"], Imports::Files, Naming::Directory, tree_sitter_c::LANGUAGE, include_str!("languages/c.scm")),
     language("go", &["go"], Imports::Directories, Naming::GoMod, tree_sitter_go::LANGUAGE, include_str!("languages/go.scm")),
@@ -59,6 +59,7 @@ pub static LANGUAGES: [Language; 9] = [
     language("typescript", &["ts", "mts", "cts"], Imports::Modules, Naming::Npm, tree_sitter_typescript::LANGUAGE_TYPESCRIPT, include_str!("languages/typescript.scm")),
     language("typescript", &["tsx"], Imports::Modules, Naming::Npm, tree_sitter_typescript::LANGUAGE_TSX, include_str!("languages/typescript.scm")),
     language("cpp", &["cpp", "cc", "cxx", "c++", "hpp", "hh", "hxx", "h++", "inl", "ipp", "tpp"], Imports::Files, Naming::Directory, tree_sitter_cpp::LANGUAGE, include_str!("languages/cpp.scm")),
+    language("kotlin", &["kt", "kts"], Imports::Packages, Naming::Source, tree_sitter_kt::LANGUAGE, include_str!("languages/kotlin.scm")),
 ];
 
 /// A line that only C++ has. Without one, as with macros alone, a header is read as C.
@@ -121,6 +122,8 @@ pub enum Capture {
     BindFrom,
     /// What it is called there.
     BindItem,
+    /// Both, where the parser gives one path: `a.b.C`.
+    BindPath,
     /// What it is called here, if that differs, or for a whole module.
     BindName,
     // References.
@@ -157,12 +160,16 @@ static CPP_MACROS: LazyLock<Vec<RegexMatcher>> = LazyLock::new(|| {
     .collect()
 });
 
+/// The parser reads `\$${name}` as text, not as a dollar sign and a name.
+static KOTLIN_ESCAPES: LazyLock<Vec<RegexMatcher>> =
+    LazyLock::new(|| RegexMatcherBuilder::new().build(r"(\\\$)\$[{\w`]").into_iter().collect());
+
 /// Languages that use the declarations of each other.
-const TOGETHER: [&[&str]; 2] = [&["javascript", "typescript"], &["c", "cpp"]];
+const TOGETHER: [&[&str]; 3] = [&["java", "kotlin"], &["javascript", "typescript"], &["c", "cpp"]];
 
 /// Other names for a language, those of `rg -t` among them.
-const SHORT: [(&str, &[&str]); 6] =
-    [("python", &["py"]), ("javascript", &["js", "jsx"]), ("rust", &["rs"]), ("typescript", &["ts", "tsx"]), ("go", &["golang"]), ("cpp", &["c++"])];
+const SHORT: [(&str, &[&str]); 7] =
+    [("python", &["py"]), ("javascript", &["js", "jsx"]), ("rust", &["rs"]), ("typescript", &["ts", "tsx"]), ("go", &["golang"]), ("cpp", &["c++"]), ("kotlin", &["kt", "kts"])];
 
 /// The full name of a language, or the message for one that is not known.
 pub fn by_name(name: &str) -> Result<&'static str, String> {
@@ -191,7 +198,12 @@ impl Language {
     /// What the parser must not see, because it would not understand the declaration around it.
     pub fn hidden(&self, text: &[u8]) -> Vec<Range<usize>> {
         let mut out = Vec::new();
-        for macros in CPP_MACROS.iter().filter(|_| self.name == "cpp") {
+        let patterns = match self.name {
+            "cpp" => &CPP_MACROS[..],
+            "kotlin" => &KOTLIN_ESCAPES[..],
+            _ => &[],
+        };
+        for macros in patterns {
             let Ok(mut groups) = macros.new_captures() else { continue };
             let mut at = 0;
             while macros.captures_at(text, at, &mut groups).unwrap_or(false) {
@@ -249,6 +261,7 @@ fn capture(name: &str) -> Option<Capture> {
         "bind" => Capture::Bind,
         "bind.from" => Capture::BindFrom,
         "bind.item" => Capture::BindItem,
+        "bind.path" => Capture::BindPath,
         "bind.name" => Capture::BindName,
         "static" => Capture::Static,
         "wildcard" => Capture::Wildcard,

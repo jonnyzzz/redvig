@@ -170,14 +170,21 @@ impl Extractor {
         let mut matches = self.cursor.matches_with_options(&compiled.query, tree.root_node(), text, options);
         while let Some(m) = matches.next() {
             for c in m.captures() {
-                let (start, end) = (c.node.start_byte(), c.node.end_byte());
+                let (mut start, mut end) = (c.node.start_byte(), c.node.end_byte());
                 // The end of a line after `#undef NAME`.
-                let end = if text[start..end].contains(&b'\n') { end } else { start + text[start..end].trim_ascii_end().len() };
+                if !text[start..end].contains(&b'\n') {
+                    end = start + text[start..end].trim_ascii_end().len();
+                }
                 // The parser makes up a missing name: it has no text.
                 if let Some(what) = compiled.captures[c.index as usize].filter(|_| start < end) {
                     // One name is one line of the table; `operator` can stand apart from its sign.
                     if matches!(what, Capture::Name(_) | Capture::Ref(..)) && text[start..end].contains(&b'\n') {
                         continue;
+                    }
+                    // A Kotlin name in backticks is the same name without them.
+                    let name = matches!(what, Capture::Name(_) | Capture::Ref(..) | Capture::Local | Capture::Ignore);
+                    if name && end - start > 2 && text[start] == b'`' && text[end - 1] == b'`' {
+                        (start, end) = (start + 1, end - 1);
                     }
                     self.marks.push((start, std::cmp::Reverse(end), m.pattern_index, what));
                 }
@@ -317,6 +324,12 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
                 let which = [Capture::BindFrom, Capture::BindItem, Capture::BindName].iter().position(|c| c == capture);
                 if let (Some(r), Some(which)) = (innermost(|k| k == Capture::Bind), which) {
                     binds[r.decl].1[which] = Some(start..end);
+                }
+            }
+            Capture::BindPath => {
+                if let (Some(r), Some(dot)) = (innermost(|k| k == Capture::Bind), text[start..end].iter().rposition(|b| *b == b'.')) {
+                    let bind = &mut binds[r.decl].1;
+                    (bind[0], bind[1]) = (Some(start..start + dot), Some(start + dot + 1..end));
                 }
             }
             Capture::Body => {
@@ -524,6 +537,7 @@ mod tests {
             sample!("typescript", "ts"),
             sample!("typescript-tsx", "tsx"),
             sample!("cpp", "cc"),
+            sample!("kotlin", "kt"),
         ];
         assert!(samples.iter().map(|s| s.0.split('-').next().unwrap()).eq(LANGUAGES.iter().map(|l| l.name)));
         let mut wrong = String::new();
