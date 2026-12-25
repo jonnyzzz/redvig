@@ -289,7 +289,7 @@ were added, to within the noise of the measurement.
 Each further grammar, compiled alone for macOS arm64 with `-Os`: Go 0.21 MB, JavaScript 0.41 MB, Python 0.45 MB,
 Rust 1.11 MB. The first three take the macOS binary from 5.15 to 6.29 MB, and Rust to 7.48 MB.
 TypeScript is two grammars, for `.ts` and `.tsx`: 2.85 MB, and a binary of 10.37 MB. C++ takes
-3.44 MB, and the binary 13.84 MB. A parser table packs to about a
+3.44 MB, and the binary 13.84 MB. Kotlin is the largest, and takes it to 20.54 MB. A parser table packs to about a
 tenth in the download.
 The start of redvig and `rg` take the same time with the larger binary.
 

@@ -239,7 +239,7 @@ fn call_tool(params: &Value, index_home: Option<PathBuf>, cache: &Cache, cancel:
         text = if code == 1 { "(no matches)".into() } else { "(no output)".into() };
     }
     // For a search, 1 means that nothing matched.
-    let failed = code > 1 || (code == 1 && !matches!(tool.name, "rg" | "grep" | "symbols" | "def" | "refs" | "package"));
+    let failed = code > 1 || (code == 1 && !matches!(tool.name, "rg" | "grep" | "symbols" | "def" | "refs" | "package" | "code"));
     let mut content = vec![json!({ "type": "text", "text": text })];
     content.extend(images.iter().map(|data| json!({ "type": "image", "data": data, "mimeType": "image/png" })));
     Ok(json!({ "content": content, "isError": failed }))

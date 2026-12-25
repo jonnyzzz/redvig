@@ -8,6 +8,7 @@
 pub mod extract;
 pub mod languages;
 pub mod packages;
+pub mod shape;
 pub mod table;
 
 use std::collections::HashSet;

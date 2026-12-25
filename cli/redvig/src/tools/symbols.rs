@@ -202,7 +202,7 @@ fn show_bytes(bytes: &[u8]) -> String {
 }
 
 /// A piece of source as one short line.
-fn one_line(bytes: &[u8]) -> String {
+pub fn one_line(bytes: &[u8]) -> String {
     let start = &bytes[..bytes.len().min(MAX_TEXT * 4)];
     let mut out = String::new();
     for word in String::from_utf8_lossy(start).split_whitespace() {
@@ -219,17 +219,17 @@ fn one_line(bytes: &[u8]) -> String {
 }
 
 /// The number of a line, from an earlier known one.
-struct Lines<'a> {
+pub struct Lines<'a> {
     text: &'a [u8],
     at: usize,
     line: usize,
 }
 
 impl<'a> Lines<'a> {
-    fn new(text: &'a [u8]) -> Self {
+    pub fn new(text: &'a [u8]) -> Self {
         Lines { text, at: 0, line: 1 }
     }
-    fn at(&mut self, offset: usize) -> usize {
+    pub fn at(&mut self, offset: usize) -> usize {
         let offset = offset.min(self.text.len());
         if offset < self.at {
             (self.at, self.line) = (0, 1);
