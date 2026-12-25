@@ -96,7 +96,8 @@
 .plans-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 /* Tiles share rows (head, lede, list, actions), so the buttons line up across them. */
 .plans-three .plan { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 18px; }
-.plans-three .plan-actions { display: grid; grid-template-columns: 1fr; align-content: end; }
+/* From the top, so that the red buttons line up when a tile has only one. */
+.plans-three .plan-actions { display: grid; grid-template-columns: 1fr; align-content: start; margin-top: 0; }
 .plans-three .plan-actions .button { justify-content: center; }
 .workflows > .plan-note { margin-top: 18px; }
 .video-grid { list-style: none; margin: 22px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; }

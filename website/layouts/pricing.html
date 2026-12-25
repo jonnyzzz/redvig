@@ -1,8 +1,8 @@
 {{ define "main" }}
     <section class="pricing-hero wrap" aria-labelledby="pricing-title">
       <p class="eyebrow">Pricing</p>
-      <h1 id="pricing-title">Try it. <span class="underlined">Tell us</span> what you find.</h1>
-      <p>Use it free on your own projects. For companies, we build one index that all agents and people share, and fit redvig to your setup.</p>
+      <h1 id="pricing-title">Fast answers in your <span class="underlined">largest</span> repositories.</h1>
+      <p>redvig is built for repositories with tens or hundreds of thousands of files. It is free on your own projects. For companies, we are building one index that all agents and people share.</p>
     </section>
     <section class="plans plans-three wrap" aria-label="Editions">
       <article class="plan plan-featured" aria-labelledby="plan-personal">
@@ -10,7 +10,7 @@
           <h2 id="plan-personal">Personal</h2>
           <p class="plan-price">Free</p>
         </div>
-        <p class="plan-lede">For developers who want better tools for their coding agent.</p>
+        <p class="plan-lede">For developers whose coding agent works in a large repository.</p>
         <ul class="plan-list">
           <li>Indexed search, declarations, and uses in your whole repository.</li>
           <li>An agent that can work in your own JetBrains IDE.</li>
@@ -29,7 +29,7 @@
           <h2 id="plan-team">Shared index</h2>
           <p class="plan-price">Call us</p>
         </div>
-        <p class="plan-lede">A subscription for teams: a server indexes your repositories once, for every agent and every person.</p>
+        <p class="plan-lede">A subscription for teams with large repositories: a server indexes them once, for every agent and every person.</p>
         <ul class="plan-list">
           <li><strong>In development.</strong> We are looking for the first teams to build it with.</li>
           <li>New checkouts, agents, and CI jobs start with a finished index.</li>
@@ -58,6 +58,7 @@
         </div>
       </article>
     </section>
+    {{ partial "coffee.html" . }}
     {{- $idea := index (where hugo.Data.search_benchmark.repositories "name" "intellij-community") 0 }}
     {{- $all := mul 1000 $idea.index_s }}
     <section class="measured wrap" id="shared-index" aria-labelledby="shared-title">
@@ -81,7 +82,6 @@
         <details><summary>What stays free?</summary><p>Everything that redvig does on your own machine today, for personal use.</p></details>
       </div>
     </section>
-    {{ partial "coffee.html" . }}
     <section class="why wrap" aria-labelledby="why-title">
       <h2 id="why-title">What enterprise contracts pay for.</h2>
       <div class="workflow-grid">
@@ -94,10 +94,10 @@
       <div class="wrap install-layout">
         <div>
           <p class="eyebrow">Funding</p>
-          <h2 id="funding-title">We’re looking for funding.</h2>
+          <h2 id="funding-title">We’re raising to keep building redvig.</h2>
         </div>
         <div>
-          <p>Funding goes first into evals. We want to run more agents and models on more real codebases, repeat every run, and publish the failures as well as the wins.</p>
+          <p>The money pays for product development: the shared index server, more languages, and more exact answers in large repositories. It also pays for evals with more agents and models, with the failures published as well as the wins.</p>
           <p>If you invest in developer tools or AI infrastructure, we’d like to talk.</p>
           <a class="button button-primary" href="mailto:poc@redvig.dev?subject=redvig%20funding">Email poc@redvig.dev</a>
         </div>

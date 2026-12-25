@@ -96,4 +96,5 @@
   - **Enterprise** is "call us". It is fine-tuned to the customer's agents, IDEs, model providers, and tools.
 - **What we sell:** a paid proof-of-concept and an enterprise support contract. That revenue pays for infrastructure, evals, and product work to make redvig the best way to give AI agents real tools.
 - **Contact:** `poc@redvig.dev`. Link https://jonnyzzz.com/services/ and nothing more. Do not copy personal rates, terms, or wording from that page.
-- We are looking for funding, mainly to extend the evals. Say so plainly on the pricing page.
+- **Focus:** large repositories.
+- We are raising to continue the development of the product, and for evals. Say so plainly on the pricing page.
