@@ -50,7 +50,7 @@ if [ -e "$site/install.sh.sig" ] || [ -e "$site/install.ps1.sig" ]; then
   "$redvig" verify-script "$site/install.ps1" >/dev/null || fail 'install.ps1.sig does not verify'
 fi
 
-for page in index.html search/index.html languages/index.html pricing/index.html plugin-testing/index.html; do
+for page in index.html search/index.html languages/index.html pricing/index.html plugin-testing/index.html privacy/index.html; do
   test -s "$site/$page" || fail "missing page $page"
 done
 test "$(cat "$site/CNAME")" = redvig.dev || fail 'CNAME is not redvig.dev'
@@ -102,6 +102,19 @@ done
 for page in index.html pricing/index.html; do
   grep -q 'button-coffee' "$site/$page" || fail "$page has no coffee button"
 done
+
+# The privacy policy: the event with its fields, and the ways to turn it off. //cli:telemetry_end_to_end
+# compares its example with the real event.
+for text in redvig_active api_key distinct_id version platform days mcp_rg mcp_rg_failed cli_rg cli_rg_failed '$process_person_profile' '$geoip_disable' \
+    REDVIG_ANALYTICS=0 DO_NOT_TRACK=1 '~/.redvig/no-telemetry' '~/.redvig/telemetry/state.json' \
+    '~/.redvig/no-update' REDVIG_NO_UPDATE=1 '~/.redvig/index' .env REDVIG_NO_INDEX=1; do
+  grep -qF -- "<code>$text</code>" "$site/privacy/index.html" || fail "privacy/ does not name $text"
+done
+grep -qF 'mailto:poc@redvig.dev' "$site/privacy/index.html" || fail 'privacy/ has no contact address'
+find "$site" -name '*.html' | while read -r file; do
+  sed -n '/<footer/,$p' "$file" | grep -qE 'href="?/privacy/' || fail "$file has no link to privacy/ in its footer"
+done
+grep -qE 'href="?/privacy/#usage' "$site/index.html" || fail 'index.html does not link the usage event'
 
 # A page asks no other site for anything until the reader follows a link.
 if grep -rhoE '<(img|script|iframe|video|audio|source)[^>]* src="?(https?:)?//[^" >]*' "$site" --include='*.html' | grep -v '//redvig.dev/'; then

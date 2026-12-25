@@ -175,3 +175,12 @@ pre { margin: 0; padding: 12px 14px; border-radius: 5px; background: var(--soft)
 .copy { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: 45px; height: 45px; padding: 0; border: 0; border-radius: 5px; background: none; color: #D7CDC2; cursor: pointer; }
 .copy:hover { color: #FFF; background: #4A423B; }
 .copy:focus-visible { outline: 2px solid #FFA397; outline-offset: -2px; }
+.policy { padding-bottom: clamp(48px, 6vw, 80px); }
+.policy > * { max-width: 760px; }
+.policy h2 { margin-top: 44px; font-size: clamp(26px, 2.4vw, 34px); letter-spacing: -.015em; line-height: 1.15; }
+.policy p, .policy pre { margin-top: 14px; }
+.policy ul { margin: 14px 0 0; padding-left: 22px; }
+.policy li + li { margin-top: 8px; }
+.policy a, .install-steps p a { text-decoration: underline; }
+.policy a { color: var(--action); }
+.install-steps p a { color: #FFF; }

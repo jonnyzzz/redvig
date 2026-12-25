@@ -1,0 +1,82 @@
+{{ define "main" }}
+    <section class="pricing-hero wrap" aria-labelledby="privacy-title">
+      <h1 id="privacy-title">Privacy</h1>
+      <p>redvig works on your machine and sends us none of your code. At most once a week, it sends usage statistics. You can turn them off with one environment variable.</p>
+    </section>
+    <article class="policy wrap">
+      <p>December 25, 2026</p>
+
+      <h2 id="responsible">Who is responsible</h2>
+      <p>Eugene Petrenko, <a href="mailto:poc@redvig.dev">poc@redvig.dev</a>. The postal address is in the <a href="https://jonnyzzz.com/impressum/">Impressum</a>.</p>
+
+      <h2 id="local">Your code</h2>
+      <p>redvig searches your files on your machine. We have no server that gets your code, your searches, or their results. Your agent gets the results: lines of code, paths, text from the IDE, screenshots. It usually sends them to its model provider, and their terms apply to that.</p>
+      <ul>
+        <li><strong>The index.</strong> The first search in a Git repository makes an index in <code>~/.redvig/index</code>. It has copies of your files, also of hidden files and of files that you have not added to Git. Only ignored files are left out. So a file with secrets, such as <code>.env</code>, is copied unless <code>.gitignore</code> or another ignore file names it. An old copy can stay after you change or delete a file.</li>
+        <li><strong>Deleting it.</strong> <code>redvig index clear</code> deletes the copies of a repository, and leaves empty lock files and a file with the path of the repository. For all repositories, end your agent sessions and delete <code>~/.redvig/index</code>. With <code>REDVIG_NO_INDEX=1</code>, redvig makes no index.</li>
+        <li><strong>Other files.</strong> <code>~/.redvig</code> also has redvig itself, the logs of its updates, downloaded IDEs, and a small file for each running IDE with the plugin. Screenshots can be saved as files, and redvig does not delete those.</li>
+      </ul>
+
+      <h2 id="usage">Usage statistics</h2>
+      <p>We want to know how many installations are in use, and which commands help. So redvig sends one event, <code>redvig_active</code>, at most once in 7 days, however often it runs. It is on by default. This is a full example:</p>
+<pre><code>{
+  "api_key": "phc_IPtbjwwy9YIGg0YNHNxYBePijvTvHEcKAjohah6obYW",
+  "event": "redvig_active",
+  "distinct_id": "7f3c1b52-9d0e-4c7a-8a46-2f1d5b0c9e83",
+  "properties": {
+    "version": "0.8.1-g0123456789ab",
+    "platform": "macos-arm64",
+    "days": 5,
+    "cli_rg": 14,
+    "cli_rg_failed": 0,
+    "mcp_rg": 120,
+    "mcp_rg_failed": 3,
+    "$process_person_profile": false,
+    "$geoip_disable": true
+  }
+}</code></pre>
+      <ul>
+        <li><code>distinct_id</code> is a random ID of your installation. It is not made from your computer, name, or network. It stays the same, so that we count an installation once.</li>
+        <li><code>version</code> and <code>platform</code> are the version of redvig, and your operating system and processor type.</li>
+        <li><code>days</code> is the number of days with use since the last event, at most 7.</li>
+        <li><code>mcp_rg</code> is how often your agent called the MCP tool <code>rg</code> since the last event, and <code>mcp_rg_failed</code> is how many of these calls failed. <code>cli_rg</code> and <code>cli_rg_failed</code> are the same for <code>redvig rg</code> on the command line. Each redvig command that ran has such numbers.</li>
+        <li><code>api_key</code> names our project at PostHog. <code>$process_person_profile</code> and <code>$geoip_disable</code> ask PostHog to make no profile of a person, and to look up no place.</li>
+      </ul>
+      <p>The event has no code, paths, searches, arguments, results, or error texts, and no names of your repository, agent, IDE, computer, or user.</p>
+      <p><a href="https://posthog.com/privacy">PostHog</a> stores the event for us in the USA, with the time at which it arrives, and deletes it after the <a href="https://posthog.com/docs/data/events-retention">retention period</a> of our plan. Its server sees your IP address, as with every request on the internet. Our project is set to discard it.</p>
+      <p>The event does not say who you are, so we cannot look yours up by your name or email address.</p>
+
+      <h2 id="off">How to turn them off</h2>
+      <p>Any one of these is enough:</p>
+      <ul>
+        <li>Set the environment variable <code>REDVIG_ANALYTICS=0</code>.</li>
+        <li>Set <code>DO_NOT_TRACK=1</code>, which other tools know too.</li>
+        <li>Create the file <code>~/.redvig/no-telemetry</code>.</li>
+      </ul>
+      <p>Some agents pass only a few variables to the servers they start. So for MCP, set the variable in the configuration of your agent, and start the agent again:</p>
+<pre><code>{
+  "command": "/home/you/.redvig/bin/redvig",
+  "args": ["mcp"],
+  "env": { "REDVIG_ANALYTICS": "0" }
+}</code></pre>
+      <p>redvig then sends no event and makes no ID. While the statistics are on, <code>redvig mcp</code> says so at each start, and the first command on the command line says so once, on the standard error. redvig also turns them off when it detects CI or a container.</p>
+      <p>The ID and the numbers for the next event are in <code>~/.redvig/telemetry/state.json</code>. Delete the directory <code>~/.redvig/telemetry</code> to remove them.</p>
+
+      <h2 id="updates">Installing and updates</h2>
+      <p>redvig is installed from redvig.dev and GitHub. While <code>redvig mcp</code> runs, it looks for a new version on redvig.dev soon after the start and then every few hours, and installs it from GitHub. Both see your IP address, and GitHub sees which version and platform you download. The ID of the usage statistics is never in these requests.</p>
+      <p>To turn updates off, create the file <code>~/.redvig/no-update</code>, or set <code>REDVIG_NO_UPDATE=1</code>. This does not turn off the usage statistics, and the other way round.</p>
+
+      <h2 id="ide">JetBrains IDEs</h2>
+      <p>The redvig plugin talks to redvig over a local socket, and makes no network connections of its own. Code that your agent runs in the IDE can do what the IDE can do, and that includes the network.</p>
+      <p><code>redvig ide download</code> gets an IDE from JetBrains, and only when you or your agent run it. JetBrains sees your IP address, the product, the build, and the platform. What the IDE itself sends is between you and JetBrains, under <a href="https://www.jetbrains.com/legal/docs/privacy/privacy/">their privacy policy</a>.</p>
+
+      <h2 id="website">This website</h2>
+      <p>Our pages have no analytics, set no cookies, and load nothing from other sites. GitHub Pages hosts them, and Cloudflare delivers them. Both can see your IP address and what your browser says about itself. Cloudflare can ask your browser to report failed connections to it.</p>
+
+      <h2 id="contact">Contact and support</h2>
+      <p>We use your emails to answer you. GitHub issues are public, so check the code, paths, and screenshots that you paste. Stripe takes the payment for a coffee, and GitHub takes sponsorships, under their own privacy policies. Stripe shows us your email address and billing details, and not your full card number.</p>
+
+      <h2 id="changes">Changes</h2>
+      <p>If redvig is to send anything more, we change this page first, and its date. See <a href="https://github.com/jonnyzzz/redvig/commits/main/website/layouts/privacy.html">the earlier versions</a> and <a href="https://github.com/jonnyzzz/redvig/blob/main/cli/redvig/src/telemetry.rs">the code that sends the event</a>.</p>
+    </article>
+{{ end }}

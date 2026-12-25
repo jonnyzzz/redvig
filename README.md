@@ -4,6 +4,10 @@
 
 Static tools to boost AI coding. The website source for [redvig.dev](https://redvig.dev/) lives in [website/](website/), and the IntelliJ plugin in [intellij/](intellij/) ([specs/intellij/plugin.md](specs/intellij/plugin.md)).
 
+## Privacy
+
+redvig works on your machine and sends us none of your code. Your agent gets the results, and usually sends them to its model provider. At most once a week, redvig sends usage statistics: a random ID, the version, the platform, the number of days with use, and how often each redvig command ran and failed. To turn that off, set the environment variable `REDVIG_ANALYTICS=0` or `DO_NOT_TRACK=1`, or create the file `~/.redvig/no-telemetry`. Updates have their own switch: `~/.redvig/no-update` or `REDVIG_NO_UPDATE=1`. See the [privacy policy](https://redvig.dev/privacy/) and [specs/cli/telemetry.md](specs/cli/telemetry.md).
+
 ## Build
 
 Bazel builds the whole repository. You do not need to install it: run the committed wrapper `./bazelw` (`bazelw.cmd` on Windows), which downloads a pinned, checksum-verified [Bazelisk](https://github.com/bazelbuild/bazelisk), which in turn downloads the Bazel version in [.bazelversion](.bazelversion). Nothing else is needed: Hugo is downloaded the same way.

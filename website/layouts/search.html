@@ -49,6 +49,6 @@
     </section>
     <section class="evidence wrap" id="updates" aria-labelledby="updates-title">
       <h2 id="updates-title">Signed updates.</h2>
-      <div><p>While your agent runs <code>redvig mcp</code>, redvig looks for a new release every few hours and installs it. It runs an update only after checking its signature against keys built into the version you already have. The signature is a post-quantum hybrid: ML-DSA-44 and Ed25519, and both parts must verify.</p><p>To turn updates off, create the file <code>~/.redvig/no-update</code>.</p><a href="https://github.com/jonnyzzz/redvig/blob/main/specs/distribution/signing.md">How signing works ↗</a></div>
+      <div><p>While your agent runs <code>redvig mcp</code>, redvig looks for a new release every few hours and installs it. It runs an update only after checking its signature against keys built into the version you already have. The signature is a post-quantum hybrid: ML-DSA-44 and Ed25519, and both parts must verify.</p><p>To turn updates off, create the file <code>~/.redvig/no-update</code>. The weekly usage event has <a href="{{ "privacy/" | relURL }}#off">its own switch</a>.</p><a href="https://github.com/jonnyzzz/redvig/blob/main/specs/distribution/signing.md">How signing works ↗</a></div>
     </section>
 {{ end }}

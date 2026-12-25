@@ -10,8 +10,10 @@ pub use install::system_cmd_exe;
 
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use crate::home;
+use crate::telemetry::{NOTICE, Usage};
 use crate::tools;
 use crate::version;
 
@@ -49,6 +51,10 @@ JetBrains IDEs, also as an MCP tool:
   redvig ide open DIR       open a project in a running IDE
   redvig ide windows        list the IDE windows; also: ide screenshot, ide input
 
+Privacy: a release of redvig sends usage statistics at most once a week: a random ID, and how often each command ran.
+  Off: REDVIG_ANALYTICS=0, DO_NOT_TRACK=1, or the file ~/.redvig/no-telemetry
+  https://redvig.dev/privacy/
+
 Exit codes:
   0                         success
   1                         runtime failure
@@ -65,7 +71,11 @@ pub fn run(
 ) -> i32 {
     // The search commands have their own options: `grep -h` is not help.
     if let Some(tool) = args.first().and_then(|a| tools::tool(a)) {
-        return run_tool(tool, &args[1..], stdin, stdout, stderr);
+        let code = run_tool(tool, &args[1..], stdin, stdout, stderr);
+        if let Some(usage) = usage() {
+            usage.command(tool.name, tools::failed(tool.name, code), stderr);
+        }
+        return code;
     }
     // Global and always honored: --version/-V and --help/-h win, but only
     // as the sole argument — an extra argument (a command or a word) is a
@@ -100,12 +110,22 @@ pub fn run(
                 let _ = stderr.flush();
                 return 2;
             }
+            let usage = usage().map(Arc::new);
+            if let Some(usage) = &usage {
+                let _ = writeln!(stderr, "{NOTICE}");
+                let _ = stderr.flush();
+                usage.clone().start();
+            }
             let version = version::version();
             let updates = home::user_home_dir().ok().zip(crate::updater::Config::load());
             let updates = updates.and_then(|(user, config)| {
                 crate::updater::Session::start(user.join(home::HOME_DIR), config)
             });
-            mcp::run_mcp(stdin, stdout, stderr, &version, index_home(), updates)
+            let code = mcp::run_mcp(stdin, stdout, stderr, &version, index_home(), updates);
+            if let Some(usage) = usage {
+                usage.finish();
+            }
+            code
         }
         "install" => {
             let Some(target) = rest.first() else {
@@ -121,7 +141,13 @@ pub fn run(
                     let _ = stderr.flush();
                     return 2;
                 }
-                handle_install(stderr)
+                let code = handle_install(stderr);
+                // An update runs in the background, after `redvig mcp` said it.
+                let updates = std::env::var("REDVIG_UPDATE").is_ok_and(|v| v == "1");
+                if code == 0 && !updates && usage().is_some() {
+                    let _ = writeln!(stderr, "{NOTICE}");
+                }
+                code
             } else {
                 let _ = writeln!(stderr, "ERROR: unknown install target: {target}");
                 let _ = write!(stderr, "{USAGE}");
@@ -168,6 +194,11 @@ pub fn run(
             2
         }
     }
+}
+
+/// `None` when the usage statistics are off (specs/cli/telemetry.md).
+fn usage() -> Option<Usage> {
+    Usage::load(home::user_home_dir().ok()?.join(home::HOME_DIR))
 }
 
 fn run_tool(

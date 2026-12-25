@@ -21,6 +21,9 @@ exports_files([
     "NOTICE",
 ])
 
+# //cli:telemetry_end_to_end compares the event in it with the one that redvig sends.
+exports_files(["specs/cli/telemetry.md"])
+
 # //licenses:inventory_test reads the versions of the build tools from them.
 exports_files([
     ".bazelversion",

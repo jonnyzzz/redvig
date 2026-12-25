@@ -60,6 +60,11 @@ pub const TOOLS: &[Tool] = &[
     Tool { name: "ide", summary: "run Kotlin inside a running JetBrains IDE", help: ide::HELP, brief: brief::IDE, run: ide::ide },
 ];
 
+/// Whether an exit code is a failure: for a search, 1 means that nothing matched.
+pub fn failed(name: &str, code: i32) -> bool {
+    code > 1 || (code == 1 && !matches!(name, "rg" | "grep" | "symbols" | "def" | "refs" | "package" | "code"))
+}
+
 pub fn tool(name: &str) -> Option<&'static Tool> {
     TOOLS.iter().find(|t| t.name == name)
 }

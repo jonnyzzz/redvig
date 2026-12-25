@@ -30,6 +30,9 @@ hugo_site(
     target_compatible_with = _WINDOWS_INCOMPATIBLE,
 )
 
+# //cli:telemetry_end_to_end compares the event in the policy with the one that redvig sends.
+exports_files(["layouts/privacy.html"])
+
 sh_test(
     name = "site_test",
     size = "small",

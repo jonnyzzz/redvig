@@ -66,7 +66,7 @@ trap finish EXIT
 # mcp ARGS_JSON: calls the tool `ide` over MCP, from a server that ends with the call.
 mcp() {
   request='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ide","arguments":{"args":['$1'],"cwd":"'$project'"}}}'
-  printf '%s\n' "$request" | REDVIG_NO_UPDATE=1 "$redvig" mcp
+  printf '%s\n' "$request" | REDVIG_NO_UPDATE=1 REDVIG_ANALYTICS=0 "$redvig" mcp
 }
 
 while [ ! -e /tmp/.X11-unix/X99 ]; do kill -0 "$display" || fail 'no display'; sleep 0.1; done
@@ -266,7 +266,7 @@ appears() {
 }
 hangs mcp > "$work/mcp.kt"
 mkfifo "$work/mcp.in"
-REDVIG_NO_UPDATE=1 "$redvig" mcp < "$work/mcp.in" > "$work/mcp.out" 2>&1 &
+REDVIG_NO_UPDATE=1 REDVIG_ANALYTICS=0 "$redvig" mcp < "$work/mcp.in" > "$work/mcp.out" 2>&1 &
 mcp=$!
 exec 3> "$work/mcp.in"
 echo '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"ide","arguments":{"args":["run","'"$work"'/mcp.kt"],"cwd":"'"$project"'"}}}' >&3
@@ -349,7 +349,7 @@ act 'the dialog is closed' 0 'project demo' windows
 case "$out" in *'modal dialog'*) fail "the dialog is still there: $out" ;; esac
 
 request='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ide","arguments":{"args":["screenshot"],"cwd":"'$project'"}}}'
-answer=$(printf '%s\n' "$request" | REDVIG_NO_UPDATE=1 "$redvig" mcp)
+answer=$(printf '%s\n' "$request" | REDVIG_NO_UPDATE=1 REDVIG_ANALYTICS=0 "$redvig" mcp)
 case "$answer" in *'"data":"iVBOR'*'"mimeType":"image/png"'*) echo 'OK: MCP returns an image' ;; *) fail "MCP: $(echo "$answer" | head -c 1000)" ;; esac
 
 kill "$ide_pid"

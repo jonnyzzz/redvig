@@ -15,6 +15,8 @@ It is not configurable; tests change `HOME` / `USERPROFILE` instead.
 ├── index/                           repository indexes (../cli/search.md)  written by the binary
 ├── logs/                             update logs                            written by the binary
 ├── ide/<pid>.json, ide/<pid>.sock    port file and socket of a running IDE  written by the IDE plugin
+├── telemetry/state.json, lock        random ID and days of the usage event   written by the binary
+├── no-telemetry                      optional: if present, no usage event (../cli/telemetry.md)
 └── no-update                         optional: if present, auto-update is off
 ```
 
