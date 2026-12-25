@@ -1,0 +1,40 @@
+# The languages on /languages/, the homepage, and the pricing page.
+# `symbols` must be the languages of the symbol index (cli/redvig/src/symbols/languages.rs); the rest is searched as text.
+symbols = ["Java", "Kotlin", "C", "C++", "Go", "Python", "JavaScript", "TypeScript", "Rust"]
+planned = ["COBOL"]
+
+[[groups]]
+name = "JVM"
+text = "Java, Kotlin, Scala, Groovy; Spring, Jakarta EE, Quarkus, Hibernate, Maven, Gradle"
+
+[[groups]]
+name = ".NET"
+text = "C#, F#, Visual Basic; ASP.NET, Entity Framework"
+
+[[groups]]
+name = "Web"
+text = "TypeScript, JavaScript; React, Angular, Vue, Node.js"
+
+[[groups]]
+name = "Systems"
+text = "C, C++, Rust, Go"
+
+[[groups]]
+name = "Scripting and data"
+text = "Python, Ruby, PHP, Perl, R, SQL; Django, Spark, Airflow"
+
+[[groups]]
+name = "Mobile"
+text = "Swift, Objective-C, Kotlin, Dart"
+
+[[groups]]
+name = "Mainframe and business"
+text = "COBOL, PL/I, RPG, ABAP, Apex, PL/SQL, T-SQL, Delphi"
+
+[[groups]]
+name = "Infrastructure"
+text = "Terraform, Kubernetes, Helm, Docker, Ansible, Bash, PowerShell, Bazel, CMake"
+
+[[groups]]
+name = "Interfaces and formats"
+text = "Protocol Buffers, GraphQL, OpenAPI, XML, YAML"

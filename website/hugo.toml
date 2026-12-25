@@ -6,3 +6,8 @@ disableKinds = ["taxonomy", "term"]
 
 [outputs]
 home = ["html"]
+
+[params]
+# Where the coffee and Sponsors buttons lead. The coffee is the payment link that jonnyzzz.com uses too.
+coffee = "https://buy.stripe.com/00wbJ29Z91v6fWd7ZnaZi0d"
+sponsors = "https://github.com/sponsors/jonnyzzz"

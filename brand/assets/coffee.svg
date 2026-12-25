@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="144" height="20" viewBox="0 0 144 20" role="img" aria-label="Treat me to a coffee">
+  <rect x=".5" y=".5" width="143" height="19" rx="3" fill="#ffd54a" stroke="#000"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#000">
+    <text x="7" y="14">☕</text>
+    <text x="25" y="14" textLength="112" lengthAdjust="spacingAndGlyphs">Treat me to a coffee</text>
+  </g>
+</svg>

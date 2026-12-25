@@ -1,5 +1,7 @@
 # redvig
 
+<a href="https://buy.stripe.com/00wbJ29Z91v6fWd7ZnaZi0d"><img align="right" src="brand/assets/coffee.svg" alt="Treat me to a coffee" height="20"></a>
+
 Static tools to boost AI coding. The website source for [redvig.dev](https://redvig.dev/) lives in [website/](website/), and the IntelliJ plugin in [intellij/](intellij/) ([specs/intellij/plugin.md](specs/intellij/plugin.md)).
 
 ## Build
