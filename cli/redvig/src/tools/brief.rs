@@ -23,7 +23,7 @@ args: [\"-n\", \"-t\", \"java\", \"some regex\", \"src\"]. No PCRE2. For the use
 
 pub const GREP: &str = "\
 Search text in files with the options and the output of grep, from an index.
-args: [\"-rn\", \"--include=*.c\", \"text\", \"src\"]. With -r it skips ignored files; --no-ignore searches them too.";
+args: [\"-rn\", \"--include=*.c\", \"text\", \"src\"]. Searches cwd when no file is named, and directories without -r too. It skips ignored files; --no-ignore searches them too.";
 
 pub const FIND: &str = "\
 Find files and directories with the tests of find. Skips ignored files; --no-ignore finds them too. No -exec, no -delete.

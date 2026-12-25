@@ -553,6 +553,18 @@ fn mcp_runs_the_same_commands() {
     repo.write("src/lib.rs", "a fresh needle\n");
     assert_eq!(call(&["rg", "fresh"], "").0, "src/lib.rs:a fresh needle\n");
     assert_eq!(call(&["rg", "absent"], ""), ("(no matches)".into(), false));
+    // Without a standard input, a grep that forgets -r means the directory.
+    let named = repo.ok(&["grep", "-rn", "needle", "src", "README.md"]);
+    for (args, dir, expected) in [
+        (&["grep", "-n", "needle"][..], "", repo.ok(&["grep", "-rn", "needle"])),
+        (&["grep", "-n", "needle", "src", "README.md"], "", named),
+        (&["grep", "-n", "fresh", "src/lib.rs"], "", "1:a fresh needle\n".into()),
+        (&["grep", "-n", "fresh"], "src", "lib.rs:1:a fresh needle\n".into()),
+        (&["grep", "absent"], "", "(no matches)".into()),
+    ] {
+        assert_eq!(call(args, dir), (expected, false), "{args:?} in {dir:?}");
+    }
+    assert!(call(&["grep", "needle", "-"], "").1);
     assert!(call(&["rg", "needle", "missing"], "").1);
     assert!(call(&["ide", "guide", "missing"], "").1);
     assert!(call(&["cat"], "").1, "a call has no standard input");
