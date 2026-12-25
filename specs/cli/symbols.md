@@ -9,7 +9,7 @@ Rust, C++, and Kotlin. `-t` takes the names of `rg -t` too: `ts` is `.ts` and `.
 | `outline FILE` | The package and the declarations of a file, nested, with their lines |
 | `symbols [-i] [-k KIND] [-p PACKAGE] [-t LANGUAGE] PATTERN [PATH...]` | Declarations whose name matches |
 | `def NAME \| FILE:LINE:COL \| FILE:LINE` | Where a name is declared, the best candidate first |
-| `refs [-k KIND] [-p PACKAGE] [-t LANGUAGE] NAME \| FILE:LINE:COL \| FILE:LINE [PATH...]` | Uses of a name, or of all names that match a pattern, with the declaration around each |
+| `refs [-k KIND] [--no-tests] [-p PACKAGE] [-t LANGUAGE] NAME \| FILE:LINE:COL \| FILE:LINE [PATH...]` | Uses of a name, or of all names that match a pattern, with the declaration around each |
 | `package [-t LANGUAGE] [NAME]` | All packages, those that match a pattern, or the files of one and what they import |
 
 The [rules of the search commands](search.md#rules) hold here too: the CLI and the MCP tools give the same
@@ -115,6 +115,25 @@ field has its struct, and no directory; use `-p` for that.
 `^`, `$`, `\A`, and `\z` are the ends of a name. All forms become one regex, which runs over the table of names. For a glob with a dot, the names that fit its
 last part are taken first. A regex for qualified names looks at each declaration.
 
+## Every line
+
+An agent that does not know whether an answer is complete searches again with grep, and that costs more than the question.
+So for one name, `refs` accounts for each line that `rg -w NAME` finds, and its first line says so:
+
+- After the uses come the other lines with the word, each with what is around it: `macro`, `code` (such as a local
+  variable), `not parsed`, `string`, `comment`, or `text` (a file of no known language). Lines with a declaration are only counted, by
+  their declarations.
+- With `-k`, only `macro`, `code`, and `not parsed` are shown, since the others cannot be a use. All are counted.
+- At most 60 of them are shown. Of more than 300, only their number. With more than 5,000 uses, or with `-p` or `-t`, `refs` does
+  not look for them, and does not say that the answer is complete.
+- When the syntax shows no use, these lines are the answer, and the exit code is 1.
+
+`-k inherit` alone goes on below the types that it finds, down to the last: `inherit in Low through Middle`. Names are
+matched, not types, so it says when several types have the name in the middle.
+
+`--no-tests` leaves out tests by the usual names of directories and files, such as `src/test/`, `x_test.go`, `UserTest.java`, and
+`a.spec.ts`, and says how many uses that were.
+
 ## Local variables
 
 `refs` leaves out the uses of a local variable or a parameter: they are of no use to other files. A name is a local only
@@ -146,8 +165,8 @@ in JavaScript and C none does, since they name files.
 
 ## Not found
 
-- Uses inside the body of a C macro, and declarations that a macro makes, such as `SYSCALL_DEFINE3(...)` or
-  `DEVICE_ATTR_RO(...)`. For the parser these are calls.
+- Uses inside the body of a C macro: `refs` shows them as lines with the word.
+- Declarations that a C macro makes, such as `SYSCALL_DEFINE3(...)` or `DEVICE_ATTR_RO(...)`. For the parser these are calls.
 - Python fields that only `self.name = ...` declares; JavaScript properties that are no functions. Their uses are found.
 - The names in a Rust format string, as in `"{name}"`.
 - Python takes `é` as one letter and `é` as a letter with an accent for the same name; here they are two.

@@ -123,7 +123,7 @@ fn serve<'scope, 'env: 'scope, 'out>(
                     "protocolVersion": protocol_version(requested),
                     "capabilities": capabilities,
                     "serverInfo": { "name": "redvig", "version": version },
-                    "instructions": tools::brief::INSTRUCTIONS,
+                    "instructions": tools::brief::instructions(),
                 });
                 write_result(stdout, id, result);
             }

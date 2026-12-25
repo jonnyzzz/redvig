@@ -8,6 +8,7 @@ mod engine;
 mod find;
 mod names;
 mod posix;
+mod rest;
 mod search;
 mod symbols;
 mod tree;

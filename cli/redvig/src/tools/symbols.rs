@@ -14,6 +14,7 @@ use rayon::prelude::*;
 
 use grep_matcher::Matcher;
 use super::names::{self, Form, Pattern};
+use super::rest::{self, Known, WHAT, is_test, line_start};
 use super::{Context, Io, reason, text, tree, unsupported};
 use crate::index::manifest::order;
 use crate::index::{bytes_path, git_root, path_bytes};
@@ -57,11 +58,14 @@ Usage: refs [OPTIONS] NAME | FILE:LINE:COL | FILE:LINE [PATH...]
 Uses of a name, in the whole Git repository or below PATH:
   PATH:LINE: KIND in DECLARATION: SOURCE LINE
   -k KIND,...  call type inherit import other path; path is a part of the path of an import, a package or a type
+               inherit alone also shows the types below: inherit in SUBTYPE through TYPE
+  --no-tests   leave out tests, by the usual names of their directories and files
   -p PACKAGE   uses in this package or below it, by any name that package takes
   -t LANGUAGE  as for rg, such as java, or ts for .ts and .tsx without .js
   -e, --glob, --camel  all names that match, as for symbols; -i ignores case
-Names are matched, not types: another declaration of the same name has its uses here too. Uses inside C macros
-are not found, and local variables are left out.
+For one NAME, the other lines that have the word follow: macro, code (such as local variables), not parsed, string,
+comment, text. So the answer has each line that rg -w NAME finds, and says so.
+Names are matched, not types: another declaration of the same name has its uses here too.
 ";
 pub const PACKAGE_HELP: &str = "\
 Usage: package [-t LANGUAGE] [NAME]
@@ -81,6 +85,10 @@ In a glob, * stays in one part of the name, and ** does not: 'org.keycloak.**'.
 const MAX_TEXT: usize = 200;
 /// Candidates that `def` shows for a place in a file.
 const MAX_CANDIDATES: usize = 20;
+/// With more uses than this, `refs` does not look for the other lines.
+const MAX_KNOWN: usize = 5000;
+/// The most lines that `refs` shows of those that are no use.
+const MAX_REST: usize = 60;
 
 /// A command that answered, or why it could not.
 type Answer<T> = Result<T, String>;
@@ -881,6 +889,44 @@ pub fn def(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String
     Ok(0)
 }
 
+/// The types below the types that inherit from a name: `extends UserCache` below `UserCache implements UserProvider`.
+/// `first` has the declarations that inherit from it directly.
+fn below(symbols: &Symbols, name: &str, first: Vec<(usize, usize)>) -> Vec<Hit> {
+    let mut hits = Vec::new();
+    let mut seen: HashSet<(usize, usize)> = first.iter().copied().collect();
+    let mut asked: HashSet<Vec<u8>> = HashSet::from([name.as_bytes().to_vec()]);
+    let mut next = first;
+    while !next.is_empty() {
+        let mut names: Vec<Vec<u8>> = Vec::new();
+        for (p, d) in std::mem::take(&mut next) {
+            let table = &symbols.parts[p].table;
+            let name = table.name(table.decl(d).name as usize).to_vec();
+            if asked.insert(name.clone()) {
+                names.push(name);
+            }
+        }
+        for name in names {
+            let shown = show_bytes(&name);
+            let types = declarations(symbols, &shown).iter().filter(|f| f.decl.kind.is_type()).count();
+            let several = if types > 1 { format!(" ({types} types have this name)") } else { String::new() };
+            for (p, part) in symbols.parts.iter().enumerate() {
+                for r in part.table.find(&name).into_iter().flat_map(|n| part.table.refs_to(n)).filter(|r| r.kind == RefKind::Inherit) {
+                    let Around::Decl(d) = r.around else { continue };
+                    let file = part.table.file_of(d);
+                    if !symbols.counts(p, file) || !seen.insert((p, d)) {
+                        continue;
+                    }
+                    let within = part.chain(&part.table.decl(d)).into_iter().map(show_bytes).collect::<Vec<_>>().join(".");
+                    let label = format!("inherit in {within} through {shown}{several}");
+                    hits.push(Hit { part: p, file, offset: r.start, label, text: None, tag: "", last: false });
+                    next.push((p, d));
+                }
+            }
+        }
+    }
+    hits
+}
+
 fn arg_name(target: &Target) -> String {
     match target {
         Target::Name(n) => n.clone(),
@@ -917,9 +963,10 @@ enum Names {
 pub fn refs(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String> {
     let mut parser = lexopt::Parser::from_args(args);
     let (mut arg, mut paths, mut wanted, mut files) = (None, Vec::new(), Vec::new(), Files::default());
-    let (mut form, mut ignore_case) = (None, false);
+    let (mut form, mut ignore_case, mut no_tests) = (None, false, false);
     while let Some(a) = parser.next().map_err(|e| e.to_string())? {
         match a {
+            Long("no-tests") => no_tests = true,
             Short('e') | Long("regex") => form = Some(Form::Regex),
             Long("glob") => form = Some(Form::Glob),
             Long("camel") => form = Some(Form::Camel),
@@ -958,7 +1005,7 @@ pub fn refs(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, Strin
         (repo, Names::One(name))
     };
     files.paths = paths.iter().map(|p| repo.relative(cx, p)).collect::<Answer<_>>()?;
-    let (symbols, (hits, used, declared, hidden)) = repo.ask(cx, io, |symbols| {
+    let (symbols, (hits, used, declared, hidden, tests, known)) = repo.ask(cx, io, |symbols| {
         // The references by the names `found` in one table.
         let one = |(p, found): (usize, &Vec<usize>)| {
             let part = &symbols.parts[p];
@@ -1001,14 +1048,38 @@ pub fn refs(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, Strin
             }
         };
         let mut hits: Vec<Hit> = tables.par_iter().enumerate().flat_map_iter(one).collect();
+        if let (Names::One(name), [RefKind::Inherit]) = (&wanted_names, &wanted[..]) {
+            // A path does not end the way to a type: it only hides what is elsewhere.
+            let direct = |(p, t): (usize, &Vec<usize>)| -> Vec<(usize, usize)> {
+                let table = &symbols.parts[p].table;
+                let inherit = t.iter().flat_map(|n| table.refs_to(*n)).filter(|r| r.kind == RefKind::Inherit);
+                let decl = |r: table::RefRecord| match r.around {
+                    Around::Decl(d) if symbols.counts(p, table.file_of(d)) => Some((p, d)),
+                    _ => None,
+                };
+                inherit.filter_map(decl).collect()
+            };
+            let first = tables.iter().enumerate().flat_map(direct).collect();
+            hits.extend(below(symbols, name, first).into_iter().filter(|h| files.keep(symbols, h.part, h.file)));
+        }
         sort(symbols, &mut hits);
+        let all = hits.len();
+        if no_tests {
+            let mut test: HashMap<(usize, usize), bool> = HashMap::new();
+            hits.retain(|h| !*test.entry((h.part, h.file)).or_insert_with(|| is_test(&symbols.parts[h.part].path(h.file))));
+        }
+        let tests = all - hits.len();
+        let known = match &wanted_names {
+            Names::One(name) if files.package.is_none() && files.language.is_none() => known(symbols, &tables, name),
+            _ => None,
+        };
         let used = match &wanted_names {
             Names::One(_) => 1,
             // The second word of a label is the name.
             Names::All(_) => hits.iter().filter_map(|h| h.label.split(' ').nth(1)).collect::<HashSet<_>>().len(),
         };
         // An empty answer must not look like an unused name when a filter made it empty.
-        let hidden = if hits.is_empty() && (files.narrow() || !wanted.is_empty()) {
+        let hidden = if hits.is_empty() && (files.narrow() || !wanted.is_empty() || no_tests) {
             let count = |(p, t): (usize, &Vec<usize>)| -> usize {
                 let table = &symbols.parts[p].table;
                 let file = |around| match around {
@@ -1021,16 +1092,26 @@ pub fn refs(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, Strin
         } else {
             0
         };
-        (hits, used, declared, hidden)
+        (hits, used, declared, hidden, tests, known)
     })?;
     let what = match &wanted_names {
         Names::One(name) => name,
         Names::All(pattern) => &pattern.text,
     };
+    let below: Vec<OsString> = files.paths.iter().map(|p| repo.root.join(bytes_path(p)).into()).collect();
+    let mut others = known.and_then(|known| rest::rest(cx, io, &repo.root, &below, what, &known));
+    if no_tests && let Some(others) = &mut others {
+        others.retain(|r| !is_test(&r.path));
+    }
     if hits.is_empty() {
+        if let Some(others) = others.as_ref().filter(|o| !o.is_empty() && hidden == 0) {
+            io.out.line(format!("no use of {what} that the syntax shows; {}", counted(others, what)).as_bytes());
+            print_rest(&repo, others, what, io);
+            return Ok(1);
+        }
         let text = match hidden {
             0 => format!("refs: no use of {what} in {}", repo.root.display()),
-            n => format!("refs: no use of {what} with this path, -k, -p, or -t; the whole repository has {n}"),
+            n => format!("refs: no use of {what} with this path, -k, -p, -t, or --no-tests; the whole repository has {n}"),
         };
         return Ok(nothing(&symbols, &text, io));
     }
@@ -1044,9 +1125,80 @@ pub fn refs(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, Strin
         (_, 1) => format!("{uses} of the name {what}; 1 declaration has it"),
         (_, n) => format!("{uses} of the name {what}; {n} declarations have it, and the syntax does not tell which one is used"),
     };
+    let head = if tests == 0 { head } else { format!("{head}; {tests} in tests left out") };
+    let head = match &others {
+        Some(others) if wanted.is_empty() => format!("{head}; {}", counted(others, what)),
+        // Who asks for one kind of use wants no comments, but has to know that they were looked at.
+        Some(others) if !others.is_empty() => format!("{head}; besides other kinds of uses, {}", counted(others, what)),
+        _ => head,
+    };
     io.out.line(head.as_bytes());
     print(&repo, &symbols, &hits, io);
+    let mut others = others.unwrap_or_default();
+    if !wanted.is_empty() {
+        others.retain(|r| r.what < rest::NO_CODE);
+    }
+    print_rest(&repo, &others, what, io);
     Ok(0)
+}
+
+/// The lines that have a use or a declaration of a name; `None` when they are too many.
+fn known(symbols: &Symbols, tables: &[Vec<usize>], name: &str) -> Option<Known> {
+    let mut places: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+    let mut count = 0;
+    for (p, names) in tables.iter().enumerate() {
+        let table = &symbols.parts[p].table;
+        for r in names.iter().flat_map(|n| table.refs_to(*n)) {
+            let file = match r.around {
+                Around::Decl(d) => table.file_of(d),
+                Around::File(f) => f,
+            };
+            if symbols.counts(p, file) {
+                places.entry((p, file)).or_default().push(r.start);
+                count += 1;
+            }
+        }
+        if count > MAX_KNOWN {
+            return None;
+        }
+    }
+    for f in declarations(symbols, name) {
+        places.entry((f.part, f.file)).or_default().push(f.decl.name_start);
+    }
+    let lines = |((p, file), offsets): ((usize, usize), Vec<usize>)| {
+        let part = &symbols.parts[p];
+        (part.path(file), offsets.into_iter().map(|o| line_start(part.text(file), o)).collect())
+    };
+    Some(places.into_iter().map(lines).collect())
+}
+
+/// How many other lines there are, by what is around the word.
+fn counted(others: &[rest::Rest], name: &str) -> String {
+    if others.is_empty() {
+        return format!("rg -w {name} finds no other line");
+    }
+    if others.len() > rest::MAX_READ {
+        return format!("{} other lines have the word, not shown: rg -nw {name}", others.len());
+    }
+    let kinds = WHAT.iter().enumerate().map(|(i, w)| (others.iter().filter(|r| r.what == i).count(), w)).filter(|k| k.0 > 0);
+    let kinds: Vec<String> = kinds.map(|(n, w)| format!("{n} {w}")).collect();
+    let (lines, have) = if others.len() == 1 { ("line", "has") } else { ("lines", "have") };
+    format!("{} other {lines} {have} the word ({}), and rg -w {name} finds no more", others.len(), kinds.join(", "))
+}
+
+fn print_rest(repo: &Repository, others: &[rest::Rest], name: &str, io: &mut Io) {
+    if others.len() > rest::MAX_READ {
+        return;
+    }
+    for r in others.iter().take(MAX_REST) {
+        let line = format!(":{}: {}: {}", r.line, WHAT[r.what], r.text);
+        if !io.out.line(&[&repo.show(&r.path)[..], line.as_bytes()].concat()) {
+            return;
+        }
+    }
+    if others.len() > MAX_REST {
+        io.out.line(format!("{} more: rg -nw {name}", others.len() - MAX_REST).as_bytes());
+    }
 }
 
 pub fn symbols(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String> {
