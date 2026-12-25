@@ -1,0 +1,163 @@
+package None, partial true
+import <vector>
+import "shop/store.h"
+4-5 macro CHECK body: #define CHECK(x)
+9-63 module shop.model body: namespace shop::model
+11-11 variable shop.model.kLimit: const int kLimit = 10;
+12-12 function shop.model.helper body: int helper(int size)
+16-35 class shop.model.Shop body: class Shop final : public store::Base<T>, private Closeable
+18-18 constructor shop.model.Shop.Shop body: explicit Shop(int size) : size_(size), items_{}
+19-19 constructor shop.model.Shop.Shop: Shop(const Shop&) = delete;
+20-20 method shop.model.Shop.~Shop: virtual ~Shop();
+21-21 method shop.model.Shop.create: static Shop* create(T item);
+22-22 method shop.model.Shop.open: virtual void open(const Item& item, int mode = kLimit) const = 0;
+23-23 method shop.model.Shop.convert body: U convert(U&& u)
+24-24 method shop.model.Shop.operator== body: bool operator==(const Shop& other) const
+25-25 method shop.model.Shop.first body: T& first()
+26-26 type shop.model.Shop.Items: using Items = std::vector<T>;
+27-27 enum shop.model.Shop.Mode body: enum class Mode
+27-27 constant shop.model.Shop.Mode.Read: Read
+27-27 constant shop.model.Shop.Mode.Write: Write = 2
+28-28 struct shop.model.Shop.Inner body: struct Inner
+28-28 field shop.model.Shop.Inner.depth: int depth;
+29-29 field shop.model.Shop.callback: int (*callback)(int code);
+31-31 field shop.model.Shop.size_: int size_ = 0, spare_;
+31-31 field shop.model.Shop.spare_: int size_ = 0, spare_;
+32-32 field shop.model.Shop.items_: Items items_;
+33-33 field shop.model.Shop.count: static int count;
+34-34 field shop.model.Shop.ref_: Item& ref_;
+37-37 variable shop.model.Shop.count: int Shop<T>::count = 0;
+39-49 method shop.model.Shop.open body: void Shop<T>::open(const Item& item, int mode) const
+50-50 method shop.model.Till.~Till body: Till::~Till()
+51-51 method shop.model.Till.ring body: void store::Till::ring(const char* name)
+52-52 function shop.model.operator<<: std::ostream& operator<<(std::ostream& out, const Till& till);
+54-54 function shop.model.hidden body private: static int hidden()
+55-55 function shop.model.c_open: int c_open(const char* path);
+56-56 variable shop.model.value: concept_t<int> value;
+57-57 type shop.model.Small: concept Small = sizeof(T) < 8;
+58-58 type shop.model.Point body: typedef struct
+58-58 field shop.model.Point.x: int x;
+59-59 enum shop.model.Color body: enum Color
+59-59 constant shop.model.Color.Red: Red
+60-60 variable shop.model.kRate: constexpr double kRate = 0.5;
+61-61 struct shop.model.Hash body: struct Hash<Point>
+61-61 method shop.model.Hash.operator(): size_t operator()(const Point& p) const;
+62-62 type shop.model.pointer: struct Point Global::*pointer;
+66-79 module macros body: namespace macros
+70-76 class macros.Marked body: class SHOP_EXPORT SHOP_ALIGNED(kRate) Marked final : public Base
+73-73 method macros.Marked.ready: bool ready() const;
+75-75 field macros.Marked.size_: int size_ SHOP_GUARDED_BY(lock_) = 0;
+77-77 variable macros.kNames: extern const char kNames[];
+6 other std in ""
+7 type Later in ""
+9 other shop in "shop.model"
+12 other kLimit in "shop.model.helper"
+16 other store in "shop.model.Shop"
+16 inherit Base in "shop.model.Shop"
+16 type T in "shop.model.Shop"
+16 inherit Closeable in "shop.model.Shop"
+18 other size_ in "shop.model.Shop.Shop"
+18 other items_ in "shop.model.Shop.Shop"
+19 type Shop in "shop.model.Shop.Shop"
+20 other Shop in "shop.model.Shop.~Shop"
+21 type Shop in "shop.model.Shop.create"
+21 type T in "shop.model.Shop.create"
+22 type Item in "shop.model.Shop.open"
+22 other kLimit in "shop.model.Shop.open"
+23 type U in "shop.model.Shop.convert"
+23 type U in "shop.model.Shop.convert"
+23 other std in "shop.model.Shop.convert"
+23 call move in "shop.model.Shop.convert"
+24 type Shop in "shop.model.Shop.operator=="
+24 other size_ in "shop.model.Shop.operator=="
+24 other size_ in "shop.model.Shop.operator=="
+25 type T in "shop.model.Shop.first"
+25 other items_ in "shop.model.Shop.first"
+26 other std in "shop.model.Shop.Items"
+26 type vector in "shop.model.Shop.Items"
+26 type T in "shop.model.Shop.Items"
+32 type Items in "shop.model.Shop.items_"
+34 type Item in "shop.model.Shop.ref_"
+37 type Shop in "shop.model.Shop.count"
+37 type T in "shop.model.Shop.count"
+39 type Shop in "shop.model.Shop.open"
+39 type T in "shop.model.Shop.open"
+39 type Item in "shop.model.Shop.open"
+40 call helper in "shop.model.Shop.open"
+41 other items_ in "shop.model.Shop.open"
+41 call size in "shop.model.Shop.open"
+43 call close in "shop.model.Shop.open"
+43 call add in "shop.model.Shop.open"
+44 other convert in "shop.model.Shop.open"
+45 other std in "shop.model.Shop.open"
+45 type unique_ptr in "shop.model.Shop.open"
+45 type Item in "shop.model.Shop.open"
+45 call Item in "shop.model.Shop.open"
+46 other Till in "shop.model.Shop.open"
+46 call ring in "shop.model.Shop.open"
+46 other name in "shop.model.Shop.open"
+47 other store in "shop.model.Shop.open"
+47 other db in "shop.model.Shop.open"
+47 call save in "shop.model.Shop.open"
+47 type T in "shop.model.Shop.open"
+47 type Error in "shop.model.Shop.open"
+47 call log in "shop.model.Shop.open"
+48 call find in "shop.model.Shop.open"
+48 call CHECK in "shop.model.Shop.open"
+50 other Till in "shop.model.Till.~Till"
+50 other Till in "shop.model.Till.~Till"
+51 other store in "shop.model.Till.ring"
+51 other Till in "shop.model.Till.ring"
+52 other std in "shop.model.operator<<"
+52 type ostream in "shop.model.operator<<"
+52 other std in "shop.model.operator<<"
+52 type ostream in "shop.model.operator<<"
+52 type Till in "shop.model.operator<<"
+56 type concept_t in "shop.model.value"
+57 other T in "shop.model.Small"
+61 type Point in "shop.model.Hash"
+61 type Point in "shop.model.Hash.operator()"
+62 type Point in "shop.model.pointer"
+62 other Global in "shop.model.pointer"
+67 other SHOP_NAMESPACE_BEGIN in "macros"
+70 other SHOP_EXPORT in "macros.Marked"
+70 other SHOP_ALIGNED in "macros.Marked"
+70 other kRate in "macros.Marked"
+70 inherit Base in "macros.Marked"
+71 other Q_OBJECT in "macros.Marked"
+73 other SHOP_CONST_FUNCTION in "macros.Marked"
+75 other SHOP_GUARDED_BY in "macros.Marked.size_"
+75 other lock_ in "macros.Marked.size_"
+77 other SHOP_API in "macros"
+78 other SHOP_NAMESPACE_END in "macros"
+81 other broken in ""
+84 type Point in ""
+84 other p in ""
+84 other x in ""
+4 local x to 5
+12 local size to 12
+15 local N to 15
+18 local size to 18
+21 local item to 21
+22 local item to 22
+22 local mode to 22
+23 local u to 23
+24 local other to 24
+29 local code to 29
+39 local item to 49
+39 local mode to 49
+40 local total to 49
+41 local key to 41
+41 local value to 41
+42 local add to 49
+42 local extra to 42
+45 local p to 49
+47 local e to 47
+48 local found to 48
+51 local name to 51
+52 local out to 52
+52 local till to 52
+55 local path to 55
+61 local p to 61
+84 local last to 84
+84 local p to 84

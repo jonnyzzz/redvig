@@ -1,0 +1,33 @@
+package None, partial false
+import ./shop
+3-3 interface Props body: interface Props
+3-3 field Props.shop: shop: Shop
+3-3 field Props.onOpen: onOpen?: (s: Shop) => void
+5-8 function View body: View: React.FC<Props> = ({ shop, onOpen }) =>
+10-10 function Page body: function Page<T,>(props: Props)
+1 import Shop in ""
+3 type Shop in "Props.shop"
+3 type Shop in "Props.onOpen"
+5 other React in "View"
+5 type FC in "View"
+5 type Props in "View"
+5 other shop in "View"
+5 other onOpen in "View"
+6 call useState in "View"
+7 other Item in "View"
+7 other List in "View"
+7 other shop in "View"
+7 other onOpen in "View"
+7 other name in "View"
+7 other Item in "View"
+7 other List in "View"
+10 type Props in "Page"
+10 other View in "Page"
+10 other shop in "Page"
+10 other shop in "Page"
+3 local s to 3
+5 local shop to 8
+5 local onOpen to 8
+6 local open to 8
+6 local setOpen to 8
+10 local props to 10

@@ -1,0 +1,92 @@
+package None, partial true
+import ./model/item.js
+import ../store
+import path
+import ./helper
+import ./lazy
+4-4 variable join: { join, sep: separator } = require('path')
+4-4 variable separator: { join, sep: separator } = require('path')
+7-7 variable LIMIT: LIMIT = 10
+7-7 variable REST: REST = LIMIT
+8-8 variable count: count = 0
+10-30 class Shop body: class Shop extends store.Base
+11-11 field Shop.#secret: #secret = 1
+12-12 field Shop.size: static size = LIMIT
+13-16 constructor Shop.constructor body: constructor(items, ...more)
+17-27 method Shop.sell body: async sell(item, { price, tax = 0 })
+28-28 method Shop.#check body: #check(i)
+29-29 method Shop.name body: get name()
+32-35 function open body: function open(path)
+33-33 function open.later body: later = (x) =>
+37-39 function close body: close = async (shop) =>
+40-44 variable handlers body: handlers =
+41-41 method handlers.start body: start: function (e)
+42-42 method handlers.stop body: stop: () =>
+45-45 method Shop.create body: Shop.create = function (items)
+46-46 method Shop.clear body: Shop.prototype.clear = function ()
+47-47 function extra body: module.exports.extra = () =>
+49-49 function View body: View = ({ items }) =>
+2 import React in ""
+2 import useState in ""
+2 import state in ""
+2 import Item in ""
+3 import store in ""
+4 other join in "join"
+4 other sep in "join"
+4 call require in "join"
+5 other helper in ""
+7 other LIMIT in "REST"
+10 other store in "Shop"
+10 inherit Base in "Shop"
+12 other LIMIT in "Shop.size"
+15 other items in "Shop.constructor"
+17 other price in "Shop.sell"
+17 other tax in "Shop.sell"
+18 other count in "Shop.sell"
+19 other items in "Shop.sell"
+20 call #check in "Shop.sell"
+23 other store in "Shop.sell"
+23 call save in "Shop.sell"
+23 call Item in "Shop.sell"
+25 other console in "Shop.sell"
+25 call log in "Shop.sell"
+28 other price in "Shop.#check"
+28 other #secret in "Shop.#check"
+29 call join in "Shop.name"
+29 other separator in "Shop.name"
+34 call later in "open"
+34 other LIMIT in "open"
+38 call close in "close"
+41 call open in "handlers.start"
+42 other count in "handlers.stop"
+43 other open in "handlers"
+45 other Shop in "Shop.create"
+45 call Shop in "Shop.create"
+46 other Shop in "Shop.clear"
+46 other prototype in "Shop.clear"
+46 other count in "Shop.clear"
+47 other module in "extra"
+47 other exports in "extra"
+47 other handlers in "extra"
+49 other items in "View"
+49 other Item in "View"
+49 other list in "View"
+49 other onOpen in "View"
+49 other open in "View"
+51 other broken in ""
+54 other last in ""
+13 local items to 16
+13 local more to 16
+17 local item to 27
+17 local price to 27
+17 local tax to 27
+18 local total to 27
+19 local i to 21
+24 local e to 26
+28 local i to 28
+32 local path to 35
+33 local x to 33
+37 local shop to 39
+41 local e to 41
+45 local items to 45
+49 local items to 49

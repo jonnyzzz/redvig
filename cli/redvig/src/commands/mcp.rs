@@ -122,6 +122,7 @@ fn serve<'scope, 'env: 'scope, 'out>(
                     "protocolVersion": protocol_version(requested),
                     "capabilities": capabilities,
                     "serverInfo": { "name": "redvig", "version": version },
+                    "instructions": tools::brief::INSTRUCTIONS,
                 });
                 write_result(stdout, id, result);
             }
@@ -171,26 +172,20 @@ fn serve<'scope, 'env: 'scope, 'out>(
 
 fn list_tools() -> Vec<Value> {
     let describe = |t: &tools::Tool| {
-        let description = format!(
-            "{}{}. Same arguments and output as the shell command.\n{}",
-            t.summary[..1].to_uppercase(),
-            &t.summary[1..],
-            t.help
-        );
         json!({
             "name": t.name,
-            "description": description,
+            "description": t.brief,
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "args": {
                         "type": "array",
                         "items": { "type": "string" },
-                        "description": "The arguments, one per item, without shell quoting. No pipes, no shell globs.",
+                        "description": "One per item. No shell quoting, pipes, or globs.",
                     },
                     "cwd": {
                         "type": "string",
-                        "description": "The absolute directory to run in. Default: where the server was started.",
+                        "description": "Absolute directory. Default: where the server started.",
                     },
                 },
                 "required": ["args"],
@@ -239,7 +234,7 @@ fn call_tool(params: &Value, index_home: Option<PathBuf>, cache: &Cache, cancel:
         text = if code == 1 { "(no matches)".into() } else { "(no output)".into() };
     }
     // For a search, 1 means that nothing matched.
-    let failed = code > 1 || (code == 1 && !matches!(tool.name, "rg" | "grep"));
+    let failed = code > 1 || (code == 1 && !matches!(tool.name, "rg" | "grep" | "symbols" | "def" | "refs" | "package" | "code"));
     let mut content = vec![json!({ "type": "text", "text": text })];
     content.extend(images.iter().map(|data| json!({ "type": "image", "data": data, "mimeType": "image/png" })));
     Ok(json!({ "content": content, "isError": failed }))

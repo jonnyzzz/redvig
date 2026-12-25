@@ -1,0 +1,98 @@
+package Some("shop"), partial true
+import context
+import example.org/shop/pkg/store
+import strings
+10-10 constant Limit: Limit, rest = 10, 2
+10-10 constant rest private: Limit, rest = 10, 2
+13-13 constant Red: Red Color = iota
+14-14 constant green private: green
+18-18 variable Total: Total, count int
+18-18 variable count private: Total, count int
+19-19 variable handler private: handler = func(n int) int { return n + count }
+22-22 type Color: Color int
+23-23 type Items: Items = []Item
+25-31 struct Item body: Item struct
+28-28 field Item.Name: Name, note string `json:"name"`
+28-28 field Item.note private: Name, note string `json:"name"`
+29-29 field Item.next private: next *Item
+30-30 field Item.open private: open func(mode int) error
+33-37 interface Named body: Named interface
+35-35 method Named.Title: Title(short bool) string
+36-36 method Named.hide private: hide()
+39-39 struct List body: List[T Named] struct
+39-39 field List.all private: all []T
+41-56 function New body: func New(name string, more ...int) (item *Item, err error)
+58-62 method Item.Title body: func (i *Item) Title(short bool) string
+59-59 struct Item.Title.inner body private: inner struct
+59-59 field Item.Title.inner.a private: a int
+64-64 method List.size body private: func (l List[T]) size() int
+66-67 function broken body private: func broken(
+69-69 function Last body: func Last(ctx context.Context)
+5 path context in ""
+6 import store in ""
+6 path store in ""
+7 path strings in ""
+13 type Color in "Red"
+18 type int in "Total"
+19 type int in "handler"
+19 type int in "handler"
+19 other count in "handler"
+22 type int in "Color"
+23 type Item in "Items"
+26 other store in "Item"
+26 inherit Base in "Item"
+27 inherit Named in "Item"
+28 type string in "Item.Name"
+29 type Item in "Item.next"
+30 type int in "Item.open"
+30 type error in "Item.open"
+34 inherit fmtStringer in "Named"
+35 type bool in "Named.Title"
+35 type string in "Named.Title"
+39 type Named in "List"
+39 type T in "List.all"
+41 type string in "New"
+41 type int in "New"
+41 type Item in "New"
+41 type error in "New"
+43 other Limit in "New"
+44 other store in "New"
+44 call Open in "New"
+48 call size in "New"
+49 type Item in "New"
+49 other Name in "New"
+49 other next in "New"
+51 call any in "New"
+52 type Item in "New"
+58 type Item in "Item.Title"
+58 type bool in "Item.Title"
+58 type string in "Item.Title"
+59 type int in "Item.Title.inner.a"
+60 call hide in "Item.Title"
+61 call ToUpper in "Item.Title"
+61 other Name in "Item.Title"
+64 type List in "List.size"
+64 type T in "List.size"
+64 type int in "List.size"
+64 call len in "List.size"
+64 other all in "List.size"
+69 other context in "Last"
+69 type Context in "Last"
+19 local n to 19
+30 local mode to 30
+35 local short to 35
+41 local name to 56
+41 local more to 56
+41 local item to 56
+41 local err to 56
+42 local local to 56
+43 local total to 56
+44 local first to 56
+45 local i to 47
+45 local m to 47
+48 local x to 50
+51 local v to 54
+58 local i to 62
+58 local short to 62
+64 local l to 64
+69 local ctx to 69

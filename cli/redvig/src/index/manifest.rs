@@ -8,7 +8,7 @@ use std::path::Path;
 
 use memmap2::Mmap;
 
-const MAGIC: u64 = u64::from_le_bytes(*b"rvmanif2");
+const MAGIC: u64 = u64::from_le_bytes(*b"rvmanif3");
 const HEADER: usize = 64;
 const DIR: usize = 32;
 const FILE: usize = 64;
@@ -36,6 +36,9 @@ pub const RACY: u32 = 8;
 /// A hidden name that an ignore file explicitly wants (`!.gitignore`): found
 /// without `--hidden`.
 pub const SHOWN: u32 = 16;
+
+/// A socket, a pipe, or a device. Always with `LINK`: listed, never read.
+pub const SPECIAL: u32 = 32;
 
 #[derive(Clone, Debug, Default)]
 pub struct DirRecord {
@@ -76,6 +79,8 @@ pub struct Data<'a> {
     /// Per chunk, the end of its run of files.
     pub chunks: &'a [u32],
     pub shards: &'a [ShardRecord],
+    /// The ignore files that are themselves ignored, and so not among `files`.
+    pub rules: &'a [Vec<u8>],
 }
 
 pub fn encode(data: &Data) -> Vec<u8> {
@@ -105,8 +110,12 @@ pub fn encode(data: &Data) -> Vec<u8> {
     }
     u32s(&mut out, data.chunks);
     out.extend_from_slice(&strings);
+    let rules = out.len() as u64;
+    // No path has a NUL.
+    out.extend_from_slice(&data.rules.join(&0));
     let total = out.len() as u64;
     out[48..56].copy_from_slice(&total.to_le_bytes());
+    out[56..64].copy_from_slice(&rules.to_le_bytes());
     out
 }
 
@@ -118,6 +127,7 @@ pub struct Manifest {
     pub chunks: usize,
     pub shards: usize,
     strings: usize,
+    rules: usize,
 }
 
 impl Manifest {
@@ -133,11 +143,17 @@ impl Manifest {
             return Err(bad());
         }
         let strings = HEADER + dirs * DIR + files * FILE + shards * SHARD + chunks * 4;
-        if strings > map.len() {
+        let rules = word(7) as usize;
+        if strings > rules || rules > map.len() {
             return Err(bad());
         }
         let signature = word(1);
-        Ok(Manifest { map, signature, dirs, files, chunks, shards, strings })
+        Ok(Manifest { map, signature, dirs, files, chunks, shards, strings, rules })
+    }
+
+    /// The ignore files that are themselves ignored.
+    pub fn rules(&self) -> Vec<Vec<u8>> {
+        self.map[self.rules..].split(|b| *b == 0).filter(|r| !r.is_empty()).map(<[u8]>::to_vec).collect()
     }
 
     fn u32(&self, at: usize) -> u32 {

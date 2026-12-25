@@ -2,8 +2,8 @@
 
 One file per third-party component: `<id>.cdx.json`, a CycloneDX 1.6 JSON BOM that describes the
 component in `metadata.component` and carries the full license text. The format and the rules are in
-[specs/distribution/licenses.md](../specs/distribution/licenses.md). Later, the SBOM and
-`THIRD-PARTY-NOTICES.txt` will be generated from these files.
+[specs/distribution/licenses.md](../specs/distribution/licenses.md). `tools/licenses/notices.py`
+generates `THIRD-PARTY-NOTICES.txt` from these files.
 
 | File | Component | License | Usage |
 | --- | --- | --- | --- |
@@ -104,8 +104,34 @@ component in `metadata.component` and carries the full license text. The format 
 | [junit.cdx.json](junit.cdx.json) | junit 4.13.2 (The test framework of the IDE plugin's tests) | EPL-1.0 | `build-tool` |
 | [hamcrest-core.cdx.json](hamcrest-core.cdx.json) | hamcrest-core 1.3 (Matchers, used by JUnit 4) | BSD-3-Clause | `build-tool` |
 | [zulu-jdk.cdx.json](zulu-jdk.cdx.json) | zulu-jdk 21.52.15+21.0.12 (The Azul Zulu build of OpenJDK 21 that runs the Kotlin compiler and the IDE plugin's tests) | GPL-2.0-only WITH Classpath-exception-2.0 | `build-tool` |
+| [cc.cdx.json](cc.cdx.json) | cc 1.15.0 (runs the C compiler in a cargo build; Bazel compiles the C code itself) | MIT OR Apache-2.0 | `build-tool` |
+| [find-msvc-tools.cdx.json](find-msvc-tools.cdx.json) | find-msvc-tools 0.1.18 (finds the MSVC compiler, used by cc) | MIT OR Apache-2.0 | `build-tool` |
+| [regex.cdx.json](regex.cdx.json) | regex 1.13.2 (An implementation of regular expressions for Rust, used by tree-sitter) | MIT OR Apache-2.0 | `bundled` |
+| [shlex.cdx.json](shlex.cdx.json) | shlex 2.0.1 (Split a string into shell words, used by cc) | MIT OR Apache-2.0 | `build-tool` |
+| [streaming-iterator.cdx.json](streaming-iterator.cdx.json) | streaming-iterator 0.1.9 (Streaming iterators, used by tree-sitter) | MIT OR Apache-2.0 | `bundled` |
+| [tree-sitter.cdx.json](tree-sitter.cdx.json) | tree-sitter 0.27.3 (the parser of the symbol index, in C, with its Rust bindings) | MIT AND Unicode-DFS-2016 | `bundled` |
+| [tree-sitter-c.cdx.json](tree-sitter-c.cdx.json) | tree-sitter-c 0.24.2 (C grammar for tree-sitter) | MIT | `bundled` |
+| [tree-sitter-go.cdx.json](tree-sitter-go.cdx.json) | tree-sitter-go 0.25.0 (Go grammar for tree-sitter) | MIT | `bundled` |
+| [tree-sitter-java.cdx.json](tree-sitter-java.cdx.json) | tree-sitter-java 0.23.5 (Java grammar for tree-sitter) | MIT | `bundled` |
+| [tree-sitter-javascript.cdx.json](tree-sitter-javascript.cdx.json) | tree-sitter-javascript 0.25.0 (JavaScript grammar for tree-sitter) | MIT | `bundled` |
+| [tree-sitter-language.cdx.json](tree-sitter-language.cdx.json) | tree-sitter-language 0.1.9 (connects a grammar to the library) | MIT | `bundled` |
+| [tree-sitter-python.cdx.json](tree-sitter-python.cdx.json) | tree-sitter-python 0.25.0 (Python grammar for tree-sitter) | MIT | `bundled` |
+| [tree-sitter-rust.cdx.json](tree-sitter-rust.cdx.json) | tree-sitter-rust 0.24.2 (Rust grammar for tree-sitter) | MIT | `bundled` |
+| [tree-sitter-typescript.cdx.json](tree-sitter-typescript.cdx.json) | tree-sitter-typescript 0.23.2 (TypeScript and TSX grammars for tree-sitter) | MIT | `bundled` |
+| [tree-sitter-cpp.cdx.json](tree-sitter-cpp.cdx.json) | tree-sitter-cpp 0.23.4 (C++ grammar for tree-sitter) | MIT | `bundled` |
+| [tree-sitter-kt.cdx.json](tree-sitter-kt.cdx.json) | tree-sitter-kt 0.1.0 (Kotlin grammar for tree-sitter) | MIT | `bundled` |
+| [checkout.cdx.json](checkout.cdx.json) | checkout 7.0.1 (actions/checkout, checks out this repository in every workflow) | MIT | `build-tool` |
+| [upload-artifact.cdx.json](upload-artifact.cdx.json) | upload-artifact 7.0.2 (actions/upload-artifact, hands files from one job to the next) | MIT | `build-tool` |
+| [download-artifact.cdx.json](download-artifact.cdx.json) | download-artifact 7.0.0 (actions/download-artifact, takes the files that another job uploaded) | MIT | `build-tool` |
+| [configure-pages.cdx.json](configure-pages.cdx.json) | configure-pages 6.0.0 (actions/configure-pages, prepares the deployment of redvig.dev) | MIT | `build-tool` |
+| [upload-pages-artifact.cdx.json](upload-pages-artifact.cdx.json) | upload-pages-artifact 5.0.1 (actions/upload-pages-artifact, uploads the built site) | MIT | `build-tool` |
+| [deploy-pages.cdx.json](deploy-pages.cdx.json) | deploy-pages 5.0.1 (actions/deploy-pages, deploys redvig.dev) | MIT | `build-tool` |
+| [platforms.cdx.json](platforms.cdx.json) | platforms 1.1.0 (Bazel's names of systems and CPUs) | Apache-2.0 | `build-tool` |
+| [cyclonedx-schema.cdx.json](cyclonedx-schema.cdx.json) | CycloneDX specification 1.6.1 (the JSON schema that `//licenses:cdx_test` checks these files with) | Apache-2.0 | `build-tool` |
+| [openssh.cdx.json](openssh.cdx.json) | OpenSSH 10.6p2 or later (`ssh-keygen` from Alpine's package, which signs the install scripts in `tools/release/sign.py`) | SSH-OpenSSH | `build-tool` |
 
-`//licenses:cdx_test` checks that every file here parses as CycloneDX 1.6 and carries the required
-content (name, version, supplier, copyright, purl if present, website link, full license text,
-`redvig:license-expression` and `redvig:usage`). `//website:site_test` checks that every font redvig.dev
+`//licenses:cdx_test` checks every file here against the CycloneDX 1.6 schema and for the required content
+(name, version, supplier, copyright, purl if present, website link, full license text,
+`redvig:license-expression` and `redvig:usage`). `//licenses:inventory_test` checks that what the build uses
+has a file here, with the same version. `//website:site_test` checks that every font redvig.dev
 serves has its license text beside it and a file here whose SHA-256 matches the served font.

@@ -209,12 +209,13 @@ impl Visit<'_, '_, '_> {
                 Kind::File => 'f',
                 Kind::Dir => 'd',
                 Kind::Link => 'l',
+                Kind::Special => '?',
             }),
             Expr::Size(c, unit) => meta(self.entry).is_some_and(|m| c.test(m.len().div_ceil(*unit))),
             Expr::Empty => match self.entry.kind {
                 Kind::Dir => fs::read_dir(self.entry.abs()).is_ok_and(|mut d| d.next().is_none()),
                 Kind::File => meta(self.entry).is_some_and(|m| m.len() == 0),
-                Kind::Link => false,
+                Kind::Link | Kind::Special => false,
             },
             Expr::Age(c, unit) => meta(self.entry)
                 .and_then(|m| m.modified().ok())

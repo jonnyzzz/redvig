@@ -11,30 +11,36 @@ pub mod manifest;
 pub mod shard;
 pub mod trigram;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use memmap2::Mmap;
 use rayon::prelude::*;
 use sha2::{Digest, Sha256};
 
-pub use build::{Shown, walk_builder};
+pub use build::{Shown, new_id, shard_files, walk, walk_builder};
 use manifest::{Manifest, Stat, order};
 use shard::Shard;
+
+use crate::symbols::table::Table;
 
 /// More changes than this, in files, directories, or bytes, are written to the
 /// index; fewer are read again by each query.
 const MAX_CHANGES: usize = 256;
 const MAX_CHANGED_BYTES: u64 = 16 * 1024 * 1024;
 
+/// The extension of the files that hold symbols, and the lock for writing them.
+const SYMBOLS: &str = "symbols";
+const SYMBOLS_LOCK: &str = "symbols.lock";
+
 /// Files that change which files belong to the tree.
 const IGNORE_FILES: [&[u8]; 3] = [b".gitignore", b".ignore", b".rgignore"];
 
 /// Maps a file of the index.
-fn map(path: &Path) -> io::Result<Mmap> {
+pub fn map(path: &Path) -> io::Result<Mmap> {
     let file = fs::File::open(path)?;
     // SAFETY: index files are written once under a new name and never changed,
     // only deleted, so the mapped bytes stay as they are. Source files, which
@@ -84,6 +90,34 @@ pub fn stat(meta: &fs::Metadata) -> Stat {
     }
 }
 
+/// Of an entry that is no directory: nothing for a regular file, `LINK`, or `LINK` and `SPECIAL`.
+fn kind(meta: &fs::Metadata) -> u32 {
+    match meta.file_type() {
+        t if t.is_file() => 0,
+        t if t.is_symlink() => manifest::LINK,
+        _ => manifest::LINK | manifest::SPECIAL,
+    }
+}
+
+/// Opens a file to read it, and nothing else: to open a pipe waits for a writer. Checked on the open file, since
+/// another one can take its place at any moment.
+pub fn open_regular(path: &Path) -> io::Result<fs::File> {
+    let mut options = fs::File::options();
+    options.read(true);
+    // O_NONBLOCK: a pipe opens at once. It changes nothing for a regular file.
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, if cfg!(target_os = "macos") { 0x4 } else { 0o4000 });
+    let file = options.open(path)?;
+    if file.metadata()?.is_file() { Ok(file) } else { Err(io::Error::other("not a regular file")) }
+}
+
+/// The whole of a regular file.
+pub fn read_regular(path: &Path) -> io::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    io::Read::read_to_end(&mut open_regular(path)?, &mut out)?;
+    Ok(out)
+}
+
 /// The nearest directory above `path` that has a `.git`.
 pub fn git_root(path: &Path) -> Option<&Path> {
     path.ancestors().find(|p| p.join(".git").exists())
@@ -100,6 +134,8 @@ pub struct Index {
     pub live: Vec<u32>,
     /// Files stored up to their first NUL byte.
     pub binary: Vec<u32>,
+    /// The symbols of each shard, once a symbol query needed them.
+    pub symbols: Mutex<HashMap<usize, Arc<Table>>>,
 }
 
 /// How the disk differs from the index.
@@ -107,9 +143,9 @@ pub struct Index {
 pub struct Changes {
     /// Files of the index: `None` when gone, else their new state.
     pub files: HashMap<u32, Option<Stat>>,
-    /// Files the index does not have, sorted: path, state, and `LINK` and `SHOWN`.
+    /// Files the index does not have, sorted: path, state, and `LINK`, `SPECIAL`, and `SHOWN`.
     pub added: Vec<(Vec<u8>, Stat, u32)>,
-    pub dirs_gone: Vec<u32>,
+    pub dirs_gone: HashSet<u32>,
     /// Path, and `SHOWN`.
     pub dirs_added: Vec<(Vec<u8>, u32)>,
     /// Directories that must be listed again by each query.
@@ -155,7 +191,7 @@ impl Snapshot {
         }
         create_private(&home.join("index"))?;
         create_private(&store)?;
-        let lock = fs::File::options().create(true).truncate(false).write(true).open(store.join("lock"))?;
+        let lock = open_lock(&store, "lock")?;
         lock.lock()?;
         // Another process may have done the work while this one waited.
         let newer = current(&index).ok().flatten();
@@ -175,6 +211,10 @@ impl Snapshot {
         let changes = index.racy();
         Ok(Snapshot { index: Arc::new(index), changes })
     }
+}
+
+fn open_lock(store: &Path, name: &str) -> io::Result<fs::File> {
+    fs::File::options().create(true).truncate(false).write(true).open(store.join(name))
 }
 
 /// The index holds the sources of private repositories: for their owner only.
@@ -203,7 +243,7 @@ fn store_dir(home: &Path, root: &Path) -> PathBuf {
 }
 
 /// Deletes the index of a repository. Returns whether there was one. A build that
-/// runs now ends first. The lock file stays: a new one would not exclude a
+/// runs now ends first. The lock files stay: a new one would not exclude a
 /// process that waits for the old one.
 pub fn clear(home: &Path, root: &Path) -> io::Result<bool> {
     let store = store_dir(home, root);
@@ -212,6 +252,11 @@ pub fn clear(home: &Path, root: &Path) -> io::Result<bool> {
         lock => lock?,
     };
     lock.lock()?;
+    // Nothing to wait for where no symbols were ever built.
+    let symbols = fs::File::options().write(true).open(store.join(SYMBOLS_LOCK)).ok();
+    if let Some(symbols) = &symbols {
+        symbols.lock()?;
+    }
     // First, so that nobody opens an index of which a part is gone.
     let had = match fs::remove_file(store.join("current")) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => false,
@@ -220,7 +265,7 @@ pub fn clear(home: &Path, root: &Path) -> io::Result<bool> {
     // `root` lets `sweep_gone` find what is left when the repository is gone.
     for entry in fs::read_dir(&store)? {
         let entry = entry?;
-        if entry.file_name() != "lock" && entry.file_name() != "root" {
+        if !["lock", SYMBOLS_LOCK, "root"].iter().any(|n| entry.file_name() == *n) {
             fs::remove_file(entry.path())?;
         }
     }
@@ -229,7 +274,8 @@ pub fn clear(home: &Path, root: &Path) -> io::Result<bool> {
 
 /// What decides about ignored files outside the tree itself: the repository's
 /// `info/exclude`, the user's global excludes, and ignore files above the root.
-fn signature(root: &Path) -> u64 {
+/// With them the `rules` in the tree that are ignored themselves.
+fn signature(root: &Path, rules: &[Vec<u8>]) -> u64 {
     let git = root.join(".git");
     let mut files = vec![git.join("info/exclude"), root.join(".git")];
     // A worktree keeps `info/exclude` in the main repository.
@@ -244,6 +290,7 @@ fn signature(root: &Path) -> u64 {
     for above in root.ancestors().skip(1) {
         files.extend([".ignore", ".rgignore"].map(|n| above.join(n)));
     }
+    files.extend(rules.iter().map(|r| join(root, r)));
     let mut hash = Sha256::new();
     for f in files {
         hash.update(path_bytes(&f));
@@ -271,7 +318,7 @@ impl Index {
             let with = |flag| (0..manifest.files).filter(|i| manifest.flags(*i) & flag != 0).map(|i| i as u32).collect();
             let (live, binary) = (with(manifest::LIVE), with(manifest::BINARY));
             let (root, store) = (root.to_path_buf(), store.to_path_buf());
-            Ok(Index { root, store, name: name.clone(), manifest, shards, live, binary })
+            Ok(Index { root, store, name: name.clone(), manifest, shards, live, binary, symbols: Mutex::default() })
         };
         match open() {
             Ok(i) => Ok(Some(i)),
@@ -304,6 +351,24 @@ impl Index {
         self.shards.get(self.shard_of(file)).map_or(&[], |s| s.content(offset, len))
     }
 
+    /// The file with the symbols of a shard.
+    pub fn symbols_path(&self, shard: usize) -> PathBuf {
+        self.store.join(shard_name(self.manifest.shard(shard).id)).with_extension(SYMBOLS)
+    }
+
+    /// Whether a shard still belongs to the index on the disk.
+    pub fn has_shard(&self, shard: usize) -> bool {
+        self.store.join(shard_name(self.manifest.shard(shard).id)).exists()
+    }
+
+    /// One process at a time writes symbols. This is not the lock of the text
+    /// index: a search never waits for a build of symbols.
+    pub fn lock_symbols(&self) -> io::Result<fs::File> {
+        let lock = open_lock(&self.store, SYMBOLS_LOCK)?;
+        lock.lock()?;
+        Ok(lock)
+    }
+
     /// The bytes on disk of this index.
     pub fn disk_size(&self) -> u64 {
         let sizes = fs::read_dir(&self.store).into_iter().flatten().flatten();
@@ -320,7 +385,7 @@ impl Index {
     /// Compares everything with the disk.
     fn changes(&self) -> Changes {
         let m = &self.manifest;
-        if signature(&self.root) != m.signature {
+        if signature(&self.root, &m.rules()) != m.signature {
             return Changes { rewalk: true, ..Default::default() };
         }
         // Per entry: `None` as recorded, `Some(None)` gone, `Some(Some)` changed.
@@ -340,7 +405,7 @@ impl Index {
                     m.write_path(i, buf);
                     let flags = m.flags(i);
                     match fs::symlink_metadata(self.root.join(bytes_path(buf))) {
-                        Ok(meta) if !meta.is_dir() && meta.is_symlink() == (flags & manifest::LINK != 0) => {
+                        Ok(meta) if !meta.is_dir() && kind(&meta) == flags & (manifest::LINK | manifest::SPECIAL) => {
                             let s = stat(&meta);
                             (s != m.stat(i) || flags & manifest::RACY != 0).then_some((i as u32, Some(s)))
                         }
@@ -352,14 +417,17 @@ impl Index {
         );
         let mut out = Changes { files: files.into_iter().collect(), ..Default::default() };
         out.rewalk = out.files.keys().any(|i| IGNORE_FILES.contains(&m.file_name(*i as usize)));
-        out.dirs_gone = dirs.iter().filter(|d| !d.1).map(|d| d.0 as u32).collect();
+        dirs.iter().filter(|d| !d.1).for_each(|d| self.gone(d.0, &mut out));
         let changed: Vec<usize> = dirs.iter().filter(|d| d.1).map(|d| d.0).collect();
         out.dirs_changed = changed.len();
         if out.too_many() {
             return out;
         }
+        // In the order of the paths, so that one that is gone comes before those in it.
         for i in changed {
-            self.list_again(i, &mut out);
+            if !out.dirs_gone.contains(&(i as u32)) {
+                self.list_again(i, &mut out);
+            }
         }
         out.added.sort_by(|a, b| order(&a.0, &b.0));
         out.added.dedup_by(|a, b| a.0 == b.0);
@@ -373,32 +441,61 @@ impl Index {
         out
     }
 
-    /// Finds the new entries of a changed directory.
+    /// Notes that a directory is gone with all that was in it. The disk can still have something at these paths: below a
+    /// link that took its place, or where only the case of its name changed.
+    fn gone(&self, dir: usize, out: &mut Changes) {
+        let path = self.manifest.dir_path(dir);
+        out.files.extend(self.manifest.files_below(path).map(|i| (i as u32, None)));
+        let all = std::iter::once(dir).chain(self.manifest.dirs_below(path)).map(|i| i as u32);
+        let new: Vec<u32> = all.filter(|i| !out.dirs_gone.contains(i)).collect();
+        out.dirs_gone.extend(new);
+    }
+
+    /// Finds the new entries of a changed directory, and those that are gone.
     fn list_again(&self, dir: usize, out: &mut Changes) {
         let m = &self.manifest;
         let path = join(&self.root, m.dir_path(dir));
-        for entry in walk_builder(&path).max_depth(Some(1)).build().flatten() {
+        // The listing leaves out an ignore file that is ignored.
+        let known = m.rules();
+        out.rewalk |= rules_in(&self.root, m.dir_path(dir)).iter().any(|r| m.find_file(r).is_none() && !known.contains(r));
+        let mut listed: HashSet<Vec<u8>> = HashSet::new();
+        let mut entries: Vec<_> = walk_builder(&path).max_depth(Some(1)).build().flatten().filter(|e| e.depth() > 0).collect();
+        for entry in &entries {
+            listed.extend(entry.path().file_name().map(|n| path_bytes(Path::new(n))));
+        }
+        // On a disk that ignores case, the old name of a file still leads to it.
+        for i in m.files_below(m.dir_path(dir)).filter(|i| m.file_dir(*i) == dir && !listed.contains(m.file_name(*i))) {
+            out.files.insert(i as u32, None);
+        }
+        let name = |i: usize| m.dir_path(i).rsplit(|b| *b == b'/').next().unwrap_or_default();
+        for i in m.dirs_below(m.dir_path(dir)).filter(|i| m.dir_parent(*i) == dir && !listed.contains(name(*i))) {
+            self.gone(i, out);
+        }
+        for entry in entries.drain(..) {
             let Ok(rel) = entry.path().strip_prefix(&self.root) else { continue };
             let rel = path_bytes(rel);
-            if entry.depth() == 0 {
-                continue;
-            }
             if entry.file_type().is_some_and(|t| t.is_dir()) {
                 // A directory that came back is still in the index.
                 if m.find_dir(&rel).is_none() {
                     let new = build::walk(&self.root, entry.path());
                     out.rewalk |= new.files.iter().any(|f| is_ignore_file(&f.0));
-                    out.added.extend(new.files.into_iter().map(|(p, s, flags)| (p, s, flags & manifest::LINK)));
+                    out.added.extend(new.files.into_iter().map(|(p, s, flags)| (p, s, flags & (manifest::LINK | manifest::SPECIAL))));
                     out.dirs_added.extend(new.dirs.into_iter().map(|d| (d.0, 0)));
                 }
             } else if m.find_file(&rel).is_none_or(|i| out.files.get(&(i as u32)) == Some(&None))
                 && let Ok(meta) = entry.path().symlink_metadata()
             {
                 out.rewalk |= is_ignore_file(&rel);
-                out.added.push((rel, stat(&meta), if meta.is_symlink() { manifest::LINK } else { 0 }));
+                out.added.push((rel, stat(&meta), kind(&meta)));
             }
         }
     }
+}
+
+/// The ignore files in a directory.
+fn rules_in(root: &Path, dir: &[u8]) -> Vec<Vec<u8>> {
+    let path = |name: &[u8]| if dir.is_empty() { name.to_vec() } else { [dir, b"/", name].concat() };
+    IGNORE_FILES.map(path).into_iter().filter(|p| fs::metadata(join(root, p)).is_ok_and(|m| m.is_file())).collect()
 }
 
 fn is_ignore_file(path: &[u8]) -> bool {

@@ -1,0 +1,13 @@
+At the end of a broken file the parser collects every path through its stack. Each path that ends makes
+room for a new one, and each copies the whole file: quadratic time in one step that nothing interrupts.
+--- a/src/stack.c
++++ b/src/stack.c
+@@ -412,7 +412,7 @@
+           link = node->links[0];
+           next_iterator = array_get(&self->iterators, i);
+         } else {
+-          if (self->iterators.size >= MAX_ITERATOR_COUNT) continue;
++          if (self->iterators.size + self->slices.size >= MAX_ITERATOR_COUNT) continue;
+           link = node->links[j];
+           StackIterator current_iterator = *array_get(&self->iterators, i);
+           array_push(&self->iterators, current_iterator);

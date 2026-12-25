@@ -321,6 +321,12 @@ pub fn clean_env() -> Vec<(OsString, OsString)> {
         let path = format!("{};{};{}", system.display(), windows.display(), shell.display());
         env.push(("PATH".into(), path.into()));
         env.push(("PSModulePath".into(), shell.join("Modules").into()));
+        // Without PATHEXT, PowerShell opens an .exe as a document and does not wait for it.
+        env.push(("PATHEXT".into(), ".COM;.EXE;.BAT;.CMD".into()));
+        // Without SystemDrive, Windows makes a directory named `%SystemDrive%` in the working directory.
+        if let Some(std::path::Component::Prefix(drive)) = windows.components().next() {
+            env.push(("SystemDrive".into(), drive.as_os_str().into()));
+        }
         env.push(("SystemRoot".into(), windows.clone().into()));
         env.push(("windir".into(), windows.into()));
     }
@@ -433,6 +439,22 @@ mod tests {
         for v in ["", "0", "false", "off", "2"] {
             assert!(!is_yes(v), "{v}");
         }
+    }
+
+    /// The installer runs the core in this way, and then reads the exit code.
+    #[cfg(windows)]
+    #[test]
+    fn the_installer_waits_for_the_core() {
+        let dir = std::env::temp_dir().join(format!("redvig-installer-env-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("t.ps1");
+        let text = "Set-StrictMode -Version Latest\n$null | & \"$env:SystemRoot\\System32\\cmd.exe\" /d /c 'exit 7'\nexit $LASTEXITCODE\n";
+        fs::write(&file, text).unwrap();
+        let done = installer_command(&file).current_dir(&dir).env_clear().envs(clean_env()).output().unwrap();
+        let left: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(done.status.code(), Some(7), "{}", String::from_utf8_lossy(&done.stderr));
+        assert_eq!(left, ["t.ps1"]);
     }
 
     #[cfg(not(feature = "update-fixture"))]

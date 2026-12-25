@@ -1,0 +1,287 @@
+//! The symbol index (specs/cli/symbols.md): the package, the imports, the
+//! declarations, and the references of every source file, read with tree-sitter.
+//!
+//! One table for each text shard, beside it and with its number. The first
+//! symbol query writes them. Files that differ from the index are parsed by each
+//! query, into a table of the same form in memory.
+
+pub mod extract;
+pub mod languages;
+pub mod packages;
+pub mod shape;
+pub mod table;
+
+use std::collections::HashSet;
+use std::fs;
+use std::io;
+use std::path::Path;
+use std::sync::Arc;
+
+use rayon::prelude::*;
+
+use crate::index::manifest::{LINK, LIVE};
+use crate::index::{self, Index, Snapshot, join, new_id, shard_files};
+use extract::{Extractor, MAX_SIZE, Parsed};
+use languages::{Imports, LANGUAGES};
+use packages::{Naming, Package, Packages};
+use table::{Builder, DeclRecord, Table};
+
+/// Whether the work is not wanted any more.
+pub type Stop<'a> = &'a (dyn Fn() -> bool + Sync);
+
+enum Source {
+    /// A shard, and its first file.
+    Index { index: Arc<Index>, shard: usize, first: usize },
+    /// Path and contents.
+    Disk(Vec<(Vec<u8>, Vec<u8>)>),
+}
+
+/// The symbols of a run of files, and those files.
+pub struct Part {
+    pub table: Arc<Table>,
+    source: Source,
+}
+
+/// The symbols of a repository at one moment.
+pub struct Symbols {
+    pub parts: Vec<Part>,
+    /// Files of the index that the disk part has, or that are gone.
+    changed: HashSet<usize>,
+    packages: Packages,
+}
+
+/// Parses files and writes their table. `None` when it was stopped.
+fn table<'a>(files: &[(Option<usize>, &'a [u8], bool)], stop: Stop) -> Option<Vec<u8>> {
+    let parsed: Vec<Option<Parsed>> = files
+        .par_iter()
+        .with_max_len(16)
+        .map_init(Extractor::default, |extractor, (language, text, whole)| {
+            if stop() || !whole { None } else { extractor.parse((*language)?, text) }
+        })
+        .collect();
+    if stop() {
+        return None;
+    }
+    let mut b = Builder::<'a>::new();
+    for ((language, text, _), parsed) in files.iter().zip(&parsed) {
+        b.file(*language, text, parsed.as_ref());
+    }
+    Some(b.encode())
+}
+
+fn stopped() -> io::Error {
+    io::Error::new(io::ErrorKind::Interrupted, "cancelled")
+}
+
+/// The table of a shard, from its file or built now.
+fn shard_table(index: &Index, shard: usize, stop: Stop) -> io::Result<Table> {
+    let path = index.symbols_path(shard);
+    if let Ok(t) = Table::open(&path) {
+        return Ok(t);
+    }
+    let m = &index.manifest;
+    let mut name = Vec::new();
+    let files: Vec<_> = shard_files(index, shard)
+        .map(|i| {
+            m.write_path(i, &mut name);
+            let text = if m.flags(i) & LINK == 0 && languages::is_source(&name) { index.content(i) } else { &[] };
+            let language = if m.flags(i) & LINK == 0 { languages::of(&name, text) } else { None };
+            (language, text, m.flags(i) & LIVE == 0)
+        })
+        .collect();
+    let bytes = table(&files, stop).ok_or_else(stopped)?;
+    // A symbol index that cannot be written costs time, not the answer.
+    let tmp = path.with_extension(format!("{:016x}.symbols", new_id()));
+    let written = fs::write(&tmp, &bytes).and_then(|()| fs::rename(&tmp, &path));
+    if written.is_err() {
+        let _ = fs::remove_file(&tmp);
+    } else if !index.has_shard(shard) {
+        // The index was renewed meanwhile, and its old files are deleted.
+        let _ = fs::remove_file(&path);
+    }
+    Table::open(&path).or_else(|_| Table::from_memory(bytes))
+}
+
+/// The tables of all shards of an index.
+fn index_tables(index: &Arc<Index>, stop: Stop) -> io::Result<Vec<Arc<Table>>> {
+    let mut known = index.symbols.lock().unwrap_or_else(|e| e.into_inner());
+    let missing: Vec<usize> = (0..index.manifest.shards).filter(|s| !known.contains_key(s)).collect();
+    let mut open = |all: Vec<(usize, io::Result<Table>)>| -> io::Result<()> {
+        for (shard, table) in all {
+            known.insert(shard, Arc::new(table?));
+        }
+        Ok(())
+    };
+    let ready: Vec<_> = missing.iter().map(|s| (*s, Table::open(&index.symbols_path(*s)))).filter(|t| t.1.is_ok()).collect();
+    let absent: Vec<usize> = missing.into_iter().filter(|s| !ready.iter().any(|r| r.0 == *s)).collect();
+    open(ready)?;
+    if !absent.is_empty() {
+        // Without the lock the work is done twice, and the result is the same.
+        let _lock = index.lock_symbols();
+        open(absent.into_par_iter().with_max_len(1).map(|s| (s, shard_table(index, s, stop))).collect())?;
+    }
+    Ok((0..index.manifest.shards).filter_map(|s| known.get(&s).cloned()).collect())
+}
+
+/// The tables that are there now, for `index status`: none is built.
+pub fn built(index: &Index) -> Vec<Table> {
+    (0..index.manifest.shards).filter_map(|s| Table::open(&index.symbols_path(s)).ok()).collect()
+}
+
+/// Reads files from the disk into a part of their own. One that is gone by now
+/// is left out.
+fn disk_part(root: &Path, paths: Vec<(Vec<u8>, u64)>, stop: Stop) -> io::Result<Option<Part>> {
+    let files: Vec<(Vec<u8>, Vec<u8>, bool)> = paths
+        .into_par_iter()
+        .filter_map(|(path, size)| {
+            if !languages::is_source(&path) {
+                return None;
+            }
+            let small = size <= MAX_SIZE as u64;
+            let text = if !small || stop() { Vec::new() } else { index::read_regular(&join(root, &path)).ok()? };
+            Some((path, text, small))
+        })
+        .collect();
+    if files.is_empty() {
+        return Ok(None);
+    }
+    let all: Vec<_> = files.iter().map(|(path, text, small)| (languages::of(path, text), &text[..], *small)).collect();
+    let table = Arc::new(Table::from_memory(table(&all, stop).ok_or_else(stopped)?)?);
+    let files = files.into_iter().map(|(path, text, _)| (path, text)).collect();
+    Ok(Some(Part { table, source: Source::Disk(files) }))
+}
+
+impl Symbols {
+    /// The symbols below `root`: from the index and what differs from it, or all
+    /// from the disk. Both give the same.
+    pub fn open(root: &Path, snapshot: Option<&Snapshot>, stop: Stop) -> io::Result<Symbols> {
+        let Some(Snapshot { index, changes }) = snapshot else {
+            let files = index::walk(root, root).files.into_iter().filter(|f| f.2 & LINK == 0);
+            let part = disk_part(root, files.map(|(path, stat, _)| (path, stat.size)).collect(), stop)?;
+            return Ok(Symbols { parts: part.into_iter().collect(), changed: HashSet::new(), packages: Packages::new(root) });
+        };
+        let m = &index.manifest;
+        let mut changed: HashSet<usize> = changes.files.keys().map(|i| *i as usize).collect();
+        // It could not be read when the index was built.
+        changed.extend(index.live.iter().map(|i| *i as usize));
+        let still = changed.iter().filter(|i| m.flags(**i) & LINK == 0).filter_map(|i| match changes.files.get(&(*i as u32)) {
+            Some(stat) => stat.map(|s| (m.path(*i), s.size)),
+            None => Some((m.path(*i), m.stat(*i).size)),
+        });
+        let added = changes.added.iter().filter(|a| a.2 & LINK == 0).map(|a| (a.0.clone(), a.1.size));
+        let fresh = disk_part(root, still.chain(added).collect(), stop)?;
+        let mut parts = Vec::new();
+        for (shard, table) in index_tables(index, stop)?.into_iter().enumerate() {
+            let run = shard_files(index, shard);
+            if table.files() != run.len() {
+                table.mark_damaged();
+            }
+            parts.push(Part { table, source: Source::Index { index: index.clone(), shard, first: run.start } });
+        }
+        parts.extend(fresh);
+        Ok(Symbols { parts, changed, packages: Packages::new(root) })
+    }
+
+    /// Whether a file of the index had something that cannot be: an answer made
+    /// from it is wrong.
+    pub fn damaged(&self) -> bool {
+        self.parts.iter().any(|p| p.table.damaged())
+    }
+
+    /// Deletes the damaged files, so that the next query builds them again.
+    pub fn repair(self) {
+        for part in self.parts {
+            if let (true, Source::Index { index, shard, .. }) = (part.table.damaged(), &part.source) {
+                index.symbols.lock().unwrap_or_else(|e| e.into_inner()).remove(shard);
+                let path = index.symbols_path(*shard);
+                // Windows does not delete a mapped file.
+                drop(part.table);
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+
+    /// The files that count: number of the part, and of the file in it.
+    pub fn files(&self) -> impl Iterator<Item = (usize, usize)> {
+        let all = self.parts.iter().enumerate().flat_map(|(p, part)| (0..part.table.files()).map(move |f| (p, f)));
+        all.filter(|(p, f)| self.counts(*p, *f))
+    }
+
+    /// The package of a file; `None` for one that is no source file.
+    pub fn package(&self, part: usize, file: usize) -> Option<Package> {
+        let part = &self.parts[part];
+        let record = part.table.file(file);
+        let naming = LANGUAGES[record.language?].naming;
+        let path = if naming == Naming::Source { Vec::new() } else { part.path(file) };
+        Some(self.packages.of(naming, &path, part.table.package(&record)))
+    }
+
+    /// The package of a file by its path, where the file itself does not name it.
+    pub fn package_at(&self, language: usize, path: &[u8]) -> Package {
+        self.packages.of(LANGUAGES[language].naming, path, None)
+    }
+
+    /// The npm package of a file, and the path of the file in it.
+    pub fn npm(&self, path: &[u8]) -> Option<(String, Vec<u8>)> {
+        self.packages.npm(path)
+    }
+
+    /// Whether a file of a part is as it is on the disk.
+    pub fn counts(&self, part: usize, file: usize) -> bool {
+        match &self.parts[part].source {
+            Source::Index { first, .. } => self.changed.is_empty() || !self.changed.contains(&(first + file)),
+            Source::Disk(_) => true,
+        }
+    }
+}
+
+impl Part {
+    /// The path of a file, relative to the root.
+    pub fn path(&self, file: usize) -> Vec<u8> {
+        match &self.source {
+            Source::Index { index, first, .. } if first + file < index.manifest.files => index.manifest.path(first + file),
+            Source::Index { .. } => Vec::new(),
+            Source::Disk(files) => files.get(file).map_or_else(Vec::new, |f| f.0.clone()),
+        }
+    }
+
+    pub fn text(&self, file: usize) -> &[u8] {
+        match &self.source {
+            Source::Index { index, first, .. } if first + file < index.manifest.files => index.content(first + file),
+            Source::Index { .. } => &[],
+            Source::Disk(files) => files.get(file).map_or(&[], |f| &f.1),
+        }
+    }
+
+    /// The name of a declaration with its types and, where a language has them, its package.
+    pub fn qualified(&self, file: usize, decl: usize) -> Vec<u8> {
+        let record = self.table.file(file);
+        let mut out = match record.language.map(|l| LANGUAGES[l].imports) {
+            Some(Imports::Packages) => self.table.package(&record).unwrap_or(b"").to_vec(),
+            _ => Vec::new(),
+        };
+        for name in self.chain(&self.table.decl(decl)) {
+            if !out.is_empty() {
+                out.push(b'.');
+            }
+            out.extend_from_slice(name);
+        }
+        out
+    }
+
+    /// The names around a declaration, from the outside in, and its own.
+    pub fn chain(&self, decl: &DeclRecord) -> Vec<&[u8]> {
+        let mut out = vec![self.table.name(decl.name as usize)];
+        let mut inner = *decl;
+        while let Some(i) = inner.parent {
+            inner = self.table.decl(i);
+            out.push(self.table.name(inner.name as usize));
+        }
+        if let Some(owner) = inner.owner {
+            out.extend(extract::names(self.table.name(owner)).into_iter().rev());
+        }
+        out.reverse();
+        out
+    }
+}
+

@@ -15,7 +15,7 @@ commands it already knows, answered from an index: `rg`, `grep`, `find`, `ls`, `
 4. **Commands only read.** There is no `sed -i`, no `find -delete`, and no `find -exec`.
 5. **The order is fixed:** results are sorted by path.
 
-`redvig COMMAND --help` lists the options; the MCP descriptions carry the same text.
+`redvig COMMAND --help` lists the options. The MCP descriptions are shorter (§ MCP).
 
 ## Differences from the original tools
 
@@ -32,6 +32,10 @@ commands it already knows, answered from an index: `rg`, `grep`, `find`, `ls`, `
 
 ## MCP
 
+- **What the agent reads is short**, because a client sends it to the model with each request: a description says when to use
+  the tool, the arguments that matter most, and the limits of the answer. `["--help"]` prints the rest. `initialize` has
+  `instructions`: which question goes to which tool. A test limits the size of both. The texts are in
+  `cli/redvig/src/tools/brief.rs`.
 - Every tool takes `args`, a list of strings without shell quoting, and `cwd`, an absolute directory.
 - The result is stdout followed by stderr, at most 60,000 bytes together. What is cut is cut on a line, and the
   result says so. Of many errors, the first and the last ones stay.
@@ -49,7 +53,9 @@ One index per Git repository or worktree, in `~/.redvig/index/<name>-<hash of th
 - **Manifest** (`*.manifest`): all directories and files with size, times, and inode, and the place of the
   contents. `current` names the manifest in use.
 
-Both are memory-mapped: a one-shot command reads only the pages that it needs, and processes share them.
+- **Symbols** (`*.symbols`), next to a shard, only after a command asked for them: [symbols.md](symbols.md).
+
+All are memory-mapped: a one-shot command reads only the pages that it needs, and processes share them.
 Source files are never mapped, because others change them.
 
 **A query** turns the regex into trigrams that every match must contain, takes the chunks that have them, and
@@ -59,9 +65,18 @@ match reads everything.
 **Fresh answers.** Each command first compares the recorded state of every directory and file with the disk.
 What differs is read from the disk. A file that was written in the same clock tick as it was indexed counts as
 changed, since its time stamps prove nothing. Over 256 changed files or directories, over 16 MB of changes, or a
-changed ignore file renews the index; unchanged shards are kept. A lock file lets one process do that at a time.
+changed ignore file, also one that is itself ignored, renews the index; unchanged shards are kept. A lock file lets
+one process do that at a time.
 The files of the old index are deleted then; on Windows, where a mapped file cannot be deleted, at the next
 renewal after no process has them open.
+
+Only regular files are read: a pipe, a socket, or a device is listed by `find`, and never opened. One that is named as
+an argument of `rg` or `grep` is read, as in ripgrep.
+
+The index changes one thing in an answer: the summary of `--json` counts the files and bytes that were searched, and the
+index leaves out files that cannot match.
+
+Known limit: an ignore file that is a pipe, such as `.gitignore` or `.git/info/exclude`, is opened, as in ripgrep, and the command waits for its writer.
 
 Known limit: an edit that keeps the size and restores all time stamps is not seen. On Windows, where the
 creation time stands in for the change time, that is an edit that keeps the size and the modification time.

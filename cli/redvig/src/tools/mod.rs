@@ -2,10 +2,14 @@
 //! server run the same functions with the same arguments, so an agent that
 //! knows `rg` or `grep` knows both. All of them only read, except `ide`.
 
+pub mod brief;
+mod code;
 mod engine;
 mod find;
+mod names;
 mod posix;
 mod search;
+mod symbols;
 mod tree;
 mod view;
 
@@ -20,31 +24,40 @@ use std::sync::{Arc, Mutex};
 use crate::cancel::Cancel;
 use crate::ide;
 use crate::index::{self, Index, Snapshot, git_root, manifest};
+use crate::symbols::table::Table;
 
 /// What a command can use: exits with a code, or with a usage error.
 type Run = fn(&Context, Vec<OsString>, &mut Io) -> Result<i32, String>;
 
 pub struct Tool {
     pub name: &'static str,
-    /// One line for the usage text; also starts the MCP description.
+    /// One line for the usage text.
     pub summary: &'static str,
-    /// The options, for `--help` and the MCP description.
+    /// The options, for `--help`.
     pub help: &'static str,
+    /// The MCP description.
+    pub brief: &'static str,
     run: Run,
 }
 
 pub const TOOLS: &[Tool] = &[
-    Tool { name: "rg", summary: "search file contents, as ripgrep, from the index", help: search::RG_HELP, run: search::rg },
-    Tool { name: "grep", summary: "search file contents, as grep, from the index", help: search::GREP_HELP, run: search::grep },
-    Tool { name: "find", summary: "find files and directories", help: find::HELP, run: find::find },
-    Tool { name: "ls", summary: "list a directory", help: view::LS_HELP, run: view::ls },
-    Tool { name: "cat", summary: "print files", help: view::CAT_HELP, run: view::cat },
-    Tool { name: "head", summary: "print the start of files", help: view::HEAD_HELP, run: view::head },
-    Tool { name: "tail", summary: "print the end of files", help: view::TAIL_HELP, run: view::tail },
-    Tool { name: "sed", summary: "print chosen lines of files", help: view::SED_HELP, run: view::sed },
-    Tool { name: "wc", summary: "count lines, words, and bytes", help: view::WC_HELP, run: view::wc },
-    Tool { name: "index", summary: "build, show, or delete the index of a repository", help: INDEX_HELP, run: index_command },
-    Tool { name: "ide", summary: "run Kotlin inside a running JetBrains IDE", help: ide::HELP, run: ide::ide },
+    Tool { name: "rg", summary: "search file contents, as ripgrep, from the index", help: search::RG_HELP, brief: brief::RG, run: search::rg },
+    Tool { name: "grep", summary: "search file contents, as grep, from the index", help: search::GREP_HELP, brief: brief::GREP, run: search::grep },
+    Tool { name: "find", summary: "find files and directories", help: find::HELP, brief: brief::FIND, run: find::find },
+    Tool { name: "ls", summary: "list a directory", help: view::LS_HELP, brief: brief::LS, run: view::ls },
+    Tool { name: "cat", summary: "print files", help: view::CAT_HELP, brief: brief::CAT, run: view::cat },
+    Tool { name: "head", summary: "print the start of files", help: view::HEAD_HELP, brief: brief::HEAD, run: view::head },
+    Tool { name: "tail", summary: "print the end of files", help: view::TAIL_HELP, brief: brief::TAIL, run: view::tail },
+    Tool { name: "sed", summary: "print chosen lines of files", help: view::SED_HELP, brief: brief::SED, run: view::sed },
+    Tool { name: "wc", summary: "count lines, words, and bytes", help: view::WC_HELP, brief: brief::WC, run: view::wc },
+    Tool { name: "outline", summary: "list the declarations of a source file", help: symbols::OUTLINE_HELP, brief: brief::OUTLINE, run: symbols::outline },
+    Tool { name: "symbols", summary: "find declarations by name", help: symbols::SYMBOLS_HELP, brief: brief::SYMBOLS, run: symbols::symbols },
+    Tool { name: "def", summary: "find where a name is declared", help: symbols::DEF_HELP, brief: brief::DEF, run: symbols::def },
+    Tool { name: "refs", summary: "find the uses of a name", help: symbols::REFS_HELP, brief: brief::REFS, run: symbols::refs },
+    Tool { name: "package", summary: "list packages, or the files and imports of one", help: symbols::PACKAGE_HELP, brief: brief::PACKAGE, run: symbols::package },
+    Tool { name: "code", summary: "find code by its shape, with placeholders", help: code::HELP, brief: brief::CODE, run: code::code },
+    Tool { name: "index", summary: "build, show, or delete the index of a repository", help: INDEX_HELP, brief: brief::INDEX, run: index_command },
+    Tool { name: "ide", summary: "run Kotlin inside a running JetBrains IDE", help: ide::HELP, brief: brief::IDE, run: ide::ide },
 ];
 
 pub fn tool(name: &str) -> Option<&'static Tool> {
@@ -239,6 +252,10 @@ fn index_command(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, 
         let binary = (0..m.files).filter(|i| m.flags(*i) & manifest::BINARY != 0).count();
         lines.push(format!("binary       {binary} files, kept up to the first NUL byte"));
         lines.push(format!("not stored   {} files, read from the disk", snapshot.index.live.len()));
+        let built = crate::symbols::built(&snapshot.index);
+        let sum = |f: fn(&Table) -> usize| built.iter().map(f).sum::<usize>();
+        let of_shards = format!("{} of {} shards", built.len(), m.shards);
+        lines.push(format!("symbols      {of_shards}, {} declarations, {} references", sum(Table::decls), sum(Table::refs)));
         lines.push(format!("differences  {} files, read from the disk", changes.files.len() + changes.added.len()));
     }
     for line in lines {

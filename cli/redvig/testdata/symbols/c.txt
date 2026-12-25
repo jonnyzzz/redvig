@@ -1,0 +1,79 @@
+package None, partial true
+import <linux/list.h>
+import "local.h"
+5-6 macro LIMIT: #define LIMIT 10
+6-8 macro MAX body: #define MAX(a, b) \
+10-10 type size_type body: typedef struct
+10-10 field size_type.width: int width;
+10-10 type size_ptr body: typedef struct
+11-11 type handler: typedef int (*handler)(struct node *n);
+13-13 enum color body: enum color
+13-13 constant color.RED: RED
+13-13 constant color.GREEN: GREEN = LIMIT
+15-20 struct node body: struct node
+16-16 field node.next: struct node *next;
+17-17 field node.a: int a, b[LIMIT], flags : 3;
+17-17 field node.b: int a, b[LIMIT], flags : 3;
+17-17 field node.flags: int a, b[LIMIT], flags : 3;
+18-18 field node.open: int (*open)(struct node *n, int mode);
+19-19 field node.number: long number;
+19-19 field node.text: char *text;
+22-22 variable total: extern int total;
+23-23 variable count private: static int count, *place = &total;
+23-23 variable place private: static int count, *place = &total;
+24-24 function add: int add(int a, int b);
+25-28 variable first body private: static const struct node first =
+30-46 function node_open body private: static int __init node_open(struct node *n, int mode)
+56-56 function name body: char *name(const char *(*get)(void), handler h)
+9 type node in ""
+11 type node in "handler"
+13 other LIMIT in "color.GREEN"
+16 type node in "node.next"
+17 other LIMIT in "node.a"
+18 type node in "node.open"
+23 other total in "count"
+25 type node in "first"
+26 other open in "first"
+26 other node_open in "first"
+27 other a in "first"
+27 call MAX in "first"
+30 other __init in "node_open"
+30 type node in "node_open"
+33 type node in "node_open"
+33 other next in "node_open"
+35 other LIMIT in "node_open"
+36 call add in "node_open"
+36 other count in "node_open"
+37 call open in "node_open"
+39 type node in "node_open"
+40 other count in "node_open"
+45 other a in "node_open"
+48 other CONFIG_SMP in ""
+49 call SYSCALL_DEFINE2 in ""
+49 other node in ""
+49 other int in ""
+49 other a in ""
+49 other int in ""
+49 other b in ""
+51 call add in ""
+51 other a in ""
+51 other b in ""
+56 type handler in "name"
+56 call get in "name"
+6 local a to 8
+6 local b to 8
+11 local n to 11
+18 local n to 18
+18 local mode to 18
+24 local a to 24
+24 local b to 24
+30 local n to 46
+30 local mode to 46
+32 local total to 46
+33 local n2 to 46
+33 local copy to 46
+35 local i to 36
+39 local inner to 41
+51 local ret to 53
+56 local get to 56
+56 local h to 56

@@ -1,14 +1,18 @@
 # Release process
 
 In short, from a green `main`: `gh workflow run release.yml --ref main`, then approve the signing when GitHub
-asks. The workflow does all the steps below, and lands the publication commit on `main`. If `main` moved
+asks. Before you approve, look at `try-macos`: GitHub's Macs can take hours to start, so no other job waits
+for it. The workflow does all the steps below, and lands the publication commit on `main`. If `main` moved
 in the meantime, the push fails: rerun the job `land`. Installed copies update within 8 hours.
 
 | Job | Private key | What it does |
 |---|---|---|
 | `intellij` | none | Tests and builds the IDE module |
 | `build` | the IDE key, from the environment `release-build` | Step 1: the five cores |
-| `publish` | none | Steps 1, 2, and the render of step 4 |
+| `pack` | none | Packs, records, and checks the archives (steps 2 and 3), and renders the scripts of step 4 |
+| `try`, `try-macos` | none | Run each packed core on its own system: `--version`, a search, an MCP session |
+| `publish` | none | Step 2: the GitHub release, marked as a pre-release |
+| `verify` | none | Step 2: downloads every archive and compares it with the record (`tools/release/verify_assets.py`) |
 | `sign` | the release key, from the environment `release` | The signatures of step 4 (`tools/release/sign.py`) |
 | `land` | none | Steps 3 and 5 (`tools/release/publish.py`, `check.sh`), and starts Pages |
 
@@ -20,13 +24,18 @@ development builds ([plugin.md](../intellij/plugin.md), § Keys).
    `cli/VERSION` and appends a suffix once per candidate. All targets, archive names, and the
    GitHub release tag use that full version. Write it to `dist/install/release/version.txt` in the
    release working tree; it is the render version from here on ([rust.md](../cli/rust.md)). Run each
-   archive's `--version` on a runner of its own OS and CPU and check it prints that version.
+   packed core on a runner of its own OS and CPU: `tools/release/try_core.py` checks that version, a search,
+   and an MCP session.
 2. **Publish** the archives to the GitHub release at their canonical URLs ([modules.md](modules.md)).
    The candidate module table takes each archive's size and SHA-256 from the CI build outputs,
    recorded before upload, never from the published assets; download every published asset and
    check it against that record before signing or running anything from it.
-3. **Validate** the archives with `installgen validate`: the workflow does it before it publishes them, and
-   `tools/release/check.sh` does it again on the published assets.
+   The release stays a pre-release until the publication commit is on `main`, because redvig.dev installs
+   the previous version until then. The job `land` makes it the latest release.
+3. **Validate** the archives before they are published. `tools/release/check_archives.py` checks what is in them:
+   the files and their permissions, the notices, and that each core is stripped, for the right CPU, and loads only
+   system libraries ([rust.md](../cli/rust.md), § Binary). `installgen validate` compares them with the module table;
+   `tools/release/check.sh` does that again on the published assets.
 4. **Render** the scripts from the candidate inputs with `./bazelw build //dist/install:install_scripts`
    and sign those output files as they are, in a container without network, with OpenSSH 10.6p2 or later. `render` already
    writes the final bytes, line endings included ([signing.md](signing.md)), so no step between
@@ -41,6 +50,11 @@ development builds ([plugin.md](../intellij/plugin.md), § Keys).
    inputs together with the signatures. Pages renders from that commit and publishes the exact
    scripts and their signatures together. Unrelated site builds keep using the recorded release
    version and verify that the rendered scripts still match.
+
+When a check fails after `publish`, no script points at the candidate, so nobody installs it. Delete it with
+`gh release delete vVERSION --cleanup-tag`, and start a new run, which has a new version. When the archives are
+right and only the upload is broken, delete it and rerun the failed jobs from `publish` on. Never replace a file
+of a release that was signed.
 
 Every release is signed, the first one included. To sign without CI, run
 `python3 tools/release/sign.py DIR --key ~/.redvig-release/primary` on the rendered scripts.
