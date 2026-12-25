@@ -51,7 +51,7 @@ JetBrains IDEs, also as an MCP tool:
   redvig ide open DIR       open a project in a running IDE
   redvig ide windows        list the IDE windows; also: ide screenshot, ide input
 
-Privacy: a release of redvig mcp sends usage statistics at most once a week: a random ID, and how often each command ran.
+Privacy: a release of redvig sends usage statistics at most once a week: a random ID, and how often each command ran.
   Off: REDVIG_ANALYTICS=0, DO_NOT_TRACK=1, or the file ~/.redvig/no-telemetry
   https://redvig.dev/privacy/
 
@@ -71,7 +71,11 @@ pub fn run(
 ) -> i32 {
     // The search commands have their own options: `grep -h` is not help.
     if let Some(tool) = args.first().and_then(|a| tools::tool(a)) {
-        return run_tool(tool, &args[1..], stdin, stdout, stderr);
+        let code = run_tool(tool, &args[1..], stdin, stdout, stderr);
+        if let Some(usage) = usage() {
+            usage.command(tool.name, tools::failed(tool.name, code), stderr);
+        }
+        return code;
     }
     // Global and always honored: --version/-V and --help/-h win, but only
     // as the sole argument — an extra argument (a command or a word) is a
@@ -106,7 +110,7 @@ pub fn run(
                 let _ = stderr.flush();
                 return 2;
             }
-            let usage = home::user_home_dir().ok().and_then(|user| Usage::load(user.join(home::HOME_DIR))).map(Arc::new);
+            let usage = usage().map(Arc::new);
             if let Some(usage) = &usage {
                 let _ = writeln!(stderr, "{NOTICE}");
                 let _ = stderr.flush();
@@ -140,8 +144,7 @@ pub fn run(
                 let code = handle_install(stderr);
                 // An update runs in the background, after `redvig mcp` said it.
                 let updates = std::env::var("REDVIG_UPDATE").is_ok_and(|v| v == "1");
-                let usage = home::user_home_dir().ok().and_then(|user| Usage::load(user.join(home::HOME_DIR)));
-                if code == 0 && !updates && usage.is_some() {
+                if code == 0 && !updates && usage().is_some() {
                     let _ = writeln!(stderr, "{NOTICE}");
                 }
                 code
@@ -191,6 +194,11 @@ pub fn run(
             2
         }
     }
+}
+
+/// `None` when the usage statistics are off (specs/cli/telemetry.md).
+fn usage() -> Option<Usage> {
+    Usage::load(home::user_home_dir().ok()?.join(home::HOME_DIR))
 }
 
 fn run_tool(

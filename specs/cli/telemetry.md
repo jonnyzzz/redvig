@@ -21,10 +21,10 @@ tool call: how often each command ran is a number in the event. A new event or f
     "version": "0.8.1-g0123456789ab",
     "platform": "macos-arm64",
     "days": 5,
-    "calls_rg": 120,
-    "failed_rg": 3,
-    "calls_refs": 14,
-    "failed_refs": 0,
+    "cli_rg": 14,
+    "cli_rg_failed": 0,
+    "mcp_rg": 120,
+    "mcp_rg_failed": 3,
     "$process_person_profile": false,
     "$geoip_disable": true
   }
@@ -38,7 +38,7 @@ tool call: how often each command ran is a number in the event. A new event or f
 | `version` | The redvig version | To know which versions are in use |
 | `platform` | As in the names of the release archives | To know what to build and test for |
 | `days` | Days with use since the last event, 1 to 7 | To tell daily use from a rare one |
-| `calls_NAME`, `failed_NAME` | For each tool of `redvig mcp` that ran since the last event: its calls, and those with `isError`. The names are those of `tools::TOOLS`, never text from a request | To know which commands agents use, and where they fail |
+| `mcp_NAME`, `mcp_NAME_failed`, `cli_NAME`, `cli_NAME_failed` | For each tool that ran since the last event, as an MCP call or as `redvig NAME`: how often, and how often it failed. For a search, no match is no failure. The names are those of `tools::TOOLS`, never text from a request | To know which commands agents use, and where they fail |
 | `$process_person_profile` | `false` | PostHog makes no profile of a person |
 | `$geoip_disable` | `true` | PostHog looks up no place for the IP address |
 
@@ -52,16 +52,20 @@ in advance.
 
 ## When
 
-- Only a release of `redvig mcp` sends it, from a background thread: right after the start, or while it runs. Other
-  commands send and store nothing, so searches on the command line are not counted.
+- A release sends it from `redvig mcp`, or from a tool on the command line, whichever runs when it is due. Both share one
+  state, so a server that runs for weeks and a thousand short commands together still make one event a week. Other
+  commands, such as `--version` and `install`, send and store nothing.
+- `redvig mcp` works in a background thread: right after the start, and while it runs.
+- A command on the command line stores its call after its output is written. When the event is due, it starts the request
+  and ends without waiting. So it cannot learn that nothing arrived, and the event counts as sent.
 - Days are UTC days. A day counts when a session starts or a tool runs.
-- Calls are counted in memory and stored 10 s after the first new one, and at the end of the session, so that a call never
+- MCP calls are counted in memory and stored 10 s after the first new one, and at the end of the session, so that a call never
   waits for the disk. A session that is killed loses at most the last 10 s.
 - Nothing is sent on the first day of use: an environment that is thrown away makes no event.
 - After an event, the next one is due 7 days later, at the first session from then on.
 - The claim, "sent today", is on the disk before the request starts. A crash, a lost network, or a server that does not
   answer can lose an event, and never make a second one.
-- Only when `curl` says that nothing reached the server (no such host or proxy, no connection, no TLS, a bad
+- In `redvig mcp`, only when `curl` says that nothing reached the server (no such host or proxy, no connection, no TLS, a bad
   certificate) or when it cannot start, the claim is taken back, and the next try is on another day. Every
   other failure, also an HTTP error, counts as sent.
 - A clock that goes back changes nothing and sends nothing until it passes the last recorded day again. After a clock
@@ -83,7 +87,8 @@ If the state cannot be written, nothing is sent. A damaged state is replaced, as
 
 ## Telling the user
 
-When it is on, `redvig mcp` prints a short notice with the switches to the standard error at each start. `redvig install
+When it is on, `redvig mcp` prints a short notice with the switches to the standard error at each start. On the command
+line, only the first command that is counted prints it, since each line costs an agent tokens. `redvig install
 redvig` prints it too, but not for an automatic update. `redvig --help`, the README, the homepage, and the policy say the same.
 
 ## Turning it off

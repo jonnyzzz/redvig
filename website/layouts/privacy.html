@@ -18,7 +18,7 @@
       </ul>
 
       <h2 id="usage">Usage statistics</h2>
-      <p>We want to know how many installations are in use, and which commands help. So <code>redvig mcp</code>, the server that your agent starts, sends one event, <code>redvig_active</code>, at most once in 7 days. It is on by default. This is a full example:</p>
+      <p>We want to know how many installations are in use, and which commands help. So redvig sends one event, <code>redvig_active</code>, at most once in 7 days, however often it runs. It is on by default. This is a full example:</p>
 <pre><code>{
   "api_key": "phc_IPtbjwwy9YIGg0YNHNxYBePijvTvHEcKAjohah6obYW",
   "event": "redvig_active",
@@ -27,10 +27,10 @@
     "version": "0.8.1-g0123456789ab",
     "platform": "macos-arm64",
     "days": 5,
-    "calls_rg": 120,
-    "failed_rg": 3,
-    "calls_refs": 14,
-    "failed_refs": 0,
+    "cli_rg": 14,
+    "cli_rg_failed": 0,
+    "mcp_rg": 120,
+    "mcp_rg_failed": 3,
     "$process_person_profile": false,
     "$geoip_disable": true
   }
@@ -39,7 +39,7 @@
         <li><code>distinct_id</code> is a random ID of your installation. It is not made from your computer, name, or network. It stays the same, so that we count an installation once.</li>
         <li><code>version</code> and <code>platform</code> are the version of redvig, and your operating system and processor type.</li>
         <li><code>days</code> is the number of days with use since the last event, at most 7.</li>
-        <li><code>calls_rg</code> is how often your agent called the MCP tool <code>rg</code> since the last event, and <code>failed_rg</code> is how many of these calls failed. Each redvig tool that ran has these two numbers. Commands in a terminal are not counted.</li>
+        <li><code>mcp_rg</code> is how often your agent called the MCP tool <code>rg</code> since the last event, and <code>mcp_rg_failed</code> is how many of these calls failed. <code>cli_rg</code> and <code>cli_rg_failed</code> are the same for <code>redvig rg</code> on the command line. Each redvig command that ran has such numbers.</li>
         <li><code>api_key</code> names our project at PostHog. <code>$process_person_profile</code> and <code>$geoip_disable</code> ask PostHog to make no profile of a person, and to look up no place.</li>
       </ul>
       <p>The event has no code, paths, searches, arguments, results, or error texts, and no names of your repository, agent, IDE, computer, or user.</p>
@@ -53,13 +53,13 @@
         <li>Set <code>DO_NOT_TRACK=1</code>, which other tools know too.</li>
         <li>Create the file <code>~/.redvig/no-telemetry</code>.</li>
       </ul>
-      <p>Some agents pass only a few variables to the servers they start. So set the variable in the MCP configuration of your agent, and start the agent again:</p>
+      <p>Some agents pass only a few variables to the servers they start. So for MCP, set the variable in the configuration of your agent, and start the agent again:</p>
 <pre><code>{
   "command": "/home/you/.redvig/bin/redvig",
   "args": ["mcp"],
   "env": { "REDVIG_ANALYTICS": "0" }
 }</code></pre>
-      <p>redvig then sends no event and makes no ID. While the statistics are on, <code>redvig mcp</code> says so at each start, on its standard error. redvig also turns them off when it detects CI or a container.</p>
+      <p>redvig then sends no event and makes no ID. While the statistics are on, <code>redvig mcp</code> says so at each start, and the first command on the command line says so once, on the standard error. redvig also turns them off when it detects CI or a container.</p>
       <p>The ID and the numbers for the next event are in <code>~/.redvig/telemetry/state.json</code>. Delete the directory <code>~/.redvig/telemetry</code> to remove them.</p>
 
       <h2 id="updates">Installing and updates</h2>

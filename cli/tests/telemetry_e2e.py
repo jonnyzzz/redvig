@@ -87,6 +87,11 @@ class Home:
                 "REDVIG_TEST_TELEMETRY_CA": f"{work}/ca.crt", "REDVIG_TEST_TELEMETRY_DAY": str(day), **extra}
 
 
+    def run(self, *args, day=DAY, binary=core, **extra):
+        return subprocess.run([binary, *args], env=self.env(day, **extra), cwd=work, capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL, timeout=10)
+
+
 class Mcp:
     """One session of the server. Every line on its stdout has to be an answer."""
 
@@ -150,7 +155,7 @@ def test_the_first_event_on_the_second_day():
     assert mcp.call("cat", "secret-name")["result"]["isError"]
     assert "error" in mcp.call("secret-tool")
     mcp.close()
-    assert home.state()["calls"] == {"ls": [3, 0], "cat": [1, 1]}, home.state()
+    assert home.state()["calls"] == {"mcp_ls": [3, 0], "mcp_cat": [1, 1]}, home.state()
     session(home, DAY)
     sent(0)
     session(home, DAY + 1)
@@ -168,10 +173,10 @@ def test_the_first_event_on_the_second_day():
             "version": version,
             "platform": f"{system}-{cpu}",
             "days": 2,
-            "calls_ls": 3,
-            "failed_ls": 0,
-            "calls_cat": 1,
-            "failed_cat": 1,
+            "mcp_ls": 3,
+            "mcp_ls_failed": 0,
+            "mcp_cat": 1,
+            "mcp_cat_failed": 1,
             "$process_person_profile": False,
             "$geoip_disable": True,
         },
@@ -186,9 +191,9 @@ def test_the_first_event_on_the_second_day():
         shown["distinct_id"] = ident
         # The commands differ. There are two numbers for each.
         def split(event):
-            calls = {k: v for k, v in event["properties"].items() if k.startswith(("calls_", "failed_"))}
-            names = [{k.removeprefix(p) for k in calls if k.startswith(p)} for p in ("calls_", "failed_")]
-            assert names[0] == names[1] != set() and all(type(v) is int for v in calls.values()), calls
+            calls = {k: v for k, v in event["properties"].items() if k.startswith(("mcp_", "cli_"))}
+            names = {k.removesuffix("_failed") for k in calls}
+            assert names and len(calls) == 2 * len(names) and all(type(v) is int for v in calls.values()), calls
             return {**event, "properties": {k: v for k, v in event["properties"].items() if k not in calls}}
         shown, real = split(shown), split(expected)
         for name in ["version", "platform", "days"]:
@@ -232,6 +237,8 @@ def test_off():
             mcp.call("ls", ".")
             time.sleep(0.2)
             mcp.close(notice=False)
+        done = home.run("ls", ".", **extra)
+        assert (done.returncode, done.stderr) == (0, ""), done
         assert not os.path.exists(home.file("telemetry")), extra
 
     off()
@@ -257,11 +264,46 @@ def test_off():
 
 def test_other_commands_record_nothing():
     home = Home()
-    for args in [["--version"], ["--help"], ["rg", "x", "."], ["index", "status"], ["mcp", "extra"]]:
+    for args in [["--version"], ["--help"], ["mcp", "extra"], ["install"], ["unknown"]]:
         subprocess.run([core, *args], env=home.env(DAY), cwd=home.path, capture_output=True, stdin=subprocess.DEVNULL)
     time.sleep(0.2)
     assert not os.path.exists(home.file("telemetry"))
     sent(0)
+
+
+def test_the_command_line():
+    home = Home()
+    first = home.run("ls", ".")
+    # The notice comes once, and never on the standard output.
+    assert first.stderr.endswith(NOTICE) and first.stderr.count("\n") == 2, first
+    plain = home.run("ls", ".", REDVIG_ANALYTICS="0")
+    again = home.run("ls", ".")
+    assert (first.stdout, first.returncode, again.stderr) == (plain.stdout, 0, "") and again.stdout == plain.stdout
+    assert home.run("rg", "no-such-text", "server.crt").returncode == 1
+    assert home.run("cat", "secret-name").returncode == 1
+    counted = {"cli_ls": [2, 0], "cli_rg": [1, 0], "cli_cat": [1, 1]}
+    assert home.state()["calls"] == counted, home.state()
+    sent(0)
+    # Many at once: none is lost, and one of them sends the event. The server and the commands count together.
+    mcp = Mcp(home, DAY + 1)
+    mcp.ping()
+    wait("the event", lambda: len(requests) == 1)
+    assert requests[0][2]["properties"]["cli_ls"] == 2, requests
+    commands = [subprocess.Popen([core, "ls", "."], env=home.env(DAY + 8), cwd=work, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True) for _ in range(24)]
+    for command in commands:
+        assert (command.communicate(timeout=10)[1], command.returncode) == ("", 0)
+    mcp.close()
+    event = sent(2)[2]["properties"]
+    assert event["cli_ls"] + home.state()["calls"].get("cli_ls", [0])[0] == 24, (event, home.state())
+    # A command waits for no server.
+    go_on.clear()
+    begin = time.time()
+    assert home.run("ls", ".", day=DAY + 15).returncode == 0
+    assert time.time() - begin < 1, "a late exit"
+    wait("the request", lambda: len(requests) == 3)
+    go_on.set()
+    assert home.state()["sent"] == DAY + 15
 
 
 def test_a_hanging_server_delays_nothing():

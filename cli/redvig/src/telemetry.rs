@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -23,13 +23,17 @@ const PAUSE: Duration = Duration::from_secs(10);
 /// 2026-01-01 as a number of days. A clock before it is wrong.
 const FIRST_DAY: u64 = 20_454;
 
-/// Printed at the start of `redvig mcp`, and when redvig is installed.
+/// Printed at the start of `redvig mcp`, by the first command that is counted, and when redvig is installed.
 pub const NOTICE: &str = "\
 redvig sends usage statistics at most once a week: a random ID, the version, the platform, and how often each command ran.
 Never your code, paths, or searches. To turn this off, set REDVIG_ANALYTICS=0 or DO_NOT_TRACK=1. https://redvig.dev/privacy/";
 
-/// The calls of each command, and how many of them failed.
-type Calls = BTreeMap<&'static str, [u64; 2]>;
+/// How a command was called.
+const MCP: &str = "mcp";
+const CLI: &str = "cli";
+
+/// The calls of each command, by the way it was called, and how many of them failed.
+type Calls = BTreeMap<(&'static str, &'static str), [u64; 2]>;
 
 /// The calls of this process that are not in the state yet.
 static CALLS: Mutex<Calls> = Mutex::new(Calls::new());
@@ -37,15 +41,15 @@ static CALLED: Condvar = Condvar::new();
 
 fn add(to: &mut Calls, from: &Calls) {
     for (name, [calls, failed]) in from {
-        let sum = to.entry(name).or_default();
+        let sum = to.entry(*name).or_default();
         *sum = [sum[0].saturating_add(*calls), sum[1].saturating_add(*failed)];
     }
 }
 
-/// Counts one call of a command, in memory. `name` is one of [`tools::TOOLS`].
+/// Counts one MCP call of a command, in memory. `name` is one of [`tools::TOOLS`].
 pub fn count(name: &'static str, failed: bool) {
     let mut calls = CALLS.lock().unwrap_or_else(PoisonError::into_inner);
-    add(&mut calls, &Calls::from([(name, [1, failed as u64])]));
+    add(&mut calls, &Calls::from([((MCP, name), [1, failed as u64])]));
     CALLED.notify_one();
 }
 
@@ -124,6 +128,18 @@ impl Usage {
         });
     }
 
+    /// Records one command of the command line, and prints the notice before the first one that is ever counted. It
+    /// takes well under a millisecond, and the command ends without waiting for a request.
+    pub fn command(&self, name: &'static str, failed: bool, stderr: &mut dyn Write) {
+        if !self.home.join("telemetry/state.json").exists() {
+            let _ = writeln!(stderr, "{NOTICE}");
+        }
+        if let Some((_, _, claim)) = self.claim(&Calls::from([((CLI, name), [1, failed as u64])]), true) {
+            // Nobody waits for the answer, so this counts as sent, whatever happens.
+            let _ = post(&self.config, &body(&claim));
+        }
+    }
+
     /// Stores the last calls at the end of `redvig mcp`. A later session sends them.
     pub fn finish(&self) {
         let calls = take_calls();
@@ -138,16 +154,20 @@ impl Usage {
         if self.is_off() {
             return None;
         }
-        let today = self.config.today()?;
-        let store = Store(self.home.join("telemetry"));
-        let id = new_id()?;
-        // The claim is on the disk before the request. Whatever ends this process
-        // or the request from here on, no other session sends the event again.
-        let claim = store.claim(today, id, calls, send)?;
-        if !post(&self.config, &body(&claim)) {
+        let (store, today, claim) = self.claim(calls, send)?;
+        if !arrived(post(&self.config, &body(&claim))) {
             store.give_back(claim, today);
         }
         Some(())
+    }
+
+    /// The claim is on the disk before the request. Whatever ends this process
+    /// or the request from here on, no other one sends the event again.
+    fn claim(&self, calls: &Calls, send: bool) -> Option<(Store, u64, State)> {
+        let today = self.config.today()?;
+        let store = Store(self.home.join("telemetry"));
+        let claim = store.claim(today, new_id()?, calls, send)?;
+        Some((store, today, claim))
     }
 }
 
@@ -220,7 +240,7 @@ impl State {
             calls: json["calls"]
                 .as_object()?
                 .iter()
-                .filter_map(|(name, n)| Some((tools::tool(name)?.name, [n[0].as_u64()?, n[1].as_u64()?])))
+                .filter_map(|(name, n)| Some((known(name)?, [n[0].as_u64()?, n[1].as_u64()?])))
                 .collect(),
         };
         let id = state.id.len() == 36 && state.id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
@@ -229,8 +249,15 @@ impl State {
 
     fn json(&self) -> String {
         let State { id, seen, days, sent, tried, calls } = self;
+        let calls: BTreeMap<String, &[u64; 2]> = calls.iter().map(|((way, name), n)| (format!("{way}_{name}"), n)).collect();
         json!({ "id": id, "seen": seen, "days": days, "sent": sent, "tried": tried, "calls": calls }).to_string()
     }
+}
+
+/// `mcp_rg` in its parts, when redvig has that command.
+fn known(name: &str) -> Option<(&'static str, &'static str)> {
+    let (way, name) = name.split_once('_')?;
+    Some(([MCP, CLI].into_iter().find(|w| *w == way)?, tools::tool(name)?.name))
 }
 
 /// `~/.redvig/telemetry`: the state, and a lock for the time of a change.
@@ -320,9 +347,9 @@ fn body(state: &State) -> Value {
             "$geoip_disable": true,
         },
     });
-    for (name, [calls, failed]) in &state.calls {
-        event["properties"][format!("calls_{name}")] = json!(calls);
-        event["properties"][format!("failed_{name}")] = json!(failed);
+    for ((way, name), [calls, failed]) in &state.calls {
+        event["properties"][format!("{way}_{name}")] = json!(calls);
+        event["properties"][format!("{way}_{name}_failed")] = json!(failed);
     }
     event
 }
@@ -337,9 +364,8 @@ fn platform() -> String {
     format!("{}-{cpu}", std::env::consts::OS)
 }
 
-/// One request with the system's `curl`, as the updater does. `false` only when
-/// the event cannot have reached the server; every other failure counts as sent.
-fn post(config: &Config, body: &Value) -> bool {
+/// One request with the system's `curl`, as the updater does. It goes on when this process ends.
+fn post(config: &Config, body: &Value) -> Option<Child> {
     #[cfg(windows)]
     let curl = updater::system_dir().join("curl.exe");
     #[cfg(not(windows))]
@@ -354,10 +380,17 @@ fn post(config: &Config, body: &Value) -> bool {
     command.arg(&config.url).env_clear().envs(updater::clean_env());
     command.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
     contain::detach(&mut command);
-    let Ok(mut child) = command.spawn() else { return false };
+    let mut child = command.spawn().ok()?;
     if let Some(mut stdin) = child.stdin.take() {
         let _ = stdin.write_all(body.to_string().as_bytes());
     }
+    Some(child)
+}
+
+/// Waits for the request. `false` only when the event cannot have reached the
+/// server; every other failure counts as sent.
+fn arrived(request: Option<Child>) -> bool {
+    let Some(mut child) = request else { return false };
     // No proxy or host by that name, no connection, no TLS, a bad certificate.
     !matches!(child.wait().ok().and_then(|status| status.code()), Some(5 | 6 | 7 | 35 | 60))
 }
@@ -424,7 +457,7 @@ mod tests {
 
     #[test]
     fn the_whole_event() {
-        let state = State { id: ID.into(), seen: DAY, days: 5, sent: Some(DAY - 7), tried: None, calls: Calls::from([("rg", [120, 3]), ("refs", [14, 0])]) };
+        let state = State { id: ID.into(), seen: DAY, days: 5, sent: Some(DAY - 7), tried: None, calls: Calls::from([((MCP, "rg"), [120, 3]), ((CLI, "rg"), [14, 0])]) };
         // A change here needs a change of specs/cli/telemetry.md and of the privacy policy first.
         let expected = json!({
             "api_key": "phc_IPtbjwwy9YIGg0YNHNxYBePijvTvHEcKAjohah6obYW",
@@ -434,10 +467,10 @@ mod tests {
                 "version": crate::version::version(),
                 "platform": platform(),
                 "days": 5,
-                "calls_rg": 120,
-                "failed_rg": 3,
-                "calls_refs": 14,
-                "failed_refs": 0,
+                "cli_rg": 14,
+                "cli_rg_failed": 0,
+                "mcp_rg": 120,
+                "mcp_rg_failed": 3,
                 "$process_person_profile": false,
                 "$geoip_disable": true,
             },
@@ -480,13 +513,13 @@ mod tests {
     fn after_a_failure_not_before_the_next_day() {
         let (_dir, store) = Dir::new();
         assert_eq!(events(&store, [DAY]), []);
-        let claim = store.claim(DAY + 1, ID.into(), &Calls::from([("rg", [2, 1])]), true).unwrap();
+        let claim = store.claim(DAY + 1, ID.into(), &Calls::from([((MCP, "rg"), [2, 1])]), true).unwrap();
         // While the request runs, others see it as sent.
         assert_eq!(events(&store, [DAY + 1]), []);
         store.give_back(claim, DAY + 1).unwrap();
         assert_eq!(events(&store, [DAY + 1, DAY + 1]), []);
-        let claim = store.claim(DAY + 2, ID.into(), &Calls::from([("ide", [1, 0])]), true).unwrap();
-        assert_eq!((claim.days, &claim.calls), (3, &Calls::from([("ide", [1, 0]), ("rg", [2, 1])])));
+        let claim = store.claim(DAY + 2, ID.into(), &Calls::from([((MCP, "ide"), [1, 0])]), true).unwrap();
+        assert_eq!((claim.days, &claim.calls), (3, &Calls::from([((MCP, "ide"), [1, 0]), ((MCP, "rg"), [2, 1])])));
         // Midnight passed before the request failed.
         assert_eq!(events(&store, [DAY + 3]), []);
         store.give_back(claim, DAY + 2).unwrap();
@@ -496,23 +529,23 @@ mod tests {
     #[test]
     fn calls_add_up_until_the_event() {
         let (_dir, store) = Dir::new();
-        let rg = |n| Calls::from([("rg", [n, 1])]);
+        let rg = |n| Calls::from([((MCP, "rg"), [n, 1])]);
         assert_eq!(store.claim(DAY, ID.into(), &rg(3), true), None);
         // The end of a session stores its calls, also when the event is due, and sends nothing.
         assert_eq!(store.claim(DAY + 1, ID.into(), &rg(4), false), None);
-        let claim = store.claim(DAY + 1, ID.into(), &Calls::from([("refs", [1, 0])]), true).unwrap();
-        assert_eq!((claim.days, claim.calls), (2, Calls::from([("refs", [1, 0]), ("rg", [7, 2])])));
+        let claim = store.claim(DAY + 1, ID.into(), &Calls::from([((MCP, "refs"), [1, 0])]), true).unwrap();
+        assert_eq!((claim.days, claim.calls), (2, Calls::from([((MCP, "refs"), [1, 0]), ((MCP, "rg"), [7, 2])])));
         // The next event starts from zero.
         assert_eq!(store.claim(DAY + 2, ID.into(), &rg(1), true), None);
         assert_eq!(store.claim(DAY + 8, ID.into(), &Calls::new(), true).unwrap().calls, rg(1));
         // A name that is no command of redvig never gets into an event.
-        let text = fs::read_to_string(store.file()).unwrap().replace(r#""calls":{}"#, r#""calls":{"/home/me":[1,0],"wc":[2,0]}"#);
-        assert_eq!(State::parse(&text).unwrap().calls, Calls::from([("wc", [2, 0])]));
+        let text = fs::read_to_string(store.file()).unwrap().replace(r#""calls":{}"#, r#""calls":{"/home/me":[1,0],"wc":[1,0],"mcp_x":[1,0],"me_wc":[1,0],"mcp_wc":[2,0],"cli_wc":[3,1]}"#);
+        assert_eq!(State::parse(&text).unwrap().calls, Calls::from([((MCP, "wc"), [2, 0]), ((CLI, "wc"), [3, 1])]));
     }
 
     #[test]
     fn a_damaged_state_waits_a_week() {
-        let good = State { id: ID.into(), seen: DAY, days: 3, sent: Some(DAY - 3), tried: None, calls: Calls::from([("rg", [5, 1])]) };
+        let good = State { id: ID.into(), seen: DAY, days: 3, sent: Some(DAY - 3), tried: None, calls: Calls::from([((MCP, "rg"), [5, 1])]) };
         assert_eq!(State::parse(&good.json()), Some(good.clone()));
         let sent_later = State { sent: Some(DAY + 1), ..good.clone() }.json();
         let other_id = State { id: "me@example.com".into(), ..good }.json();
@@ -546,7 +579,7 @@ mod tests {
             std::thread::scope(|scope| {
                 for _ in 0..16 {
                     scope.spawn(|| {
-                        let claim = store.claim(day, new_id().unwrap(), &Calls::from([("rg", [1, 0])]), true);
+                        let claim = store.claim(day, new_id().unwrap(), &Calls::from([((MCP, "rg"), [1, 0])]), true);
                         claims.fetch_add(claim.is_some() as usize, std::sync::atomic::Ordering::Relaxed);
                     });
                 }

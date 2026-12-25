@@ -6,7 +6,7 @@ Static tools to boost AI coding. The website source for [redvig.dev](https://red
 
 ## Privacy
 
-redvig works on your machine and sends us none of your code. Your agent gets the results, and usually sends them to its model provider. At most once a week, `redvig mcp` sends usage statistics: a random ID, the version, the platform, the number of days with use, and how often each redvig command ran and failed. To turn that off, set the environment variable `REDVIG_ANALYTICS=0` or `DO_NOT_TRACK=1`, or create the file `~/.redvig/no-telemetry`. Updates have their own switch: `~/.redvig/no-update` or `REDVIG_NO_UPDATE=1`. See the [privacy policy](https://redvig.dev/privacy/) and [specs/cli/telemetry.md](specs/cli/telemetry.md).
+redvig works on your machine and sends us none of your code. Your agent gets the results, and usually sends them to its model provider. At most once a week, redvig sends usage statistics: a random ID, the version, the platform, the number of days with use, and how often each redvig command ran and failed. To turn that off, set the environment variable `REDVIG_ANALYTICS=0` or `DO_NOT_TRACK=1`, or create the file `~/.redvig/no-telemetry`. Updates have their own switch: `~/.redvig/no-update` or `REDVIG_NO_UPDATE=1`. See the [privacy policy](https://redvig.dev/privacy/) and [specs/cli/telemetry.md](specs/cli/telemetry.md).
 
 ## Build
 

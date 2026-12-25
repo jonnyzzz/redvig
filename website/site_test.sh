@@ -105,7 +105,7 @@ done
 
 # The privacy policy: the event with its fields, and the ways to turn it off. //cli:telemetry_end_to_end
 # compares its example with the real event.
-for text in redvig_active api_key distinct_id version platform days calls_rg failed_rg '$process_person_profile' '$geoip_disable' \
+for text in redvig_active api_key distinct_id version platform days mcp_rg mcp_rg_failed cli_rg cli_rg_failed '$process_person_profile' '$geoip_disable' \
     REDVIG_ANALYTICS=0 DO_NOT_TRACK=1 '~/.redvig/no-telemetry' '~/.redvig/telemetry/state.json' \
     '~/.redvig/no-update' REDVIG_NO_UPDATE=1 '~/.redvig/index' .env REDVIG_NO_INDEX=1; do
   grep -qF -- "<code>$text</code>" "$site/privacy/index.html" || fail "privacy/ does not name $text"
