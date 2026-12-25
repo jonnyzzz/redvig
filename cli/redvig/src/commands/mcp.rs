@@ -24,6 +24,7 @@ const LATEST_PROTOCOL_VERSION: &str = "2025-11-25";
 const LEVELS: &[&str] = &["debug", "info", "notice", "warning", "error", "critical", "alert", "emergency"];
 const NOTICE: usize = 2;
 /// The most text of one tool result: about what clients accept.
+/// The search page of the website names it.
 const MAX_OUTPUT: usize = 60_000;
 static MIN_LEVEL: AtomicUsize = AtomicUsize::new(0);
 
