@@ -15,7 +15,7 @@ commands it already knows, answered from an index: `rg`, `grep`, `find`, `ls`, `
 4. **Commands only read.** There is no `sed -i`, no `find -delete`, and no `find -exec`.
 5. **The order is fixed:** results are sorted by path.
 
-`redvig COMMAND --help` lists the options; the MCP descriptions carry the same text.
+`redvig COMMAND --help` lists the options. The MCP descriptions are shorter (§ MCP).
 
 ## Differences from the original tools
 
@@ -32,6 +32,10 @@ commands it already knows, answered from an index: `rg`, `grep`, `find`, `ls`, `
 
 ## MCP
 
+- **What the agent reads is short**, because a client sends it to the model with each request: a description says when to use
+  the tool, the arguments that matter most, and the limits of the answer. `["--help"]` prints the rest. `initialize` has
+  `instructions`: which question goes to which tool. A test limits the size of both. The texts are in
+  `cli/redvig/src/tools/brief.rs`.
 - Every tool takes `args`, a list of strings without shell quoting, and `cwd`, an absolute directory.
 - The result is stdout followed by stderr, at most 60,000 bytes together. What is cut is cut on a line, and the
   result says so. Of many errors, the first and the last ones stay.

@@ -514,12 +514,17 @@ fn mcp_runs_the_same_commands() {
         assert_eq!(answer["id"], id);
         answer
     };
-    request("initialize", json!({ "protocolVersion": "2025-11-25" }));
+    let hello = request("initialize", json!({ "protocolVersion": "2025-11-25" }));
     let list = request("tools/list", json!({}));
+    let instructions = hello["result"]["instructions"].as_str().unwrap();
+    // The model reads both with each request.
+    assert!(instructions.len() < 1_500, "{}", instructions.len());
+    assert!(list["result"]["tools"].to_string().len() < 10_000, "{}", list["result"]["tools"].to_string().len());
     let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["rg", "grep", "find", "ls", "cat", "head", "tail", "sed", "wc", "outline", "symbols", "def", "refs", "package", "code", "index", "ide"]);
     for name in names {
         assert!(repo.ok(&[name, "--help"]).contains("Usage:"), "{name}");
+        assert!(instructions.contains(name) || ["ls", "cat", "head", "tail", "sed", "wc", "index", "ide"].contains(&name), "{name}");
     }
 
     let mut call = |args: &[&str], dir: &str| {
@@ -538,6 +543,7 @@ fn mcp_runs_the_same_commands() {
         &["tail", "-n", "1", "src/lib.rs"],
         &["sed", "-n", "2,3p", "src/main.rs"],
         &["wc", "-l", "README.md"],
+        &["refs", "--help"],
         &["ide", "guide"],
         &["ide", "guide", "rename"],
     ] {

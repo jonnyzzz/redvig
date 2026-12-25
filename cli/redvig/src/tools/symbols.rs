@@ -165,8 +165,13 @@ impl Files {
         Ok(())
     }
 
+    /// Whether files are left out.
+    fn narrow(&self) -> bool {
+        !self.paths.is_empty() || self.package.is_some() || self.language.is_some()
+    }
+
     fn keep(&self, symbols: &Symbols, part: usize, file: usize) -> bool {
-        if self.paths.is_empty() && self.package.is_none() && self.language.is_none() {
+        if !self.narrow() {
             return true;
         }
         if self.language.is_some() && symbols.parts[part].table.file(file).language.map(|l| LANGUAGES[l].name) != self.language {
@@ -853,7 +858,11 @@ pub fn def(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String
     let here = place.map_or_else(|| arg_name(&target), |p| p.name());
     let name = bound.iter().find_map(|b| b.item.clone()).unwrap_or_else(|| here.clone());
     if hits.is_empty() {
-        return Ok(nothing(&symbols, &format!("def: no declaration of {name} in {}", repo.root.display()), io));
+        // The member can be declared in another type, such as a parent.
+        let last = name.rsplit(['.', ':']).next().unwrap_or_default();
+        let others = if last == name { 0 } else { declarations(&symbols, last).len() };
+        let more = if others == 0 { String::new() } else { format!("; {others} of {last}: ask for that name alone") };
+        return Ok(nothing(&symbols, &format!("def: no declaration of {name} in {}{more}", repo.root.display()), io));
     }
     let shown = if place.is_some() { hits.len().min(MAX_CANDIDATES) } else { hits.len() };
     let order = if place.is_some() && hits.len() > 1 { ", the nearest first" } else { "" };
@@ -949,14 +958,14 @@ pub fn refs(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, Strin
         (repo, Names::One(name))
     };
     files.paths = paths.iter().map(|p| repo.relative(cx, p)).collect::<Answer<_>>()?;
-    let (symbols, (hits, used, declared)) = repo.ask(cx, io, |symbols| {
+    let (symbols, (hits, used, declared, hidden)) = repo.ask(cx, io, |symbols| {
         // The references by the names `found` in one table.
-        let one = |(p, found): (usize, Vec<usize>)| {
+        let one = |(p, found): (usize, &Vec<usize>)| {
             let part = &symbols.parts[p];
             let mut keep: HashMap<usize, bool> = HashMap::new();
             let mut names: HashMap<usize, String> = HashMap::new();
             let mut hits = Vec::new();
-            for n in found {
+            for &n in found {
                 let name = match &wanted_names {
                     Names::One(_) => String::new(),
                     Names::All(_) => format!(" {}", show_bytes(part.table.name(n))),
@@ -991,21 +1000,39 @@ pub fn refs(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, Strin
                 0
             }
         };
-        let mut hits: Vec<Hit> = tables.into_par_iter().enumerate().flat_map_iter(one).collect();
+        let mut hits: Vec<Hit> = tables.par_iter().enumerate().flat_map_iter(one).collect();
         sort(symbols, &mut hits);
         let used = match &wanted_names {
             Names::One(_) => 1,
             // The second word of a label is the name.
             Names::All(_) => hits.iter().filter_map(|h| h.label.split(' ').nth(1)).collect::<HashSet<_>>().len(),
         };
-        (hits, used, declared)
+        // An empty answer must not look like an unused name when a filter made it empty.
+        let hidden = if hits.is_empty() && (files.narrow() || !wanted.is_empty()) {
+            let count = |(p, t): (usize, &Vec<usize>)| -> usize {
+                let table = &symbols.parts[p].table;
+                let file = |around| match around {
+                    Around::Decl(d) => table.file_of(d),
+                    Around::File(f) => f,
+                };
+                t.iter().map(|n| table.refs_to(*n).filter(|r| symbols.counts(p, file(r.around))).count()).sum()
+            };
+            tables.iter().enumerate().map(count).sum()
+        } else {
+            0
+        };
+        (hits, used, declared, hidden)
     })?;
     let what = match &wanted_names {
         Names::One(name) => name,
         Names::All(pattern) => &pattern.text,
     };
     if hits.is_empty() {
-        return Ok(nothing(&symbols, &format!("refs: no use of {what} in {}", repo.root.display()), io));
+        let text = match hidden {
+            0 => format!("refs: no use of {what} in {}", repo.root.display()),
+            n => format!("refs: no use of {what} with this path, -k, -p, or -t; the whole repository has {n}"),
+        };
+        return Ok(nothing(&symbols, &text, io));
     }
     let paths = hits.iter().filter(|h| h.last).count();
     let uses = if hits.len() == 1 { "1 use".into() } else { format!("{} uses", hits.len()) };

@@ -551,6 +551,18 @@ java/shop/store/Store.java:2: type in Store.open: public interface Store { Store
     assert!(repo.same(&["refs", &repo.place("java/shop/Shop.java", "item)")]).contains("local variable or parameter item"));
     assert_eq!(repo.run(&["refs", "main"]).status.code(), Some(1));
     assert_eq!(repo.run(&["refs", "Item.size"]).status.code(), Some(2));
+    // An empty answer says when only the filter made it empty.
+    let nothing = |args: &[&str]| {
+        let o = repo.run(args);
+        assert_eq!(o.status.code(), Some(1), "{args:?}");
+        String::from_utf8(o.stderr).unwrap()
+    };
+    let hidden = "refs: no use of audit with this path, -k, -p, or -t; the whole repository has 1";
+    assert!(nothing(&["refs", "-k", "inherit", "audit"]).contains(hidden));
+    assert!(nothing(&["refs", "Item", "c"]).contains("the whole repository has 3"));
+    assert!(nothing(&["refs", "absent", "java"]).contains("refs: no use of absent in "));
+    assert!(nothing(&["def", "Shop.size"]).contains(" of size: ask for that name alone"));
+    assert!(!nothing(&["def", "Shop.absent"]).contains("ask for"));
 
     let all = "c: 1 file\nc/include/shop: 1 file\nc/lib: 2 files\nother: 2 files\nshop: 2 files\nshop.model: 1 file\nshop.store: 1 file\n";
     assert_eq!(repo.same(&["package"]), all);
