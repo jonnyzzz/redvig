@@ -8,7 +8,7 @@
         <p>Use any coding agent with any model provider or subscription you already have. redvig is built for large repositories: it searches all of the code fast, shows your agent where a name is declared and used, and lets it work in your own JetBrains IDE, for example to rename a class everywhere at once.</p>
         <p class="hero-next">The IDE part is new, and tested with IntelliJ IDEA on Linux so far. <a href="#workflows">What it does today</a></p>
         <div class="hero-actions">
-          <a class="button button-primary" href="#install">Install for free <span aria-hidden="true">↓</span></a>
+          <a class="button button-primary" href="#install">Ask your agent <span aria-hidden="true">↓</span></a>
           <a class="button" href="https://github.com/jonnyzzz/redvig">Open-source core <span aria-hidden="true">↗</span></a>
         </div>
       </div>
@@ -17,21 +17,29 @@
     <section class="install-band" id="install" aria-labelledby="install-title">
       <div class="wrap install-layout install-steps">
         <div>
-          <h2 id="install-title">Install redvig.</h2>
-          <p>For macOS on Apple silicon, and for Linux and Windows on x64 and arm64. It installs into <code>~/.redvig</code> and needs no administrator rights.</p>
-          <p>You connect your agent yourself for now, with one command. redvig is a stdio MCP server, so any MCP client can start it.</p>
+          <h2 id="install-title">Just ask your AI agent.</h2>
+          <p>Your agent installs redvig where it runs, and starts to search. In a cloud workspace, nothing is installed on your computer. It needs no IDE and no MCP setup.</p>
+          <p>The agent needs a shell, network access, your permission to run the installer, and your code. It runs on macOS with Apple silicon, and on Linux and Windows with x64 or arm64.</p>
+          <p>For agents that read this page: <a href="{{ "agents.md" | relURL }}">agents.md</a> has the commands and the limits.</p>
           <p>At most once a week, redvig sends usage statistics: a random ID, and how often each of its commands ran. Nothing about your code. <code>REDVIG_ANALYTICS=0</code> turns it off. <a href="{{ "privacy/" | relURL }}#usage">What it sends, and how to turn it off</a>.</p>
         </div>
-        <ol>
-          <li>
-            <h3>Run the installer</h3>
+        <div>
+          <div>
+            <h3>Paste this into your agent’s chat</h3>
+            <pre class="prompt"><code>Install redvig with curl -fsSL https://redvig.dev/install.sh | sh and read https://redvig.dev/agents.md. Then use it to find where the main functions of the Linux scheduler are declared, and who calls them.</code></pre>
+            <p>Replace the last sentence with your own question.</p>
+          </div>
+          <div>
+            <h3>Or install it yourself</h3>
             <p class="code-label">macOS and Linux</p>
             <pre><code>curl -fsSL https://redvig.dev/install.sh | sh</code></pre>
             <p class="code-label">Windows PowerShell</p>
             <pre><code>irm https://redvig.dev/install.ps1 | iex</code></pre>
-          </li>
-          <li>
-            <h3>Connect your agent</h3>
+            <p>It installs into <code>~/.redvig</code> and needs no administrator rights.</p>
+          </div>
+          <div>
+            <h3>Optional: connect it over MCP</h3>
+            <p>Then every session of your agent has the same commands as tools.</p>
             <p class="code-label">Claude Code</p>
             <pre><code>claude mcp add --scope user redvig -- ~/.redvig/bin/redvig mcp</code></pre>
             <p class="code-label">Codex</p>
@@ -39,8 +47,8 @@
             <p class="code-label">Any other MCP client</p>
             <pre><code>~/.redvig/bin/redvig mcp</code></pre>
             <p>On Windows, use the MCP command that the installer prints.</p>
-          </li>
-        </ol>
+          </div>
+        </div>
       </div>
     </section>
     <section class="workflows wrap" id="search" aria-labelledby="search-title">

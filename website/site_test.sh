@@ -116,6 +116,21 @@ find "$site" -name '*.html' | while read -r file; do
 done
 grep -qE 'href="?/privacy/#usage' "$site/index.html" || fail 'index.html does not link the usage event'
 
+# The pages for agents: linked, short, and each command in them exists.
+grep -qE 'href="?/agents.md' "$site/index.html" || fail 'index.html does not link agents.md'
+grep -qF 'https://redvig.dev/agents.md' "$site/llms.txt" || fail 'llms.txt does not link agents.md'
+test "$(wc -c < "$site/agents.md")" -lt 5000 || fail 'agents.md is too long for its readers'
+for command in $(grep -oE '`redvig [a-z]+' "$site/agents.md" | cut -d' ' -f2 | sort -u); do
+  "$redvig" "$command" --help >/dev/null 2>&1 || fail "agents.md names the command $command, which redvig does not have"
+done
+for language in $(grep -oE '<li>[A-Z][A-Za-z+]*</li>' "$site/languages/index.html" | sed 's/<[^>]*>//g' | head -9); do
+  grep -qF "$language" "$site/agents.md" || fail "agents.md does not name $language"
+done
+for url in $(grep -ohE 'https://redvig\.dev/[a-z/.0-9]*' "$site/agents.md" "$site/llms.txt" | sed 's/[.)]*$//' | sort -u); do
+  path="$site/${url#https://redvig.dev/}"
+  test -s "$path" || test -s "$path/index.html" || fail "a page for agents links $url, which does not exist"
+done
+
 # A page asks no other site for anything until the reader follows a link.
 if grep -rhoE '<(img|script|iframe|video|audio|source)[^>]* src="?(https?:)?//[^" >]*' "$site" --include='*.html' | grep -v '//redvig.dev/'; then
   fail 'a page loads something from another site'
