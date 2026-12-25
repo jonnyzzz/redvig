@@ -32,6 +32,7 @@ import ./helper
 40-40 constant Color.Red: Red
 40-40 constant Color.Green: Green = 2
 42-45 module Inner body: namespace Tools.Inner
+42-42 module Tools: Tools
 43-43 variable Inner.hammer: hammer = 1
 44-44 function Inner.hit body: function hit(what: typeof hammer)
 46-49 module shop-lib body: module 'shop-lib'
@@ -45,7 +46,10 @@ import ./helper
 55-55 method handlers.stop body: stop: () =>
 2 import React in ""
 2 import useState in ""
+2 import state in ""
 2 import Item in ""
+3 import store in ""
+4 import fs in ""
 5 other helper in ""
 7 other LIMIT in "REST"
 9 call Component in ""
@@ -66,6 +70,7 @@ import ./helper
 15 other items in "Shop.constructor"
 17 type T in "Shop.sell"
 18 type T in "Shop.sell"
+18 other price in "Shop.sell"
 18 other price in "Shop.sell"
 19 type T in "Shop.sell"
 19 type Options in "Shop.sell"
@@ -94,7 +99,6 @@ import ./helper
 38 type K in "Handler"
 38 type Promise in "Handler"
 38 type Item in "Handler"
-42 other Tools in "Inner"
 44 other hammer in "Inner.hit"
 47 type Color in "shop-lib.sale"
 50 type Shop in "Window.shop"
@@ -108,9 +112,11 @@ import ./helper
 56 other broken in ""
 59 other export in ""
 59 type T in ""
+59 other x in ""
 59 type T in ""
 59 other Color in ""
 59 other Red in ""
+59 other x in ""
 14 local count to 16
 14 local more to 16
 17 local item to 17

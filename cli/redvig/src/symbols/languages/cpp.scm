@@ -3,7 +3,9 @@
 
 (preproc_include path: [(string_literal) (system_lib_string)] @path)
 
-(namespace_definition name: [(namespace_identifier) @name.module (nested_namespace_specifier (namespace_identifier) @name.module .)] body: (_) @body) @def
+(namespace_definition name: (_) body: (_) @body) @def
+(namespace_definition name: [(namespace_identifier) @name.module (nested_namespace_specifier (namespace_identifier) @name.module .)])
+(namespace_definition name: (nested_namespace_specifier) @owners)
 (namespace_definition name: (nested_namespace_specifier (nested_namespace_specifier (namespace_identifier) @name.module .) .))
 (function_definition body: (_) @body) @def @scope
 (function_definition) @def @scope
@@ -23,6 +25,13 @@
 (preproc_function_def name: (identifier) @name.macro value: (_)? @body) @def @scope
 (preproc_params (identifier) @local)
 (init_declarator value: (initializer_list) @body)
+; `extern int total;` in a function.
+((declaration (storage_class_specifier) @_extern declarator: [
+  (identifier) @global
+  (pointer_declarator declarator: (identifier) @global)
+  (reference_declarator (identifier) @global)
+  (array_declarator declarator: (identifier) @global)
+]) (#eq? @_extern "extern"))
 [(type_parameter_declaration (type_identifier) @ignore) (variadic_type_parameter_declaration (type_identifier) @ignore) (optional_type_parameter_declaration name: (type_identifier) @ignore)]
 
 (base_class_clause [
@@ -86,11 +95,52 @@
   (for_range_loop)
   (lambda_expression)
   (catch_clause)
+  (if_statement)
+  (while_statement)
+  (switch_statement)
 ] @scope
+(field_declaration_list) @members
+; The names in a prototype, or in the type of a function pointer, are of these brackets alone.
+(declaration declarator: [
+  (function_declarator parameters: (_) @scope)
+  (pointer_declarator declarator: (function_declarator parameters: (_) @scope))
+  (pointer_declarator declarator: (pointer_declarator declarator: (function_declarator parameters: (_) @scope)))
+  (reference_declarator (function_declarator parameters: (_) @scope))
+  (init_declarator declarator: (function_declarator parameters: (_) @scope))
+  (init_declarator declarator: (pointer_declarator declarator: (function_declarator parameters: (_) @scope)))
+])
+(field_declaration declarator: [
+  (function_declarator parameters: (_) @scope)
+  (pointer_declarator declarator: (function_declarator parameters: (_) @scope))
+  (pointer_declarator declarator: (pointer_declarator declarator: (function_declarator parameters: (_) @scope)))
+  (reference_declarator (function_declarator parameters: (_) @scope))
+])
+(parameter_declaration declarator: [
+  (function_declarator parameters: (_) @scope)
+  (pointer_declarator declarator: (function_declarator parameters: (_) @scope))
+  (pointer_declarator declarator: (pointer_declarator declarator: (function_declarator parameters: (_) @scope)))
+  (reference_declarator (function_declarator parameters: (_) @scope))
+])
+(optional_parameter_declaration declarator: [
+  (function_declarator parameters: (_) @scope)
+  (pointer_declarator declarator: (function_declarator parameters: (_) @scope))
+  (pointer_declarator declarator: (pointer_declarator declarator: (function_declarator parameters: (_) @scope)))
+  (reference_declarator (function_declarator parameters: (_) @scope))
+])
+; `Rows rows(count * limit);` in a function looks like a prototype, but can use `limit`.
+([(compound_statement (declaration declarator: [
+  (function_declarator parameters: (parameter_list (parameter_declaration declarator: [(pointer_declarator declarator: (identifier) @use) (reference_declarator (identifier) @use)])))
+  (reference_declarator (function_declarator parameters: (parameter_list (parameter_declaration declarator: [(pointer_declarator declarator: (identifier) @use) (reference_declarator (identifier) @use)]))))
+]))])
+(parameter_declaration (ERROR) declarator: [(identifier) @use (function_declarator declarator: (identifier) @use)])
+; `for (auto items : items)` and `[size = size](int size) { … }`
+(for_range_loop right: (_) @outside)
+(lambda_expression captures: (_) @outside)
 
+; A macro can have the name of a variable: `min = min(a, b)`.
 (call_expression function: [
-  (identifier) @call
-  (template_function name: (identifier) @call)
+  (identifier) @call.member
+  (template_function name: (identifier) @call.member)
   (field_expression field: [(field_identifier) @call.member (template_method name: (field_identifier) @call.member)])
   (qualified_identifier name: [(identifier) @call.member (template_function name: (identifier) @call.member)])
   (qualified_identifier name: (qualified_identifier name: [(identifier) @call.member (template_function name: (identifier) @call.member)]))
@@ -102,4 +152,15 @@
 (field_identifier) @other.member
 (preproc_ifdef name: (identifier) @other.member)
 (preproc_defined (identifier) @other.member)
+(preproc_if condition: (identifier) @other.member)
+((preproc_call directive: (preproc_directive) @_undef argument: (preproc_arg) @other.member) (#match? @_undef "undef"))
+(qualified_identifier name: (identifier) @other.member)
+; `container_of(work, struct job, work)`: no function has a type as an argument, so this can be a field.
+(argument_list (ERROR)) @doubt
+((argument_list (call_expression function: (identifier) @_typeof)) @doubt (#any-of? @_typeof "typeof" "__typeof__" "__typeof" "typeof_member"))
+; `list_for_each_entry(node, head, node)`, and with `&list, list`: twice the same name.
+((call_expression function: (identifier) @_each arguments: (argument_list [(identifier) @_same (pointer_expression argument: (identifier) @_same)] (identifier) @other.member .))
+  (#match? @_each "each|entry") (#eq? @_same @other.member))
+(ERROR) @doubt
+((identifier) @ignore (#any-of? @ignore "struct" "union" "enum"))
 (identifier) @other

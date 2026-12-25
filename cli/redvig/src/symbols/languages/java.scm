@@ -1,8 +1,10 @@
 ; Java. What the captures mean is in specs/cli/symbols.md, § A language.
 ; Of two patterns that name the same node, the first one counts.
 
-(package_declaration [(scoped_identifier) (identifier)] @package) @skip
-(import_declaration [(scoped_identifier name: (identifier) @import.member) (identifier) @import.member] @path) @skip
+(package_declaration [(scoped_identifier) (identifier)] @package @skip)
+(import_declaration [(scoped_identifier name: (identifier) @import.member) (identifier) @import.member] @path) @parts
+; The class in front of a static member.
+(import_declaration "static" (scoped_identifier scope: [(scoped_identifier name: (identifier) @import.member) (identifier) @import.member]) . ";")
 (import_declaration "static" @static)
 (import_declaration (asterisk) @wildcard)
 
@@ -34,7 +36,14 @@
   (try_with_resources_statement)
   (switch_block_statement_group)
   (switch_rule)
+  (if_statement)
+  (while_statement)
+  (ternary_expression)
+  ; Not for variables: a field hides a parameter around its class.
+  (class_body)
 ] @scope
+(ternary_expression alternative: (_) @outside)
+(enhanced_for_statement value: (_) @outside)
 (formal_parameter name: (identifier) @local)
 (spread_parameter (variable_declarator name: (identifier) @local))
 (catch_formal_parameter name: (identifier) @local)
@@ -47,16 +56,23 @@
 (type_pattern (identifier) @local)
 (record_pattern_component (identifier) @local)
 
-(superclass [(type_identifier) @inherit (generic_type (type_identifier) @inherit)])
-(type_list [(type_identifier) @inherit (generic_type (type_identifier) @inherit)])
+(superclass [(type_identifier) @inherit.member (generic_type (type_identifier) @inherit.member)])
+(type_list [(type_identifier) @inherit.member (generic_type (type_identifier) @inherit.member)])
 (method_invocation name: (identifier) @call.member)
 (method_reference (_) (identifier) @call.member .)
 (object_creation_expression type: [(type_identifier) @call.member (generic_type (type_identifier) @call.member)])
 (annotation name: (identifier) @type.member)
 (marker_annotation name: (identifier) @type.member)
+(annotation name: (scoped_identifier name: (identifier) @type.member))
+(marker_annotation name: (scoped_identifier name: (identifier) @type.member))
+(element_value_pair key: (identifier) @other.member)
 (type_identifier) @type.member
 (field_access field: (identifier) @other.member)
 (labeled_statement . (identifier) @ignore)
 (break_statement (identifier) @ignore)
 (continue_statement (identifier) @ignore)
+(ERROR) @doubt
 (identifier) @other
+
+; What each import makes a name mean.
+(import_declaration (scoped_identifier scope: (_) @bind.from name: (identifier) @bind.item) . ";") @bind

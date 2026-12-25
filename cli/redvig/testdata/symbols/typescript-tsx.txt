@@ -11,6 +11,8 @@ import ./shop
 5 other React in "View"
 5 type FC in "View"
 5 type Props in "View"
+5 other shop in "View"
+5 other onOpen in "View"
 6 call useState in "View"
 7 other Item in "View"
 7 other List in "View"

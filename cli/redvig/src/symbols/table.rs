@@ -18,6 +18,7 @@
 //! of the text; an `end` is the place after the last record, and the previous
 //! record has the first. Offsets are bytes in the source file.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io;
 use std::ops::Range;
@@ -99,7 +100,7 @@ kinds! {
 
 kinds! {
     /// How a name is used.
-    RefKind { Call = "call", Type = "type", Inherit = "inherit", Import = "import", Other = "other" }
+    RefKind { Call = "call", Type = "type", Inherit = "inherit", Import = "import", Other = "other", Path = "path" }
 }
 
 impl Kind {
@@ -113,7 +114,7 @@ impl Kind {
 
 /// Collects the files of a table, in order.
 pub struct Builder<'a> {
-    names: HashMap<&'a [u8], u32>,
+    names: HashMap<Cow<'a, [u8]>, u32>,
     /// The records, with names numbered as they came.
     words: [Vec<u32>; 6],
     /// Name, and the two words.
@@ -125,9 +126,9 @@ impl<'a> Builder<'a> {
         Builder { names: HashMap::new(), words: Default::default(), refs: Vec::new() }
     }
 
-    fn name(&mut self, text: &'a [u8]) -> u32 {
+    fn name(&mut self, text: impl Into<Cow<'a, [u8]>>) -> u32 {
         let next = self.names.len() as u32;
-        *self.names.entry(text).or_insert(next)
+        *self.names.entry(text.into()).or_insert(next)
     }
 
     /// Adds a file. `language` is `None` for one that is no source file, and
@@ -143,7 +144,11 @@ impl<'a> Builder<'a> {
             for d in &p.decls {
                 let name = self.name(&text[d.name.clone()]);
                 let parent = match &d.owner {
-                    Some(owner) => OWNER | self.name(&text[owner.clone()]),
+                    // With all that is around it: `acme::shop::Till` for `void Till::ring()` in a namespace.
+                    Some(owner) => match p.around(text, d) {
+                        all if all.len() > 1 => OWNER | self.name(all.join(&b"::"[..])),
+                        _ => OWNER | self.name(&text[owner.clone()]),
+                    },
                     None if d.parent == NONE => NONE,
                     None => first + d.parent,
                 };
@@ -171,7 +176,7 @@ impl<'a> Builder<'a> {
     }
 
     pub fn encode(mut self) -> Vec<u8> {
-        let mut sorted: Vec<(&[u8], u32)> = self.names.iter().map(|(t, n)| (*t, *n)).collect();
+        let mut sorted: Vec<(&[u8], u32)> = self.names.iter().map(|(t, n)| (&t[..], *n)).collect();
         sorted.sort_unstable();
         let mut place = vec![0; sorted.len()];
         sorted.iter().enumerate().for_each(|(new, (_, old))| place[*old as usize] = new as u32);
@@ -474,8 +479,40 @@ impl Table {
     }
 }
 
+/// A pattern whose anchors are the ends of a line, and so of a name, however they are written: `\A`, or `^` after `(?-m)`.
+fn anchored(pattern: &str) -> Option<String> {
+    use regex_syntax::ast::{self, Ast, AssertionKind};
+    #[derive(Default)]
+    struct Anchors(Vec<(Range<usize>, &'static str)>);
+    impl ast::Visitor for Anchors {
+        type Output = Self;
+        type Err = ();
+        fn finish(self) -> Result<Self, ()> {
+            Ok(self)
+        }
+        fn visit_pre(&mut self, ast: &Ast) -> Result<(), ()> {
+            if let Ast::Assertion(a) = ast {
+                let line = match a.kind {
+                    AssertionKind::StartText | AssertionKind::StartLine => "(?m:^)",
+                    AssertionKind::EndText | AssertionKind::EndLine => "(?m:$)",
+                    _ => return Ok(()),
+                };
+                self.0.push((a.span.start.offset..a.span.end.offset, line));
+            }
+            Ok(())
+        }
+    }
+    let tree = ast::parse::Parser::new().parse(pattern).ok()?;
+    let anchors = ast::visit(&tree, Anchors::default()).ok()?.0;
+    let mut out = pattern.to_string();
+    anchors.into_iter().rev().for_each(|(at, line)| out.replace_range(at, line));
+    Some(out)
+}
+
 /// A matcher for `Table::matching`: `^` and `$` are the ends of a name.
 pub fn matcher(pattern: &str, ignore_case: bool) -> Result<RegexMatcher, String> {
+    // An error is about the pattern as it was given.
+    let pattern = &anchored(pattern).unwrap_or_else(|| pattern.into());
     let mut builder = RegexMatcherBuilder::new();
     builder.case_insensitive(ignore_case).multi_line(true).line_terminator(Some(b'\n'));
     builder.build(pattern).map_err(|e| e.to_string())
@@ -509,7 +546,7 @@ mod tests {
         b.file(Some(1), text.as_bytes(), Extractor::default().parse(1, text.as_bytes()).as_ref());
         let t = Table::from_memory(b.encode()).unwrap();
         assert!(t.runs().len() > 2);
-        for pattern in ["", "^v1", "99$", "^Ax12$", "x.*7", "$", "^", "[^v]9", "b_|Z", "none", "(?i)^zZX5", "\\bv10\\b", "\\s"] {
+        for pattern in ["", "^v1", "99$", "^Ax12$", "x.*7", "$", "^", "[^v]9", "b_|Z", "none", r"\Av1", r"99\z", r"\AAx12\z", "(?-m)^v1", "(?-m:99$)", r"(?x) \A v1", r"[\^$]|\^", r"(?s)\Av.*\z", "(?i)^zZX5", "\\bv10\\b", "\\s"] {
             let lines = matcher(pattern, false).unwrap();
             let one = grep_regex::RegexMatcher::new(pattern).unwrap();
             let expected: Vec<usize> = (0..t.names()).filter(|n| one.is_match(t.name(*n)).unwrap()).collect();

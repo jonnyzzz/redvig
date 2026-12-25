@@ -10,9 +10,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use ignore::{IncrementalIgnore, WalkBuilder, WalkState};
 use rayon::prelude::*;
 
-use super::manifest::{self, BINARY, Data, DirRecord, FileRecord, LINK, LIVE, RACY, SHOWN, ShardRecord, Stat, order};
+use super::manifest::{self, BINARY, Data, DirRecord, FileRecord, LINK, LIVE, RACY, SHOWN, SPECIAL, ShardRecord, Stat, order};
 use super::shard::{Builder, CHUNK, SHARD, Trigrams};
-use super::{Index, SYMBOLS, bytes_path, join, path_bytes, shard_name, signature, stat};
+use super::{Index, SYMBOLS, bytes_path, join, kind, open_regular, path_bytes, rules_in, shard_name, signature, stat};
 
 /// Larger files are searched on disk.
 const MAX_STORED: u64 = 64 * 1024 * 1024;
@@ -26,7 +26,7 @@ pub fn walk_builder(path: &Path) -> WalkBuilder {
     b
 }
 
-/// Path, state, and flags: `RACY`, and `LINK` for a symbolic link.
+/// Path, state, and flags: `RACY`, and what `kind` gives.
 type Found = (Vec<u8>, Stat, u32);
 
 pub struct Walk {
@@ -65,8 +65,8 @@ pub fn walk(root: &Path, from: &Path) -> Walk {
                 let racy = if is_racy(&s) { RACY } else { 0 };
                 if meta.is_dir() {
                     local.0.dirs.push((rel, s, racy));
-                } else if meta.is_file() || meta.is_symlink() {
-                    local.0.files.push((rel, s, racy | if meta.is_symlink() { LINK } else { 0 }));
+                } else {
+                    local.0.files.push((rel, s, racy | kind(&meta)));
                 }
             }
             WalkState::Continue
@@ -107,8 +107,13 @@ enum Plan {
 /// Writes a new index into `store` and returns the name of its manifest. The
 /// caller holds the lock.
 pub fn build(root: &Path, store: &Path, old: Option<&Index>) -> io::Result<String> {
-    let signature = signature(root);
+    let before = signature(root, &[]);
     let Walk { mut dirs, mut files } = walk(root, root);
+    let hidden = |path: &Vec<u8>| files.binary_search_by(|f| order(&f.0, path)).is_err();
+    let rules: Vec<Vec<u8>> = dirs.par_iter().with_min_len(64).flat_map_iter(|d| rules_in(root, &d.0)).filter(hidden).collect();
+    // A change during the walk must not be taken for the state that it saw.
+    let recent = rules.iter().any(|r| fs::metadata(join(root, r)).is_ok_and(|m| is_racy(&stat(&m))));
+    let signature = if recent { before } else { signature(root, &rules) };
     let mut shown = Shown::new(root);
     dirs.iter_mut().for_each(|d| d.2 |= shown.flag(&d.0, true));
     files.iter_mut().for_each(|f| f.2 |= shown.flag(&f.0, false));
@@ -168,7 +173,7 @@ pub fn build(root: &Path, store: &Path, old: Option<&Index>) -> io::Result<Strin
         .collect();
 
     let name = format!("{:016x}.manifest", new_id());
-    let data = Data { signature, dirs: &dir_records, files: &records, chunks: &chunks, shards: &shards };
+    let data = Data { signature, dirs: &dir_records, files: &records, chunks: &chunks, shards: &shards, rules: &rules };
     fs::write(store.join(&name), manifest::encode(&data))?;
     let tmp = store.join("current.new");
     fs::write(&tmp, &name)?;
@@ -187,7 +192,7 @@ fn reusable(old: Option<&Index>, files: &[Found]) -> Vec<Option<u32>> {
         .map(|(path, stat, found)| {
             let i = m.find_file(path)?;
             let flags = m.flags(i);
-            let same = flags & (RACY | LIVE) == 0 && m.stat(i) == *stat && (flags ^ found) & LINK == 0;
+            let same = flags & (RACY | LIVE) == 0 && m.stat(i) == *stat && (flags ^ found) & (LINK | SPECIAL) == 0;
             same.then_some(i as u32)
         })
         .collect()
@@ -301,7 +306,7 @@ fn write(
 }
 
 fn read(path: &Path, to: &mut Vec<u8>) -> io::Result<()> {
-    io::Read::read_to_end(&mut fs::File::open(path)?, to).map(|_| ())
+    io::Read::read_to_end(&mut open_regular(path)?, to).map(|_| ())
 }
 
 /// The text of a file with a UTF-16 byte order mark; the searcher decodes such

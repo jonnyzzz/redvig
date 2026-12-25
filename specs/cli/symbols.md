@@ -2,7 +2,7 @@
 
 `rg` finds text. An agent also asks: what does this file declare, where is this name declared, who uses it, and
 what is in this package. Five commands answer that from the syntax, for Java, C, Go, Python, JavaScript, TypeScript,
-Rust, and C++:
+Rust, C++, and Kotlin. `-t` takes the names of `rg -t` too: `ts` is `.ts` and `.tsx`, and `js` is `.js` and `.jsx`.
 
 | Command | Answer |
 |---|---|
@@ -26,7 +26,7 @@ tree-sitter knows the syntax and no types. So:
 
 From a place in a file, `def` sorts by this reason:
 
-| Reason | Java | C, C++ | Go | Python, JavaScript, TypeScript, Rust |
+| Reason | Java, Kotlin | C, C++ | Go | Python, JavaScript, TypeScript, Rust |
 |---|---|---|---|---|
 | `[same file]` | the file itself | the file itself | the file itself | the file itself |
 | `[imported]` | the class is imported by name, or it is a member of such a class | the header is included, or it is the definition of what an included header declares | the directory is imported | the file is imported |
@@ -35,7 +35,8 @@ From a place in a file, `def` sorts by this reason:
 | `[elsewhere]` | | also a header that another header includes | | also what an imported file passes on |
 | `[private there]` | `private` in another file | `static` in another `.c` file | a small first letter, in another directory | |
 
-- Candidates are of the language of the place. JavaScript and TypeScript use each other, and so do C and C++.
+- Candidates are of the language of the place. JavaScript and TypeScript use each other, and so do C and C++, and
+  Java and Kotlin. A Java `import static a.ShopKt.close` leads to the function `close` of the Kotlin package `a`.
 
 - A place on a parameter or a local variable gives that variable, and the line where its scope ends.
 - For a call, only what can be called is shown, and for a type only types, unless no declaration of the name fits.
@@ -59,13 +60,26 @@ From a place in a file, `def` sorts by this reason:
     names that are imported by a relative path lead to the right file alone, and one also to a second imported file.
 - At most 20 candidates are shown for a place; the first line has the full number.
 
+## What an import says
+
+`def FILE:LINE:COL` first reads what the imports of the file say about the name:
+
+- `import { real as nick }` leads from `nick` to the declarations of `real`, and the first line says so. The same in Python and Rust.
+- The name before it decides in `labels.Set`, `store.open`, and `daemon::make`, where that name is an import.
+- A declaration in the module that the import names comes first. Any other one is never `[imported]`.
+- When no declaration is found there, the first line says `no declaration of Status found in crate::report, which is imported
+  here`, and what follows are others by that name. This happens with what a macro declares, and with a library that is not in the
+  repository.
+
+In C++, a name has its namespaces, also in a definition outside of its class: `acme.shop.Till.ring`. `def` takes `::` and `.`.
+
 ## Packages
 
 `package NAME` and `-p PACKAGE` take each name that a package has:
 
 | Language | Names |
 |---|---|
-| Java | the declared one |
+| Java, Kotlin | the declared one |
 | Go | the import path, from the nearest `go.mod` above the file or below `vendor`; the directory; the declared name |
 | Python | the dotted name `a.b`, from the chain of directories with an `__init__.py`; the directory |
 | Rust | the module `tokio::sync::mutex`: the crate from the nearest `Cargo.toml`, the rest from the path; the directory |
@@ -98,8 +112,37 @@ There is no short `-g`: in `rg` that is a filter for files. Brackets and braces 
 no package that the syntax shows, so `refs` takes no pattern for qualified names. In C, the qualified name of a
 field has its struct, and no directory; use `-p` for that.
 
-All forms become one regex, which runs over the table of names. For a glob with a dot, the names that fit its
+`^`, `$`, `\A`, and `\z` are the ends of a name. All forms become one regex, which runs over the table of names. For a glob with a dot, the names that fit its
 last part are taken first. A regex for qualified names looks at each declaration.
+
+## Local variables
+
+`refs` leaves out the uses of a local variable or a parameter: they are of no use to other files. A name is a local only
+where the syntax allows nothing else. Where it leaves a doubt, the name is a use and is shown.
+
+- The innermost scope that declares the name decides. `global x` and `nonlocal x` in Python, `extern int x;` in a C
+  function, and an import or a function declaration inside of a function say that the name is no local there.
+- A name is not yet a local where its value is computed: `size := size()`, `let size = size();`, `for (Item items : items)`,
+  the default value and the type of a Python parameter, the first `in` of a comprehension.
+- A field, a type, a module, and what stands before `::` in Rust are never locals, and neither is a called name in C, which
+  can be a macro. The short forms `{ size }` in JavaScript and `Job { size }` in Rust use the field as well.
+- In C++, a variable in the condition of an `if` is of that `if`, `for (auto items : items)` and `[size = size]` read the outer
+  name, and `a::size` is never a local.
+- `var` in JavaScript is of the function, or without one of the file.
+- Where the parser found an error, no name is a local. So is the last name in `container_of(work, struct job, work)`: no
+  C function takes a type as an argument, and `typeof(*job)` is one. The same holds for a last argument that repeats an
+  earlier one in a macro such as `list_for_each_entry(job, list, list)`.
+
+In Kotlin, the parameters of a class without `val` or `var` are no declarations, and the uses of their names are shown.
+
+Not known: a field that a class inside of a function inherits, when a variable of that function has its name.
+
+## Import paths
+
+Each part of the path of an import is a use: in `import a.Outer.Inner;` the syntax does not tell whether `Outer` is a
+package or a class. These uses have the kind `path` and come after all others, since a part such as `org` is in most files.
+The last name has the kind `import`, and so has the class in a Java `import static`. In Go, the last part of the path counts, and
+in JavaScript and C none does, since they name files.
 
 ## Not found
 
@@ -107,15 +150,18 @@ last part are taken first. A regex for qualified names looks at each declaration
   `DEVICE_ATTR_RO(...)`. For the parser these are calls.
 - Python fields that only `self.name = ...` declares; JavaScript properties that are no functions. Their uses are found.
 - The names in a Rust format string, as in `"{name}"`.
-- C++: conversions such as `operator bool`, and that a member is private. The qualified name of `void Shop::open()` that
-  is defined outside of its class has no namespace: `Shop.open`.
+- Python takes `é` as one letter and `é` as a letter with an accent for the same name; here they are two.
+- Kotlin: the type that a call or a property has without naming it. A label is found by `return@name`, and `this@Name` is a use of
+  the type. The uses in a `get()` or `set(value)` on a line of its own belong to the class around the property.
+- `await using x = ...` in TypeScript and JavaScript: `x` is shown as a use, and not known as a variable.
+- C++: conversions such as `operator bool`, and that a member is private. `package` and `-p` know directories, not namespaces;
+  a namespace is in the qualified name: `symbols --glob 'acme.shop.**'`.
 - Go files with `new(expression)`: the grammar does not know it yet and skips a part. In Kubernetes that is 257 of
   18,390 files.
 - What the parser skips in a file with an error. Half of the C files of Linux have one, nearly always a macro that is
   no C by itself; the parser goes on behind it. `outline` says so.
 - Anything in a file over 2 MB, a binary one, or one that the parser cannot handle in time. When nothing is
   found, the answer has the number of such files.
-- `.h` files are read as C, also those of C++.
 
 ## Files
 
@@ -185,10 +231,18 @@ The captures of a query:
 | `@name.<kind>` | the name of a declaration, and its kind |
 | `@body`, `@annotation` | not part of the signature |
 | `@private` | other files, or in Go other packages, cannot name it. On the name itself, it is for that name alone |
-| `@owner` | the type that a declaration outside of it belongs to |
+| `@owner`, `@owners` | the type that a declaration outside of it belongs to, and `a::b::c`, the names around `c` |
 | `@top` | a declaration that is never local |
 | `@scope`, `@param`, `@local` | where local names end; a parameter; the name of a local. In a `@scope.whole` a name counts from the beginning |
-| `@package`, `@path`, `@static`, `@wildcard` | the package, and the parts of an import |
+| `@after`, `@outside` | a local that is declared in it counts only after it; a part of a scope where its names do not count |
+| `@assigned` | a pattern that is assigned to: its names are uses |
+| `@members` | the body of a type: a scope, but its names are declarations and no locals |
+| `@global`, `@nonlocal` | the name is not of this scope, but of the file, or of the scope around it |
+| `@hoisted`, `@function` | locals that are declared in it count in the whole `@function` |
+| `@doubt`, `@use` | no name in it is a local; a use, whatever else the name is |
+| `@bind`, `@bind.from`, `@bind.item`, `@bind.name` | an import of one name, its module, the name there, and the name here. `@bind.path` is the first two, as in `a.b.C` |
+| `@parts`, `@part` | the path of an import, and a part of one |
+| `@package`, `@path`, `@static`, `@wildcard` | the package, and the parts of an import. The last part of a `@path.member` is a name |
 | `@call`, `@type`, `@inherit`, `@import`, `@other` | a reference. With `.member` it is never a local variable |
 | `@skip`, `@ignore` | nothing inside counts; this name does not count |
 | `@_...` | only for a predicate |
@@ -233,9 +287,9 @@ were added, to within the noise of the measurement.
 | All of these | 5.12 MB | 5.96 MB |
 
 Each further grammar, compiled alone for macOS arm64 with `-Os`: Go 0.21 MB, JavaScript 0.41 MB, Python 0.45 MB,
-Rust 1.11 MB. The first three take the macOS binary from 5.15 to 6.29 MB, and Rust to 7.45 MB.
-TypeScript is two grammars, for `.ts` and `.tsx`: 2.85 MB, and a binary of 10.32 MB. C++ takes
-3.44 MB, and the binary 13.79 MB. A parser table packs to about a
+Rust 1.11 MB. The first three take the macOS binary from 5.15 to 6.29 MB, and Rust to 7.48 MB.
+TypeScript is two grammars, for `.ts` and `.tsx`: 2.85 MB, and a binary of 10.37 MB. C++ takes
+3.44 MB, and the binary 13.84 MB. A parser table packs to about a
 tenth in the download.
 The start of redvig and `rg` take the same time with the larger binary.
 

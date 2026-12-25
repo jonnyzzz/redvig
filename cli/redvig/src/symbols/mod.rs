@@ -137,7 +137,7 @@ fn disk_part(root: &Path, paths: Vec<(Vec<u8>, u64)>, stop: Stop) -> io::Result<
                 return None;
             }
             let small = size <= MAX_SIZE as u64;
-            let text = if !small || stop() { Vec::new() } else { fs::read(join(root, &path)).ok()? };
+            let text = if !small || stop() { Vec::new() } else { index::read_regular(&join(root, &path)).ok()? };
             Some((path, text, small))
         })
         .collect();
@@ -276,7 +276,9 @@ impl Part {
             inner = self.table.decl(i);
             out.push(self.table.name(inner.name as usize));
         }
-        out.extend(inner.owner.map(|name| self.table.name(name)));
+        if let Some(owner) = inner.owner {
+            out.extend(extract::names(self.table.name(owner)).into_iter().rev());
+        }
         out.reverse();
         out
     }
