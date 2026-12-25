@@ -343,6 +343,8 @@ fn parts(name: &str) -> Vec<&str> {
 
 /// All declarations with this name.
 fn declarations(symbols: &Symbols, name: &str) -> Vec<Found> {
+    // `acme::shop::Till`, as C++ and Rust write it.
+    let name = &name.replace("::", ".");
     let wanted = parts(name);
     let last = wanted.last().copied().unwrap_or_default();
     let mut out = Vec::new();
@@ -412,7 +414,7 @@ fn target(cx: &Context, arg: &str) -> Answer<(Repository, Target)> {
         }
     });
     let Some((file, line, column)) = place else {
-        if arg.is_empty() || arg.contains(['/', ' ', ':']) {
+        if arg.is_empty() || arg.replace("::", ".").contains(['/', ' ', ':']) {
             return Err(format!("{arg:?} is neither a name nor FILE:LINE:COL"));
         }
         return Ok((Repository::around(cx, &cx.cwd), Target::Name(arg.into())));
@@ -496,15 +498,7 @@ fn rank(symbols: &Symbols, place: &Place, found: &Found) -> usize {
             let imported = place.parsed.imports.iter().any(|i| text(&i.path) == name);
             return if imported { 1 } else if same_dir { 2 } else { 4 };
         }
-        let imported = if LANGUAGES[place.language].naming == Naming::Cargo {
-            let (own, root) = rust_module(symbols.package_at(place.language, &place.path).name, &place.path);
-            let (wanted, _) = rust_module(symbols.package(found.part, found.file).and_then(|p| p.name), &path);
-            imports.map(|i| text(&i.path)).any(|import| reaches_rust(import, (&own, root), &wanted, &found.chain[0]))
-        } else {
-            let npm = if LANGUAGES[place.language].naming == Naming::Npm { symbols.npm(&path) } else { None };
-            let in_package = |import: &[u8]| npm.as_ref().is_some_and(|(name, below)| reaches_npm(import, name, below));
-            imports.map(|i| text(&i.path)).any(|import| in_package(import) || reaches(style, import, &place.path, &path))
-        };
+        let imported = imports.map(|i| text(&i.path)).any(|import| imports_file(symbols, place, found, import));
         return if imported { 1 } else if same_dir { 2 } else { 4 };
     }
     // The type that stands in its own file, and what an import can name in it.
@@ -521,6 +515,124 @@ fn rank(symbols: &Symbols, place: &Place, found: &Found) -> usize {
     } else {
         4
     }
+}
+
+/// Whether an import of the file at this place can mean what the file of `found` declares. Not for Java.
+fn imports_file(symbols: &Symbols, place: &Place, found: &Found, import: &[u8]) -> bool {
+    let path = symbols.parts[found.part].path(found.file);
+    let name = || symbols.package(found.part, found.file).and_then(|p| p.name);
+    match LANGUAGES[place.language].naming {
+        Naming::Cargo => {
+            let (own, root) = rust_module(symbols.package_at(place.language, &place.path).name, &place.path);
+            reaches_rust(import, (&own, root), &rust_module(name(), &path).0, &found.chain[0])
+        }
+        Naming::Npm if symbols.npm(&path).is_some_and(|(name, below)| reaches_npm(import, &name, &below)) => true,
+        // With a `go.mod`, or in `vendor`, the import path is known.
+        Naming::GoMod if name().is_some() => name().is_some_and(|name| import == name),
+        _ => reaches(LANGUAGES[place.language].imports, import, &place.path, &path),
+    }
+}
+
+/// What the imports of a file say about a name in it.
+struct Bound {
+    /// The module, or the package.
+    from: String,
+    /// What the name is called there; `None` when it is the module.
+    item: Option<String>,
+    /// `item` can be a member of this name, or be in a module of this name: `Shop.open`.
+    of: Option<String>,
+}
+
+impl Bound {
+    fn names(&self, symbols: &Symbols, place: &Place, found: &Found) -> bool {
+        let Some(item) = &self.item else { return false };
+        let reaches = |from: &str| imports_file(symbols, place, found, from.as_bytes());
+        let language = &LANGUAGES[place.language];
+        let top = found.chain.len() == 1 && found.decl.kind != Kind::Field;
+        if found.chain.last() != Some(item) {
+            return false;
+        }
+        if language.imports == Imports::Packages {
+            return format!("{}.{}", found.package, found.chain.join(".")) == format!("{}.{item}", self.from);
+        }
+        let Some(of) = &self.of else {
+            // `use Status::Done` names a member of a type.
+            let member = language.naming == Naming::Cargo && found.chain.len() == 2 && self.from.ends_with(&format!("::{}", found.chain[0]));
+            return if member { reaches(&self.from) } else { top && reaches(&self.from) };
+        };
+        let separator = separator(language);
+        let from = self.from.trim_end_matches('.');
+        let module = if from.is_empty() { format!("{}{of}", self.from) } else { format!("{from}{separator}{of}") };
+        (found.chain[0] == *of && found.chain.len() > 1 && reaches(&self.from)) || (top && separator != "/" && reaches(&module))
+    }
+}
+
+/// Between a module and what is in it. In JavaScript, a path is no name.
+fn separator(language: &languages::Language) -> &'static str {
+    match language.naming {
+        Naming::Cargo => "::",
+        Naming::Npm | Naming::GoMod => "/",
+        _ => ".",
+    }
+}
+
+/// What the name at a place means by the imports; empty where they say nothing about it.
+fn bound(place: &Place) -> Vec<Bound> {
+    let language = &LANGUAGES[place.language];
+    let text = |r: &Range<usize>| show_bytes(&place.text[r.clone()]);
+    let name = &place.name;
+    let from = |b: &crate::symbols::extract::Binding| b.from.iter().map(text).collect::<Vec<_>>().join(separator(language));
+    let here = |b: &crate::symbols::extract::Binding| Bound { from: from(b), item: b.item.as_ref().map(text), of: None };
+    let all = &place.parsed.bindings;
+    if let Some(b) = all.iter().find(|b| b.item.as_ref() == Some(name) || (b.name.start <= name.start && name.end <= b.name.end)) {
+        return vec![here(b)];
+    }
+    let dot = if language.naming == Naming::Cargo { "::" } else { "." };
+    let before = |end: usize| place.text[..end].trim_ascii_end();
+    // The names before it: `a.b` in `a.b.name`.
+    let mut start = name.start;
+    while let Some(rest) = before(start).strip_suffix(dot.as_bytes()) {
+        let rest = rest.trim_ascii_end();
+        let word = rest.iter().rev().take_while(|b| b.is_ascii_alphanumeric() || **b == b'_' || **b == b'$' || **b >= 0x80).count();
+        if word == 0 {
+            return vec![];
+        }
+        start = rest.len() - word;
+    }
+    // `go/labels` is `labels`, and so is `go/labels/v2`.
+    let called = |b: &crate::symbols::extract::Binding| {
+        let name = text(&b.name);
+        let mut parts = name.rsplit('/');
+        let last = parts.next().unwrap_or_default();
+        let version = last.len() > 1 && last.starts_with('v') && last[1..].bytes().all(|b| b.is_ascii_digit());
+        parts.next().filter(|_| version).unwrap_or(last).to_string()
+    };
+    if start == name.start {
+        // `f(name=1)` and `{ name: 1 }` name something else.
+        let after = place.text[name.end..].trim_ascii_start();
+        let key = match language.naming {
+            Naming::InitFiles => after.starts_with(b"=") && !after.starts_with(b"=="),
+            _ => after.starts_with(b":") && !after.starts_with(b"::"),
+        };
+        if key && [&b"("[..], b",", b"{"].iter().any(|b| before(start).ends_with(b)) {
+            return vec![];
+        }
+        return all.iter().filter(|b| called(b) == text(name)).map(here).collect();
+    }
+    if language.imports == Imports::Packages {
+        return vec![];
+    }
+    let chain: String = text(&(start..before(name.start).len() - dot.len())).split_whitespace().collect();
+    let local = |l: &crate::symbols::extract::Local| l.scope.contains(&start) && text(&l.name) == chain;
+    if place.kind != Some(RefKind::Type) && place.parsed.locals.iter().any(local) {
+        return vec![];
+    }
+    let item = Some(text(name));
+    let mut out: Vec<Bound> = all.iter().filter(|b| called(b) == chain).map(|b| Bound { from: from(b), item: item.clone(), of: b.item.as_ref().map(text) }).collect();
+    if out.is_empty() && language.naming == Naming::Cargo && ["crate", "self", "super"].contains(&chain.split("::").next().unwrap_or_default()) {
+        out.push(Bound { from: chain, item, of: None });
+    }
+    out
 }
 
 /// `use a::b::C` in the module `own`: the module `a::b::C`, or the item `C` of the module `a::b`; `item` is what
@@ -633,14 +745,34 @@ fn normal(path: &[u8]) -> Vec<u8> {
     out.join(&b'/')
 }
 
-/// The candidates for a place, the nearest first.
-fn candidates(symbols: &Symbols, place: &Place) -> Vec<(usize, Found)> {
-    let mut all: Vec<(usize, Found)> =
-        declarations(symbols, &place.name())
-            .into_iter()
-            .filter(|f| symbols.parts[f.part].table.file(f.file).language.is_some_and(|l| LANGUAGES[l].goes_with(&LANGUAGES[place.language])))
-            .map(|f| (rank(symbols, place, &f), f))
-            .collect();
+/// The candidates for a place, the nearest first. With them, what an import says about the name and no candidate fits.
+fn candidates(symbols: &Symbols, place: &Place, bound: &[Bound]) -> (Vec<(usize, Found)>, bool) {
+    // `real` in `import { real as nick }`, and what this file itself calls `nick`.
+    let real = bound.iter().find_map(|b| b.item.clone()).unwrap_or_else(|| place.name());
+    let mut found = declarations(symbols, &real);
+    if real != place.name() {
+        found.extend(declarations(symbols, &place.name()).into_iter().filter(|f| symbols.parts[f.part].path(f.file) == place.path));
+    }
+    found.retain(|f| symbols.parts[f.part].table.file(f.file).language.is_some_and(|l| LANGUAGES[l].goes_with(&LANGUAGES[place.language])));
+    let mut all: Vec<(usize, Found)> = found.into_iter().map(|f| (rank(symbols, place, &f), f)).collect();
+    let named: Vec<bool> = all.iter().map(|(_, f)| bound.iter().any(|b| b.names(symbols, place, f))).collect();
+    // An import of a type says nothing about where its members are.
+    let decides = named.contains(&true) || bound.iter().any(|b| b.of.is_none());
+    if decides {
+        for ((rank, _), named) in all.iter_mut().zip(&named) {
+            match (*rank, named) {
+                (0, _) => {}
+                (_, true) => *rank = 1,
+                (1 | 3, false) => *rank = 4,
+                _ => {}
+            }
+        }
+        // `from m import close` cannot name a method.
+        if bound.iter().all(|b| b.of.is_none()) && matches!(LANGUAGES[place.language].imports, Imports::Modules) && LANGUAGES[place.language].naming != Naming::Cargo {
+            all.retain(|(rank, f)| *rank <= 1 || f.chain.len() == 1);
+        }
+    }
+    let contradicted = decides && !bound.is_empty() && !all.iter().any(|c| c.0 <= 1);
     // In C, `a->f` and `a.f` are fields, and `f` is none. In C++, `f` can be one of `this`.
     let cpp = LANGUAGES[place.language].name == "cpp";
     if LANGUAGES[place.language].imports == Imports::Files && place.kind.is_some_and(|k| k != RefKind::Type) {
@@ -652,7 +784,11 @@ fn candidates(symbols: &Symbols, place: &Place) -> Vec<(usize, Found)> {
         }
     }
     // The kind of the use narrows them, unless that leaves nothing.
-    let fits: fn(Kind) -> bool = match place.kind {
+    // In Go, `new(name)` takes a type or a value.
+    let name = place.text[..place.name.start].trim_ascii_end();
+    let call = name.iter().rposition(|b| !b.is_ascii_alphanumeric() && *b != b'_' && *b != b'.').map_or(&b""[..], |i| &name[..=i]);
+    let doubt = LANGUAGES[place.language].name == "go" && call.ends_with(b"new(");
+    let fits: fn(Kind) -> bool = match place.kind.filter(|_| !doubt) {
         Some(RefKind::Call) => |k| k.is_callable() || k.is_type() || k == Kind::Field,
         Some(RefKind::Type | RefKind::Inherit) => Kind::is_type,
         _ => |_| true,
@@ -670,7 +806,9 @@ fn candidates(symbols: &Symbols, place: &Place) -> Vec<(usize, Found)> {
     all.sort_by(|(a, f), (b, g)| {
         (a, bare(f)).cmp(&(b, bare(g))).then_with(|| order(&path(f), &path(g))).then(f.decl.name_start.cmp(&g.decl.name_start))
     });
-    all
+    // `cache.New`, or what is imported by name, before a `New` of this file.
+    all.sort_by_key(|(_, f)| !bound.iter().any(|b| b.names(symbols, place, f)));
+    (all, contradicted)
 }
 
 pub fn def(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String> {
@@ -691,6 +829,8 @@ pub fn def(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String
         io.out.line(line.as_bytes());
         return Ok(0);
     }
+    let bound = place.map_or_else(Vec::new, |p| bound(p));
+    let contradicted = std::cell::Cell::new(false);
     let (symbols, hits) = repo.ask(cx, io, |symbols| match &target {
         Target::Name(name) => {
             let mut found = declarations(symbols, name);
@@ -701,16 +841,27 @@ pub fn def(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String
             });
             found.iter().map(|f| f.hit(symbols, "")).collect::<Vec<_>>()
         }
-        Target::Place(place) => candidates(symbols, place).iter().map(|(r, f)| f.hit(symbols, RANKS[*r])).collect(),
+        Target::Place(place) => {
+            let (all, against) = candidates(symbols, place, &bound);
+            contradicted.set(against);
+            all.iter().map(|(r, f)| f.hit(symbols, RANKS[*r])).collect()
+        }
     })?;
-    let name = place.map_or_else(|| arg_name(&target), |p| p.name());
+    let here = place.map_or_else(|| arg_name(&target), |p| p.name());
+    let name = bound.iter().find_map(|b| b.item.clone()).unwrap_or_else(|| here.clone());
     if hits.is_empty() {
         return Ok(nothing(&symbols, &format!("def: no declaration of {name} in {}", repo.root.display()), io));
     }
     let shown = if place.is_some() { hits.len().min(MAX_CANDIDATES) } else { hits.len() };
     let order = if place.is_some() && hits.len() > 1 { ", the nearest first" } else { "" };
     let plural = if hits.len() == 1 { "" } else { "s" };
-    io.out.line(format!("{} candidate{plural} by the name {name}{order}", hits.len()).as_bytes());
+    let alias = if name == here { String::new() } else { format!(", which is {here} here") };
+    let head = match bound.first().filter(|_| contradicted.get()) {
+        Some(b) if b.item.is_none() => format!("{here} is the import {}; {} declaration{plural} elsewhere by this name", b.from, hits.len()),
+        Some(b) => format!("no declaration of {name} found in {}, which is imported here; {} other{plural} by this name", b.from, hits.len()),
+        None => format!("{} candidate{plural} by the name {name}{alias}{order}", hits.len()),
+    };
+    io.out.line(head.as_bytes());
     print(&repo, &symbols, &hits[..shown], io);
     if shown < hits.len() {
         io.out.line(format!("{} more: def {name}", hits.len() - shown).as_bytes());

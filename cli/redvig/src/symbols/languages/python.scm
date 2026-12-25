@@ -77,3 +77,10 @@
 (type (generic_type (identifier) @type))
 (ERROR) @doubt
 (identifier) @other
+
+; What each import makes a name mean.
+(import_from_statement module_name: (_) @bind.from) @bind
+(import_from_statement name: (dotted_name (identifier) @bind.item) @bind)
+(import_from_statement name: (aliased_import name: (dotted_name (identifier) @bind.item) alias: (identifier) @bind.name) @bind)
+(import_statement name: (dotted_name) @bind @bind.from @bind.name)
+(import_statement name: (aliased_import name: (dotted_name) @bind.from alias: (identifier) @bind.name) @bind)

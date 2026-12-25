@@ -34,7 +34,7 @@ pub struct Decl {
     pub flags: u32,
     /// An earlier declaration, or `NONE`.
     pub parent: u32,
-    /// The name of the type around it, where that is not a parent.
+    /// The name of the type around it, where that is not a parent, or the names of the namespaces: `a::b`.
     pub owner: Option<Range<usize>>,
     pub range: Range<usize>,
     /// Without annotations and body.
@@ -54,6 +54,14 @@ pub struct Import {
     pub is_static: bool,
 }
 
+/// What a name means by an import: `item` of the module `from`, or without one the module.
+pub struct Binding {
+    pub name: Range<usize>,
+    pub item: Option<Range<usize>>,
+    /// The parts of its path, as in `use a::{b::{c}}`.
+    pub from: Vec<Range<usize>>,
+}
+
 /// A parameter or a variable of a function.
 pub struct Local {
     pub name: Range<usize>,
@@ -69,6 +77,7 @@ pub struct Local {
 pub struct Parsed {
     pub package: Option<Range<usize>>,
     pub imports: Vec<Import>,
+    pub bindings: Vec<Binding>,
     pub decls: Vec<Decl>,
     pub refs: Vec<Ref>,
     pub locals: Vec<Local>,
@@ -87,12 +96,42 @@ pub struct Extractor {
     marks: Vec<Mark>,
 }
 
+impl Parsed {
+    /// The names around a declaration, from the outside in.
+    pub fn around<'a>(&self, text: &'a [u8], decl: &Decl) -> Vec<&'a [u8]> {
+        let mut out = Vec::new();
+        let mut d = decl;
+        loop {
+            if let Some(owner) = &d.owner {
+                out.extend(names(&text[owner.clone()]).into_iter().rev());
+            }
+            let Some(parent) = self.decls.get(d.parent as usize) else { break };
+            d = parent;
+            out.push(&text[d.name.clone()]);
+        }
+        out.reverse();
+        out
+    }
+}
+
+/// The names in `a::b`.
+pub fn names(path: &[u8]) -> Vec<&[u8]> {
+    let mut out = Vec::new();
+    let mut rest = path;
+    while let Some(i) = rest.windows(2).position(|w| w == b"::") {
+        out.push(rest[..i].trim_ascii());
+        rest = &rest[i + 2..];
+    }
+    out.push(rest.trim_ascii());
+    out
+}
+
 /// An open region around the current position.
 struct Region {
     start: usize,
     end: usize,
     kind: Capture,
-    /// Of a `Def`.
+    /// Of a `Def`, or the number of a `Bind`.
     decl: usize,
 }
 
@@ -181,6 +220,8 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
     let mut open: Vec<Region> = Vec::new();
     // The name that was read last: other patterns may mark it too.
     let mut last_name = 0..0;
+    // The `Bind` around it, the path, the item, and the name.
+    let mut binds: Vec<(Option<usize>, [Option<Range<usize>>; 3])> = Vec::new();
     let mut private_names: Vec<usize> = Vec::new();
     let mut outside: Vec<((usize, usize), Range<usize>)> = Vec::new();
     // Names that are not of a scope, although it declares them, and whether they are then global.
@@ -268,6 +309,16 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
                 }
             }
             Capture::Local => local(start..end),
+            Capture::Bind => {
+                binds.push((innermost(|k| k == Capture::Bind).map(|r| r.decl), [None, None, None]));
+                open.push(Region { start, end, kind: *capture, decl: binds.len() - 1 });
+            }
+            Capture::BindFrom | Capture::BindItem | Capture::BindName => {
+                let which = [Capture::BindFrom, Capture::BindItem, Capture::BindName].iter().position(|c| c == capture);
+                if let (Some(r), Some(which)) = (innermost(|k| k == Capture::Bind), which) {
+                    binds[r.decl].1[which] = Some(start..end);
+                }
+            }
             Capture::Body => {
                 if let Some((_, d)) = def.map(|d| &mut decls[d]) {
                     d.flags |= super::table::BODY;
@@ -291,9 +342,11 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
                     d.flags |= super::table::PRIVATE;
                 }
             }
-            Capture::Owner => {
+            Capture::Owner(whole) => {
+                // `a::b` in `namespace a::b::c`.
+                let last = text[start..end].windows(2).rposition(|w| w == b"::").map_or(end, |i| start + i);
                 if let Some((_, d)) = def.map(|d| &mut decls[d]) {
-                    d.owner = Some(start..end);
+                    d.owner = Some(start..if *whole { last } else { end });
                 }
             }
             Capture::Package => out.package = out.package.or(Some(start..end)),
@@ -333,6 +386,15 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
                 }
             }
             Capture::Ignore => {}
+        }
+    }
+    for (up, [from, item, name]) in &binds {
+        let Some(name) = name.clone().or(item.clone()) else { continue };
+        let ups = std::iter::successors(up.map(|i| &binds[i]), |b| b.0.map(|i| &binds[i]));
+        let mut from: Vec<_> = from.iter().chain(ups.filter_map(|b| b.1[0].as_ref())).cloned().collect();
+        from.reverse();
+        if !from.is_empty() {
+            out.bindings.push(Binding { name, item: item.clone(), from });
         }
     }
     // `import static`: the word and the path are one import.
@@ -415,15 +477,10 @@ mod tests {
         let p = Extractor::default().parse(language, source.as_bytes()).unwrap();
         let text = |r: &Range<usize>| &source[r.clone()];
         let line = |at: usize| source[..at].matches('\n').count() + 1;
-        let qualified = |mut i: u32| {
-            let mut names = vec![];
-            while i != NONE {
-                let d = &p.decls[i as usize];
-                names.insert(0, text(&d.name));
-                names.splice(0..0, d.owner.as_ref().map(text));
-                i = if d.owner.is_some() { NONE } else { d.parent };
-            }
-            names.join(".")
+        let qualified = |i: u32| {
+            let Some(d) = p.decls.get(i as usize) else { return String::new() };
+            let names = p.around(source.as_bytes(), d).into_iter().map(|n| std::str::from_utf8(n).unwrap());
+            names.chain([text(&d.name)]).collect::<Vec<_>>().join(".")
         };
         let mut out = format!("package {:?}, partial {}\n", p.package.as_ref().map(text), p.partial);
         for i in &p.imports {

@@ -115,3 +115,11 @@
 [(lifetime (identifier) @ignore) (label (identifier) @ignore)]
 (ERROR) @doubt
 (identifier) @other
+
+; What each import makes a name mean.
+(use_declaration argument: (scoped_identifier path: (_) @bind.from name: (identifier) @bind.item) @bind)
+(use_declaration argument: (use_as_clause path: (scoped_identifier path: (_) @bind.from name: (identifier) @bind.item) alias: (identifier) @bind.name) @bind)
+(scoped_use_list path: (_) @bind.from) @bind
+(use_list (identifier) @bind @bind.item)
+(use_list (scoped_identifier path: (_) @bind.from name: (identifier) @bind.item) @bind)
+(use_list (use_as_clause path: [(identifier) @bind.item (scoped_identifier path: (_) @bind.from name: (identifier) @bind.item)] alias: (identifier) @bind.name) @bind)

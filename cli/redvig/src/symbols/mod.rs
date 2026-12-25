@@ -276,7 +276,9 @@ impl Part {
             inner = self.table.decl(i);
             out.push(self.table.name(inner.name as usize));
         }
-        out.extend(inner.owner.map(|name| self.table.name(name)));
+        if let Some(owner) = inner.owner {
+            out.extend(extract::names(self.table.name(owner)).into_iter().rev());
+        }
         out.reverse();
         out
     }

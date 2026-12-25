@@ -73,3 +73,6 @@
 (continue_statement (identifier) @ignore)
 (ERROR) @doubt
 (identifier) @other
+
+; What each import makes a name mean.
+(import_declaration (scoped_identifier scope: (_) @bind.from name: (identifier) @bind.item) . ";") @bind
