@@ -407,6 +407,66 @@ imports shop.store in 1 file
     assert_eq!(repo.run(&["package", "sho"]).status.code(), Some(1));
 }
 
+/// Each text is one way to lose a use, mostly because a local variable has the same name. The numbers are the lines
+/// that `refs` has to show, and no others; the paths of imports come last.
+#[test]
+fn no_use_is_taken_for_a_local() {
+    let repo = Repo::new("uses");
+    let mut wrong = Vec::new();
+    for (path, name, lines, text) in [
+        // Names that a function takes from outside.
+        ("global.py", "counter", "3 4 4 5", "counter = 0\ndef bump():\n    global counter\n    counter = counter + 1\n    return counter\ndef own():\n    counter = 1\n    return counter\n"),
+        ("nested.py", "n", "4 5 5", "def outer():\n    n = 0\n    def inner():\n        global n\n        n = n + 1\n    return n\n"),
+        ("inner.py", "make", "5 6", "def outer(flag):\n    def make():\n        return 1\n    if flag:\n        make = None\n    return make\n"),
+        ("import.py", "dumps", "3 5 6", "def f():\n    try:\n        from fast import dumps\n    except ImportError:\n        dumps = None\n    return dumps\n"),
+        ("extern.c", "total", "3 4", "int total;\nint f(void) {\n\textern int total;\n\treturn total;\n}\nint g(int total) { return total; }\n"),
+        ("Anonymous.java", "size", "3", "class Anonymous {\n  Object f(int size) {\n    return new Object() { int size = 3; int g() { return size; } };\n  }\n  int h(int size) { return size; }\n}\n"),
+        // What is evaluated outside of the scope that declares the name.
+        ("default.py", "limit", "2 3 4", "limit = 5\ndef f(limit=limit): return limit\ndef g(limit: int = limit): return limit\nh = lambda limit=limit: limit\n"),
+        ("later.py", "socket", "1 2", "import socket\ndef f(family=socket.AF_INET, socket=None):\n    return socket\n"),
+        ("annotation.py", "size", "2 2", "size = int\ndef f(size: size) -> size:\n    return size\n"),
+        ("each.py", "x", "2 3", "x = [1]\ny = [x for x in x]\nz = {x: 1 for x in x if x}\n"),
+        ("own.go", "size", "4 8", "package a\nfunc size() int { return 1 }\nfunc f() {\n\tsize := size()\n\tif size := g(func() int { return size }); size > 0 {}\n\t_ = size\n}\nfunc h() { if size := size(); size > 0 {} }\n"),
+        ("var.go", "obj", "4", "package a\nvar obj = 1\nfunc f() {\n\tvar obj = obj + 1\n\t_ = obj\n}\n"),
+        ("range.go", "all", "3 4", "package a\nvar all []int\nfunc f() { for _, all := range all { _ = all } }\nfunc g(i any) { switch all := all.(type) { case int: _ = all } }\n"),
+        ("Each.java", "items", "3", "class Each {\n  List items;\n  void f() { for (Item items : items) { use(items); } }\n}\n"),
+        ("Is.java", "shop", "5 8", "class Is {\n  Shop shop;\n  void f(Object o) {\n    if (o instanceof Shop shop) { shop.a(); }\n    shop.b();\n    Object p = o instanceof Shop(int shop)\n      ? shop\n      : shop;\n  }\n}\n"),
+        ("own.rs", "size", "3 7 8 9 9", "fn size() -> u32 { 4 }\nfn a() -> u32 {\n    let size = size();\n    size\n}\nfn b() {\n    let (size, _) = (size(), 1);\n    let Some(size) = Some(crate::size()) else { return };\n    if let Some(size) = f(crate::size) { size } else { crate::size };\n}\n"),
+        ("else.rs", "none", "3 3 4", "static none: u32 = 1;\nfn a(x: Option<u32>) {\n    if let Some(none) = none { none } else { none };\n    for none in none { none; }\n}\n"),
+        // A field, a macro, a module, or a type, whatever variables there are.
+        ("member.rs", "size", "3 4 5 6 7 7 8", "struct Job { size: u32 }\nfn f(job: Job, size: u32) {\n    assert_eq!(job.size, size);\n    let job = Job { size };\n    let Job { size } = job;\n    vec![Job { size: size }];\n    vec![size::MAX, a::size];\n    size::max();\n    size;\n}\n"),
+        ("constant.rs", "LIMIT", "4 4 5 5", "const LIMIT: u32 = 3;\nfn f(job: Job) {\n    match job {\n        Job { size: LIMIT, .. } => LIMIT,\n        LIMIT => LIMIT,\n    }\n}\n"),
+        ("property.js", "size", "2 3 4 6", "function f(size) {\n  g({ size });\n  const { size: a } = h;\n  return { size, a };\n}\nfunction i(o) { const { size } = o; return size; }\n"),
+        ("field.c", "work", "2 2 3", "struct job { int work; };\nvoid f(void *work) { struct job *j = container_of(work, struct job, work); }\nvoid g(void *work) { j->work = work; }\n"),
+        ("tag.c", "key", "2 2 3", "struct key { int size; };\nint f(void *n) { struct key *key = rb_entry(n, struct key, size);\n\tg(struct key *, n);\n\treturn key->size; }\n"),
+        ("macro.c", "min", "2 3", "#define min(a, b) ((a) < (b) ? (a) : (b))\nint f(int a) { int min = min(a, 1); return min; }\n#undef min /* gone */\n"),
+        ("package.go", "shape", "3 4 5 2", "package a\nimport \"example.org/shape\"\nfunc f(shape shape.Circle) {}\nvar x shape.T\nfunc g() { shape.New() }\n"),
+        ("case.py", "json", "1 4", "import json\ndef m(v):\n    match v:\n        case json.X: return 1\n"),
+        // `var` is of the function or the file, and not of the block.
+        ("var.js", "late", "1 2 3", "if (x) { var late = 1; late = 2; }\nuse(late);\nfunction f() { use(late); { var x = 1; } }\nfunction g() { { var late = 1; } return late; }\n"),
+        // The parts and the other names of an import.
+        ("Import.java", "Outer", "2 3 1 4", "import a.Outer.Inner;\nimport static a.Outer.VALUE;\nimport static a.Outer.*;\nimport a.Outer.*;\nclass Import {}\n"),
+        ("package-info.java", "Status", "1 2 2", "@Status.Internal\n@a.Status(of = Status.OLD)\npackage a;\n"),
+        ("path.py", "model", "1 2 3 4", "import shop.model.item\nfrom shop.model import Item\nfrom .model.item import Item\nimport shop.model.item as m\n"),
+        ("path.rs", "model", "1 2 3", "use shop::model::Item;\nuse shop::{model::{Item, Price}, till};\nuse model::*;\n"),
+        ("path.go", "store", "3 4", "package a\nimport (\n\t\"example.org/store\"\n\tdb \"example.org/store\"\n)\n"),
+        ("alias.go", "db", "2 3", "package a\nimport db \"example.org/store\"\nvar x db.Item\n"),
+        ("alias.py", "np", "1 2", "import numpy as np\nnp.zeros()\n"),
+        ("alias.rs", "Map", "1 2", "use std::collections::HashMap as Map;\ntype M = Map;\n"),
+        ("alias.js", "st", "1 3", "import { state as st } from './a';\nimport * as all from './b';\nst(all);\n"),
+        ("export.js", "state", "1 2", "export { state } from './a';\nexport { state as other } from './b';\n"),
+    ] {
+        repo.write(path, text);
+        let answer = repo.same(&["refs", name, path]);
+        let line = |l: &str| l.strip_prefix(path)?.strip_prefix(':')?.split(':').next().map(String::from);
+        let found = answer.lines().filter_map(line).collect::<Vec<_>>().join(" ");
+        if found != lines {
+            wrong.push(format!("{path}: refs {name} shows the lines [{found}], not [{lines}]"));
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
 #[test]
 fn answers_follow_the_disk() {
     let repo = Repo::new("changes");

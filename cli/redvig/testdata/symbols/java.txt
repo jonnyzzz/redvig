@@ -26,8 +26,19 @@ import org.example.Names static all
 58-58 interface Named body: interface Named
 58-58 field Named.NAME: String NAME = "n";
 58-58 method Named.name body: default String name()
+4 path java in ""
+4 path util in ""
 4 import List in ""
+5 path java in ""
+5 path util in ""
+5 path function in ""
+6 path org in ""
+6 path example in ""
+6 import Util in ""
 6 import check in ""
+7 path org in ""
+7 path example in ""
+7 import Names in ""
 9 type Service in "Shop"
 10 type Deprecated in "Shop"
 11 type T in "Shop"
@@ -95,7 +106,7 @@ import org.example.Names static all
 21 local more to 40
 22 local first to 40
 24 local item to 27
-25 local sale to 27
+25 local sale to 25
 28 local i to 28
 30 local lock to 34
 32 local e to 34

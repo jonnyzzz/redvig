@@ -64,6 +64,18 @@ pub enum Capture {
     Param,
     /// `true` where a name counts from the beginning of the scope, and not only after its declaration.
     Scope(bool),
+    /// A part of the innermost scope where its names do not count, such as the default value of a parameter.
+    Outside,
+    /// The names declared in it count only after it: `x := x + 1`.
+    After,
+    /// The names declared in it count in the whole function: `var` in JavaScript.
+    Hoisted,
+    /// Where the names of a `Hoisted` count.
+    Function,
+    /// The path of an import: its parts can be packages, but also types.
+    Parts,
+    /// The parser did not understand it, so no name in it is taken for a local.
+    Doubt,
     Skip,
     // Marks of the innermost declaration.
     Body,
@@ -74,13 +86,20 @@ pub enum Capture {
     // Names.
     Name(Kind),
     Local,
+    /// In the innermost scope, the name means what the file or another one declares: `global x`.
+    Global,
+    /// In the innermost scope, the name means what the scope around it says: `nonlocal x`.
+    Nonlocal,
     Package,
-    Path,
+    /// `true` where its last part is a name: `"example.org/pkg/shop"` in Go.
+    Path(bool),
     Static,
     Wildcard,
     // References.
     /// `true` for a name that cannot be a local variable.
     Ref(super::table::RefKind, bool),
+    /// A use, whatever else the name is: `{ size }` declares a variable, and reads a property.
+    Use,
     Ignore,
 }
 
@@ -123,9 +142,19 @@ fn capture(name: &str) -> Option<Capture> {
         "annotation" => Capture::Annotation,
         "private" => Capture::Private,
         "owner" => Capture::Owner,
+        "outside" => Capture::Outside,
+        "after" => Capture::After,
+        "hoisted" => Capture::Hoisted,
+        "function" => Capture::Function,
+        "parts" => Capture::Parts,
+        "doubt" => Capture::Doubt,
         "local" => Capture::Local,
+        "global" => Capture::Global,
+        "nonlocal" => Capture::Nonlocal,
+        "use" => Capture::Use,
+        "part" => Capture::Ref(RefKind::Path, true),
         "package" => Capture::Package,
-        "path" => Capture::Path,
+        "path" => Capture::Path(member),
         "static" => Capture::Static,
         "wildcard" => Capture::Wildcard,
         "ignore" => Capture::Ignore,

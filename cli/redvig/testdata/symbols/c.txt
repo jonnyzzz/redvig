@@ -59,6 +59,7 @@ import "local.h"
 51 other a in ""
 51 other b in ""
 56 type handler in "name"
+56 call get in "name"
 6 local a to 8
 6 local b to 8
 11 local n to 11

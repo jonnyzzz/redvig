@@ -94,6 +94,30 @@ field has its struct, and no directory; use `-p` for that.
 All forms become one regex, which runs over the table of names. For a glob with a dot, the names that fit its
 last part are taken first. A regex for qualified names looks at each declaration.
 
+## Local variables
+
+`refs` leaves out the uses of a local variable or a parameter: they are of no use to other files. A name is a local only
+where the syntax allows nothing else. Where it leaves a doubt, the name is a use and is shown.
+
+- The innermost scope that declares the name decides. `global x` and `nonlocal x` in Python, `extern int x;` in a C
+  function, and an import or a function declaration inside of a function say that the name is no local there.
+- A name is not yet a local where its value is computed: `size := size()`, `let size = size();`, `for (Item items : items)`,
+  the default value and the type of a Python parameter, the first `in` of a comprehension.
+- A field, a type, a module, and what stands before `::` in Rust are never locals, and neither is a called name in C, which
+  can be a macro. The short forms `{ size }` in JavaScript and `Job { size }` in Rust use the field as well.
+- `var` in JavaScript is of the function, or without one of the file.
+- Where the parser found an error, no name is a local. So is the last name in `container_of(work, struct job, work)`: no
+  C function takes a type as an argument.
+
+Not known: a field that a class inside of a function inherits, when a variable of that function has its name.
+
+## Import paths
+
+Each part of the path of an import is a use: in `import a.Outer.Inner;` the syntax does not tell whether `Outer` is a
+package or a class. These uses have the kind `path` and come after all others, since a part such as `org` is in most files.
+The last name has the kind `import`, and so has the class in a Java `import static`. In Go, the last part of the path counts, and
+in JavaScript and C none does, since they name files.
+
 ## Not found
 
 - Uses inside the body of a C macro, and declarations that a macro makes, such as `SYSCALL_DEFINE3(...)` or
@@ -178,7 +202,12 @@ The captures of a query:
 | `@owner` | the type that a declaration outside of it belongs to |
 | `@top` | a declaration that is never local |
 | `@scope`, `@param`, `@local` | where local names end; a parameter; the name of a local. In a `@scope.whole` a name counts from the beginning |
-| `@package`, `@path`, `@static`, `@wildcard` | the package, and the parts of an import |
+| `@after`, `@outside` | a local that is declared in it counts only after it; a part of a scope where its names do not count |
+| `@global`, `@nonlocal` | the name is not of this scope, but of the file, or of the scope around it |
+| `@hoisted`, `@function` | locals that are declared in it count in the whole `@function` |
+| `@doubt`, `@use` | no name in it is a local; a use, whatever else the name is |
+| `@parts`, `@part` | the path of an import, and a part of one |
+| `@package`, `@path`, `@static`, `@wildcard` | the package, and the parts of an import. The last part of a `@path.member` is a name |
 | `@call`, `@type`, `@inherit`, `@import`, `@other` | a reference. With `.member` it is never a local variable |
 | `@skip`, `@ignore` | nothing inside counts; this name does not count |
 | `@_...` | only for a predicate |

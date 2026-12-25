@@ -5,14 +5,15 @@
 (import_statement name: (aliased_import name: (dotted_name) @path))
 (import_from_statement module_name: (_) @path)
 (import_from_statement (wildcard_import) @wildcard)
-(import_from_statement module_name: (dotted_name (identifier) @ignore))
-(import_from_statement module_name: (relative_import (dotted_name (identifier) @ignore)))
+(import_from_statement module_name: [(dotted_name (identifier) @part) (relative_import (dotted_name (identifier) @part))])
 (import_from_statement name: (dotted_name (identifier) @import.member))
 (import_from_statement name: (aliased_import name: (dotted_name (identifier) @import.member)))
 (import_statement name: (dotted_name (identifier) @import.member .))
 (import_statement name: (aliased_import name: (dotted_name (identifier) @import.member .)))
-(aliased_import alias: (identifier) @ignore)
-(dotted_name (identifier) @ignore)
+(aliased_import alias: (identifier) @import.member)
+(import_statement [(dotted_name (identifier) @part) (aliased_import name: (dotted_name (identifier) @part))])
+(global_statement (identifier) @global)
+(nonlocal_statement (identifier) @nonlocal)
 
 (class_definition name: (identifier) @name.class body: (_) @body) @def
 (class_definition superclasses: (argument_list [(identifier) @inherit (attribute attribute: (identifier) @inherit)]))
@@ -32,6 +33,12 @@
 ]) @def)
 
 [(lambda) (list_comprehension) (set_comprehension) (dictionary_comprehension) (generator_expression)] @scope.whole
+; Evaluated before the function is called, or outside of the comprehension.
+(parameters (_ value: (_) @outside))
+(parameters (_ type: (_) @outside))
+(lambda_parameters (_ value: (_) @outside))
+(function_definition return_type: (_) @outside)
+(_ body: (_) . (for_in_clause right: (_) @outside))
 (parameters [
   (identifier) @local
   (typed_parameter . (identifier) @local)
@@ -59,7 +66,10 @@
 (call function: (attribute attribute: (identifier) @call.member))
 (decorator [(identifier) @call (attribute attribute: (identifier) @call.member)])
 (keyword_argument name: (identifier) @other.member)
+(keyword_pattern (identifier) @other.member)
+(case_pattern (dotted_name (identifier) @other.member (identifier) @other.member))
 (attribute attribute: (identifier) @other.member)
 (type (identifier) @type)
 (type (generic_type (identifier) @type))
+(ERROR) @doubt
 (identifier) @other

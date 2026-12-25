@@ -28,6 +28,10 @@ import strings
 64-64 method List.size body private: func (l List[T]) size() int
 66-67 function broken body private: func broken(
 69-69 function Last body: func Last(ctx context.Context)
+5 path context in ""
+6 import store in ""
+6 path store in ""
+7 path strings in ""
 13 type Color in "Red"
 18 type int in "Total"
 19 type int in "handler"
@@ -35,6 +39,7 @@ import strings
 19 other count in "handler"
 22 type int in "Color"
 23 type Item in "Items"
+26 other store in "Item"
 26 inherit Base in "Item"
 27 inherit Named in "Item"
 28 type string in "Item.Name"
@@ -67,14 +72,15 @@ import strings
 61 call ToUpper in "Item.Title"
 61 other Name in "Item.Title"
 64 type List in "List.size"
+64 type T in "List.size"
 64 type int in "List.size"
 64 call len in "List.size"
 64 other all in "List.size"
+69 other context in "Last"
 69 type Context in "Last"
 19 local n to 19
 30 local mode to 30
 35 local short to 35
-39 local T to 70
 41 local name to 56
 41 local more to 56
 41 local item to 56
