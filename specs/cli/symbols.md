@@ -163,6 +163,9 @@ in JavaScript and C none does, since they name files.
 - Anything in a file over 2 MB, a binary one, or one that the parser cannot handle in time. When nothing is
   found, the answer has the number of such files.
 
+An empty answer of `refs` says how many uses the whole repository has when only a path, `-k`, `-p`, or `-t` left them out.
+An agent must not take a name for unused because it searched in the wrong place.
+
 ## Files
 
 Symbols belong to the [text index](search.md#index): each shard `<id>.shard` gets a file `<id>.symbols` next to
