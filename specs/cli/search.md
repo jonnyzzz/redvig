@@ -41,7 +41,8 @@ commands it already knows, answered from an index: `rg`, `grep`, `find`, `ls`, `
   result says so. Of many errors, the first and the last ones stay.
 - `index` and `ide` are not marked read-only.
 - `isError` is set when the command failed. A search without a match is not an error.
-- There is no standard input: `cat` without a file is an error.
+- There is no standard input: `cat` without a file is an error. `grep` without a file, or with a directory, works as with
+  `-r`: agents forget it, and an error only sends them back to the shell.
 
 ## Index
 

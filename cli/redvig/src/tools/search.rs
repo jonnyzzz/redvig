@@ -444,6 +444,8 @@ pub fn grep(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, Strin
     (o.before, o.after) = (before.unwrap_or(context), after.unwrap_or(context));
     (f.include, f.exclude, f.exclude_dir) = (glob_set(&include)?, glob_set(&exclude)?, glob_set(&exclude_dir)?);
     o.paths = free;
+    // An MCP call has no standard input, so a grep that forgets -r can only mean the directory.
+    recursive |= io.stdin.is_none() && (o.paths.is_empty() || o.paths.iter().any(|p| cx.cwd.join(p).is_dir()));
     let mut directories = false;
     if !recursive {
         if o.paths.is_empty() {
