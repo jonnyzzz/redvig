@@ -13,8 +13,8 @@ use tree_sitter::{ParseOptions, ParseState, Parser, QueryCursor, QueryCursorOpti
 use super::languages::{Capture, LANGUAGES};
 use super::table::{Kind, NONE, RefKind};
 
-/// Raise it when this file reads the same source in another way.
-pub const VERSION: u32 = 4;
+/// Raise it when this file, or the macros in languages.rs, read the same source in another way.
+pub const VERSION: u32 = 5;
 
 /// Larger files are generated tables: 59 of the 65 489 C files of Linux, with a
 /// quarter of all its bytes.

@@ -531,7 +531,6 @@ fn no_use_is_taken_for_a_local() {
         ("vexing.cpp", "limit", "2 3 4 5", "void f(int count) {\n  Generator<V> g(count * limit);\n  Rows &r(count & limit);\n  const Row &last(count.limit());\n  use(limit);\n}\n"),
         ("macros.cpp", "absl_nonnull", "1 2", "bool f(std::string* absl_nonnull out, int size);\nconst char* absl_nonnull g(int size);\n"),
         ("bound.cpp", "ABSL_BOUND", "1 1", "int f(const T& v ABSL_BOUND, View size ABSL_BOUND) { return v + size; }\n"),
-        ("nodiscard.cpp", "size_", "2 3", "class SHOP_API_ [[nodiscard]] Shop : public Base {\n  int size() { return size_; }\n  void set() { size_ = 1; }\n  int size_; };\n"),
         ("twice.c", "size", "", "int f(int size) { return g(a, size, size); }\n"),
         // Several in one call, not only the first.
         ("macro_members.rs", "size", "2 3 4 5 5 5", "fn f(job: Job, run: Run, size: u32) {\n    println!(\"{} {}\", job.at, job.size);\n    assert_eq!(run.job.size, size);\n    assert_eq!(run.job().size, [size][..size].len());\n    vec![(job.size, job.at), (a::b, a::size), Job { at: 1, size: size }];\n}\n"),
@@ -790,6 +789,11 @@ fn deep_names_are_declared() {
     assert_eq!(names(&repo.same(&["symbols", "", "deep/a.js"])), ["des", "uc", "deep", "rest"]);
     let ts = ["des", "uc", "deep", "rest", "E", "E.B-c", "E.D", "N", "M", "K", "K.inner"];
     assert_eq!(names(&repo.same(&["symbols", "", "deep/a.ts"])), ts);
+    repo.write("deep/a.cpp", "class SHOP_API_ [[nodiscard]] Shop : public Base {\n  int size_;\n  friend int limit = 1;\n};\n");
+    assert_eq!(names(&repo.same(&["symbols", "", "deep/a.cpp"])), ["Shop", "Shop.size_", "Shop.limit"]);
+    // No macro of a parameter, although it stands behind two words.
+    repo.write("deep/b.cpp", "enum class Level {\n  // The first one\n  LEVEL_ONE,\n  LEVEL_TWO, };\n");
+    assert_eq!(names(&repo.same(&["symbols", "", "deep/b.cpp"])), ["Level", "Level.LEVEL_ONE", "Level.LEVEL_TWO"]);
 }
 
 /// As in `rg -t`.

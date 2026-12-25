@@ -141,7 +141,7 @@ static CPP_MACROS: LazyLock<Vec<RegexMatcher>> = LazyLock::new(|| {
         r"\w[\]\w]*\s+([A-Z_]*GUARDED_BY\([^()\n]*\))".to_string(),
         // `char* absl_nonnull name` and `const T& value LIFETIME_BOUND)`
         r"[*&]\s*(\w*(?:nonnull|nullable|nullability_unknown|NONNULL|NULLABLE|Nonnull|Nullable))\s+\w".to_string(),
-        r"[\w>*&]\s+[*&]?\w+\s+([A-Z][A-Z0-9]*_[A-Z0-9_]*)\s*[,)]".to_string(),
+        r"[\w>*&][ \t]+[*&]?\w+[ \t]+([A-Z][A-Z0-9]*_[A-Z0-9_]*)[ \t]*[,)]".to_string(),
     ]
     .iter()
     .filter_map(|r| RegexMatcherBuilder::new().unicode(false).build(r).ok())

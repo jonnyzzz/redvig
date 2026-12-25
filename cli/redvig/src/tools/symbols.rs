@@ -42,7 +42,7 @@ Declarations whose name matches, in the whole Git repository or below PATH:
   -k KIND,...  class interface enum record annotation struct union trait type
                method constructor function macro field constant variable module
   -p PACKAGE   in this package or below it, by any name that package takes
-  -t LANGUAGE  as for rg, such as java or ts
+  -t LANGUAGE  as for rg, such as java, or ts for .ts and .tsx without .js
 ";
 pub const DEF_HELP: &str = "\
 Usage: def NAME | FILE:LINE:COL | FILE:LINE
@@ -58,7 +58,7 @@ Uses of a name, in the whole Git repository or below PATH:
   PATH:LINE: KIND in DECLARATION: SOURCE LINE
   -k KIND,...  call type inherit import other path; path is a part of the path of an import, a package or a type
   -p PACKAGE   uses in this package or below it, by any name that package takes
-  -t LANGUAGE  as for rg, such as java or ts
+  -t LANGUAGE  as for rg, such as java, or ts for .ts and .tsx without .js
   -e, --glob, --camel  all names that match, as for symbols; -i ignores case
 Names are matched, not types: another declaration of the same name has its uses here too. Uses inside C macros
 are not found, and local variables are left out.

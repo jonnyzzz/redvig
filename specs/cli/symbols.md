@@ -2,7 +2,7 @@
 
 `rg` finds text. An agent also asks: what does this file declare, where is this name declared, who uses it, and
 what is in this package. Five commands answer that from the syntax, for Java, C, Go, Python, JavaScript, TypeScript,
-Rust, and C++:
+Rust, and C++. `-t` takes the names of `rg -t` too: `ts` is `.ts` and `.tsx`, and `js` is `.js` and `.jsx`.
 
 | Command | Answer |
 |---|---|
@@ -134,6 +134,8 @@ in JavaScript and C none does, since they name files.
   `DEVICE_ATTR_RO(...)`. For the parser these are calls.
 - Python fields that only `self.name = ...` declares; JavaScript properties that are no functions. Their uses are found.
 - The names in a Rust format string, as in `"{name}"`.
+- Python takes `é` as one letter and `é` as a letter with an accent for the same name; here they are two.
+- `await using x = ...` in TypeScript and JavaScript: `x` is shown as a use, and not known as a variable.
 - C++: conversions such as `operator bool`, and that a member is private. The qualified name of `void Shop::open()` that
   is defined outside of its class has no namespace: `Shop.open`.
 - Go files with `new(expression)`: the grammar does not know it yet and skips a part. In Kubernetes that is 257 of

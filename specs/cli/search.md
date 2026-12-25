@@ -69,6 +69,9 @@ renewal after no process has them open.
 Only regular files are read: a pipe, a socket, or a device is listed by `find`, and never opened. One that is named as
 an argument of `rg` or `grep` is read, as in ripgrep.
 
+The index changes one thing in an answer: the summary of `--json` counts the files and bytes that were searched, and the
+index leaves out files that cannot match.
+
 Known limit: an ignore file that is a pipe, such as `.gitignore` or `.git/info/exclude`, is opened, as in ripgrep, and the command waits for its writer.
 
 Known limit: an edit that keeps the size and restores all time stamps is not seen. On Windows, where the
