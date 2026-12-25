@@ -217,6 +217,11 @@ impl Symbols {
         self.packages.of(LANGUAGES[language].naming, path, None)
     }
 
+    /// The npm package of a file, and the path of the file in it.
+    pub fn npm(&self, path: &[u8]) -> Option<(String, Vec<u8>)> {
+        self.packages.npm(path)
+    }
+
     /// Whether a file of a part is as it is on the disk.
     pub fn counts(&self, part: usize, file: usize) -> bool {
         match &self.parts[part].source {

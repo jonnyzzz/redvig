@@ -194,8 +194,12 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
             out.locals.push(Local { scope: begin..scope.end.max(begin), region: (scope.start, scope.end), parent, name });
         };
         match capture {
-            Capture::Def | Capture::Top => {
-                let parent = if *capture == Capture::Top { NONE } else { parent };
+            Capture::Def | Capture::Top | Capture::Outer => {
+                let parent = match capture {
+                    Capture::Top => NONE,
+                    Capture::Outer => def.map_or(NONE, |d| decls[d].1.parent),
+                    _ => parent,
+                };
                 let decl = Decl { name: 0..0, kind: Kind::Class, flags: 0, parent, owner: None, range: start..end, signature: start..end };
                 decls.push((None, decl));
                 open.push(Region { start, end, kind: Capture::Def, decl: decls.len() - 1 });
@@ -430,8 +434,10 @@ mod tests {
             sample!("python", "py"),
             sample!("javascript", "js"),
             sample!("rust", "rs"),
+            sample!("typescript", "ts"),
+            sample!("typescript-tsx", "tsx"),
         ];
-        assert!(samples.iter().map(|s| s.0).eq(LANGUAGES.iter().map(|l| l.name)));
+        assert!(samples.iter().map(|s| s.0.split('-').next().unwrap()).eq(LANGUAGES.iter().map(|l| l.name)));
         let mut wrong = String::new();
         for (language, (name, source, expected)) in samples.iter().enumerate() {
             // Git gives CRLF on Windows.

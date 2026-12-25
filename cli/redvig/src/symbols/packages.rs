@@ -20,6 +20,8 @@ pub enum Naming {
     InitFiles,
     /// The crate from the `Cargo.toml` above the file, and the module from its path.
     Cargo,
+    /// The name in the `package.json` above the file, and the directory below it.
+    Npm,
 }
 
 /// The package of a file, by all its names.
@@ -127,10 +129,11 @@ pub struct Packages {
     root: PathBuf,
     /// The root of a repository. Above it is another project; above any other directory there may be more of this one.
     whole: bool,
-    /// What is in the directories that were looked at, relative to the root: the module of a `go.mod`, a `Cargo.toml`, and
-    /// whether there is an `__init__.py`.
+    /// What is in the directories that were looked at, relative to the root: the module of a `go.mod`, a `Cargo.toml`, the name
+    /// in a `package.json`, and whether there is an `__init__.py`.
     modules: Mutex<HashMap<Vec<u8>, Option<String>>>,
     crates: Mutex<HashMap<Vec<u8>, Option<Cargo>>>,
+    npm: Mutex<HashMap<Vec<u8>, Option<String>>>,
     inits: Mutex<HashMap<Vec<u8>, bool>>,
 }
 
@@ -154,10 +157,17 @@ fn cargo_of(dir: &Path) -> Option<Cargo> {
     Some(cargo(&read(&dir.join("Cargo.toml"))?))
 }
 
+/// One without a name only sets options for a directory.
+fn npm_of(dir: &Path) -> Option<String> {
+    let text = read_regular(&dir.join("package.json")).ok()?;
+    let json: serde_json::Value = serde_json::from_slice(&text).ok()?;
+    json.get("name")?.as_str().filter(|n| !n.is_empty()).map(String::from)
+}
+
 impl Packages {
     pub fn new(root: &Path) -> Packages {
         let whole = root.join(".git").exists();
-        Packages { root: root.to_path_buf(), whole, modules: Mutex::default(), crates: Mutex::default(), inits: Mutex::default() }
+        Packages { root: root.to_path_buf(), whole, modules: Mutex::default(), crates: Mutex::default(), npm: Mutex::default(), inits: Mutex::default() }
     }
 
     fn known<T: Clone>(&self, all: &Mutex<HashMap<Vec<u8>, T>>, dir: &[u8], look: fn(&Path) -> T) -> T {
@@ -201,6 +211,14 @@ impl Packages {
         Some(if below.is_empty() { module.into_bytes() } else { [module.as_bytes(), b"/", &below].concat() })
     }
 
+    /// The npm package that a file is in, and its path there.
+    pub fn npm(&self, path: &[u8]) -> Option<(String, Vec<u8>)> {
+        let dir = parent(path);
+        let (name, below) = self.nearest(&self.npm, dir, npm_of)?;
+        let file = path[dir.len()..].strip_prefix(b"/").unwrap_or(&path[dir.len()..]);
+        Some((name, if below.is_empty() { file.to_vec() } else { [&below[..], b"/", file].concat() }))
+    }
+
     fn rust_module(&self, dir: &[u8], path: &[u8]) -> Option<Vec<u8>> {
         let (cargo, below) = self.nearest(&self.crates, dir, cargo_of)?;
         let file = &path[path.len() - path.iter().rev().take_while(|b| **b != b'/').count()..];
@@ -232,6 +250,13 @@ impl Packages {
             Naming::Source => Package { name: declared.map(<[u8]>::to_vec), separator: b".", ..Package::default() },
             Naming::Directory => Package { dir: place, ..Package::default() },
             Naming::InitFiles => Package { name: self.dotted(dir), dir: place, declared: None, separator: b"." },
+            Naming::Npm => {
+                let name = self.npm(path).map(|(name, below)| match parent(&below) {
+                    b"" => name.into_bytes(),
+                    dir => [name.as_bytes(), b"/", dir].concat(),
+                });
+                Package { name, dir: place, declared: None, separator: b"/" }
+            }
             Naming::Cargo => Package { name: self.rust_module(dir, path), dir: place, declared: None, separator: b"::" },
             Naming::GoMod => {
                 let mut name = self.import_path(dir);

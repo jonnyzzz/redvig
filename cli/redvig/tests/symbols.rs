@@ -373,6 +373,18 @@ fn def_follows_the_imports_of_each_language() {
     // `react` alone is a package from elsewhere, and no file here.
     assert_eq!(def(main, "useState))"), ["js/src/react.js [same package]"]);
 
+    // TypeScript names the file that is made from `shop.ts`, and uses JavaScript.
+    repo.write("ts/app.tsx", "import { Shop } from './shop.js';\nimport { price } from './old';\nimport type { Tax } from './types';\n\nconst tax: Tax = price(new Shop());\n");
+    repo.write("ts/shop.ts", "export class Shop { constructor(private till: number) {} }\n");
+    repo.write("ts/old.js", "export function price() {}\n");
+    repo.write("ts/types.d.ts", "export type Tax = number;\n");
+    repo.write("ts/other/shop.ts", "export class Shop {}\nexport type Tax = 1;\nfunction price() {}\n");
+    let app = "ts/app.tsx";
+    assert_eq!(def(app, "Shop()"), ["ts/shop.ts [imported]", "ts/other/shop.ts [elsewhere]"]);
+    assert_eq!(def(app, "price(new"), ["ts/old.js [imported]", "ts/other/shop.ts [elsewhere]"]);
+    assert_eq!(def(app, "Tax ="), ["ts/types.d.ts [imported]", "ts/other/shop.ts [elsewhere]"]);
+    assert_eq!(names(&repo.same(&["symbols", "-t", "typescript", "^(till|tax)$"])), ["tax", "Shop.till"]);
+
     repo.write("rs/app/src/main.rs", "use crate::shop::Shop;\nuse big_store::disk::{self, save};\nuse crate::Root;\nuse std::disk::load;\nmod shop;\nstruct Root;\nfn main() { Shop::open(save(Root)); load() }\n");
     repo.write("rs/app/src/shop/mod.rs", "use super::Root;\nuse self::inner::deep;\nmod inner;\npub struct Shop;\nimpl Shop { pub fn open(_: Root) { deep() } }\n");
     repo.write("rs/app/src/shop/inner.rs", "use super::Shop;\npub fn deep() -> Shop { Shop }\n");
@@ -437,6 +449,32 @@ imports shop.store in 1 file
     assert_eq!(repo.run(&["package", "sho"]).status.code(), Some(1));
 }
 
+/// The wildcard import once took the use of the import before it.
+#[test]
+fn an_import_before_a_wildcard_is_a_use() {
+    let repo = Repo::new("wildcard");
+    let mut missed = Vec::new();
+    for (path, text) in [
+        ("py/a.py", "from . import store\nfrom ..base import *\n"),
+        ("py/b.py", "import store\nfrom base import *\n"),
+        ("java/A.java", "import shop.store;\nimport base.*;\n"),
+        ("java/B.java", "import static shop.Util.store;\nimport static base.Util.*;\n"),
+        ("rust/a.rs", "use shop::store;\nuse super::*;\n"),
+        ("rust/b.rs", "use shop::{store, base::*};\n"),
+        ("js/a.js", "import store from './shop';\nexport * from './base';\n"),
+        ("js/b.js", "import { store } from './shop';\nimport * as base from './base';\n"),
+        ("ts/a.ts", "import { type store } from './shop';\nexport * from './base';\n"),
+        ("ts/b.tsx", "import store from './shop';\nimport * as base from './base';\n"),
+    ] {
+        repo.write(path, text);
+        let answer = repo.same(&["refs", "store", path]);
+        if !answer.lines().any(|l| l.starts_with(&format!("{path}:1"))) {
+            missed.push((path, answer));
+        }
+    }
+    assert!(missed.is_empty(), "{missed:?}");
+}
+
 /// Each text is one way to lose a use, mostly because a local variable has the same name. The numbers are the lines
 /// that `refs` has to show, and no others; the paths of imports come last.
 #[test]
@@ -492,6 +530,14 @@ fn no_use_is_taken_for_a_local() {
         ("alias.rs", "Map", "1 2", "use std::collections::HashMap as Map;\ntype M = Map;\n"),
         ("alias.js", "st", "1 3", "import { state as st } from './a';\nimport * as all from './b';\nst(all);\n"),
         ("export.js", "state", "1 2", "export { state } from './a';\nexport { state as other } from './b';\n"),
+        // TypeScript, where types and namespaces have names of their own.
+        ("property.ts", "size", "2 3 4 6", "function f(size: number) {\n  g({ size });\n  const { size: a } = h;\n  return { size, a };\n}\nfunction i(o: any) { const { size } = o; return size; }\n"),
+        ("var.tsx", "late", "1 2 3", "if (x) { var late = 1; late = 2; }\nuse(late);\nfunction f() { use(late); { var x = 1; } }\nfunction g() { { var late = 1; } return late; }\n"),
+        ("alias.ts", "st", "1 4", "import { state as st } from './a';\nimport * as all from './b';\nimport type { T as other } from './c';\nst(all);\n"),
+        ("require.ts", "st", "1 3", "import st = require('./a');\nimport other = Base.Inner;\nst();\n"),
+        ("type.ts", "Shop", "1 1 2", "function f(Shop: Shop, b: Shop.Item) { return Shop; }\nfunction g(Shop: number, b: Array<Shop>) { return Shop; }\n"),
+        ("space.ts", "shape", "1", "function f(shape: shape.Circle) { return shape; }\n"),
+        ("error.ts", "size", "2", "function f(size: number) {\n  @@ size ##;\n}\n"),
     ] {
         repo.write(path, text);
         let answer = if lines.is_empty() { String::new() } else { repo.same(&["refs", name, path]) };
@@ -948,12 +994,35 @@ imports example.org/app/pkg/plan in 1 file
     assert_eq!(packages(&["--glob", "big_one::**"]).lines().count(), 2);
     assert_eq!(packages(&["--glob", "big_one::*"]).lines().count(), 1);
     assert_eq!(names(&repo.same(&["symbols", "-p", "big_one::sync", "-k", "function", ""])), ["lock", "wait"]);
+    // No file is in the package itself.
+    assert_eq!(packages(&["example.org/app/pkg"]).lines().count(), 2);
+    assert_eq!(packages(&["pkg"]), packages(&["example.org/app/pkg"]));
     assert!(packages(&["rs/one"]).starts_with("rs/one: 1 file\n"));
     assert_eq!(repo.same(&["outline", "rs/one/src/sync/lock.rs"]).lines().next(), Some("package big_one::sync::lock"));
     assert!(repo.same(&["def", &wait]).contains("[imported]"));
     repo.write("rs/one/Cargo.toml", "[package]\nname = \"big-one\"\n[lib]\nname = \"small\"\n");
     assert!(packages(&["small::sync"]).starts_with("small::sync: 1 file"));
     assert!(repo.same(&["def", &wait]).contains("[elsewhere]"));
+
+    repo.write("js/package.json", "{ \"workspaces\": [\"*\"] }");
+    repo.write("js/ui/package.json", "{ \"name\": \"@shop/ui\", \"main\": \"dist/index.js\" }");
+    repo.write("js/ui/src/index.ts", "export * from './button';\n");
+    repo.write("js/ui/src/button.tsx", "export function Button() { return null; }\n");
+    repo.write("js/ui/src/defs/size.ts", "export type Size = number;\n");
+    repo.write("js/app/package.json", "{ \"name\": \"app\" }");
+    repo.write("js/app/main.js", "import { Button } from '@shop/ui';\nimport { Size } from '@shop/ui/lib/defs/size';\nButton(Size);\n");
+    repo.write("js/other/button.js", "function Button() {}\nclass Size {}\n");
+    assert_eq!(packages(&["@shop/ui/src/defs"]), "@shop/ui/src/defs: 1 file in js/ui/src/defs\njs/ui/src/defs/size.ts: 1 declaration\n");
+    assert_eq!(packages(&["@shop/ui"]), "@shop/ui/src: 2 files in js/ui/src\n@shop/ui/src/defs: 1 file in js/ui/src/defs\n");
+    assert_eq!(packages(&["js/other"]), "js/other: 1 file\njs/other/button.js: 2 declarations\n");
+    assert_eq!(repo.same(&["outline", "js/ui/src/button.tsx"]).lines().next(), Some("package @shop/ui/src"));
+    let (button, size) = (repo.place("js/app/main.js", "Button(Size"), repo.place("js/app/main.js", "Size)"));
+    let tags = |place: &str| repo.same(&["def", place]).lines().skip(1).map(|l| l[l.rfind('[').unwrap()..].to_string()).collect::<Vec<_>>();
+    assert_eq!((tags(&button), tags(&size)), (vec!["[imported]".into(), "[elsewhere]".into()], vec!["[imported]".to_string(), "[elsewhere]".into()]));
+    repo.write("js/ui/package.json", "{ \"name\": \"@shop/widgets\" }");
+    assert_eq!(tags(&button), ["[elsewhere]", "[elsewhere]"]);
+    assert_eq!(repo.run(&["package", "@shop/ui"]).status.code(), Some(1));
+    assert!(packages(&["@shop/widgets/src"]).starts_with("@shop/widgets/src: 2 files"));
 
     // Other files name the package, and none of the sources changes here.
     repo.write("go.mod", "module example.com/renamed\n");

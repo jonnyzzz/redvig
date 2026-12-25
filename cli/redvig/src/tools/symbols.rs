@@ -42,7 +42,7 @@ Declarations whose name matches, in the whole Git repository or below PATH:
   -k KIND,...  class interface enum record annotation struct union trait type
                method constructor function macro field constant variable module
   -p PACKAGE   in this package or below it, by any name that package takes
-  -t LANGUAGE  java c go python javascript rust
+  -t LANGUAGE  java c go python javascript rust typescript
 ";
 pub const DEF_HELP: &str = "\
 Usage: def NAME | FILE:LINE:COL | FILE:LINE
@@ -58,7 +58,7 @@ Uses of a name, in the whole Git repository or below PATH:
   PATH:LINE: KIND in DECLARATION: SOURCE LINE
   -k KIND,...  call type inherit import other path; path is a part of the path of an import, a package or a type
   -p PACKAGE   uses in this package or below it, by any name that package takes
-  -t LANGUAGE  java c go python javascript rust
+  -t LANGUAGE  java c go python javascript rust typescript
   -e, --glob, --camel  all names that match, as for symbols; -i ignores case
 Names are matched, not types: another declaration of the same name has its uses here too. Uses inside C macros
 are not found, and local variables are left out.
@@ -72,7 +72,8 @@ import. With a pattern, the packages that match.
   Go                the import path, the directory, or the name in the source: several packages can have that one
   Python            a.b, from the directories with an __init__.py, or the directory
   Rust              tokio::sync, from the Cargo.toml and the path, or the directory
-  C, JavaScript     the directory
+  JavaScript        @scope/name/src/shop, from the package.json and the path, or the directory
+  C                 the directory
 In a glob, * stays in one part of the name, and ** does not: 'org.keycloak.**'.
 ";
 
@@ -149,7 +150,7 @@ impl Repository {
 struct Files {
     paths: Vec<Vec<u8>>,
     package: Option<String>,
-    language: Option<usize>,
+    language: Option<&'static str>,
 }
 
 impl Files {
@@ -160,7 +161,7 @@ impl Files {
 
     fn set_language(&mut self, name: OsString) -> Answer<()> {
         let name = text(name)?;
-        self.language = Some(LANGUAGES.iter().position(|l| l.name == name).ok_or_else(|| format!("unknown language {name}"))?);
+        self.language = Some(LANGUAGES.iter().find(|l| l.name == name).ok_or_else(|| format!("unknown language {name}"))?.name);
         Ok(())
     }
 
@@ -168,7 +169,7 @@ impl Files {
         if self.paths.is_empty() && self.package.is_none() && self.language.is_none() {
             return true;
         }
-        if self.language.is_some() && symbols.parts[part].table.file(file).language != self.language {
+        if self.language.is_some() && symbols.parts[part].table.file(file).language.map(|l| LANGUAGES[l].name) != self.language {
             return false;
         }
         if let Some(wanted) = &self.package
@@ -388,7 +389,8 @@ impl Place {
 fn parse(cx: &Context, arg: &str) -> Answer<(PathBuf, usize, Vec<u8>, Parsed)> {
     let path = tree::real_path(&cx.cwd.join(arg)).map_err(|e| format!("{arg}: {}", reason(&e)))?;
     let language = languages::of(&path_bytes(&path)).ok_or_else(|| {
-        let known: Vec<_> = LANGUAGES.iter().map(|l| l.name).collect();
+        let mut known: Vec<_> = LANGUAGES.iter().map(|l| l.name).collect();
+        known.dedup();
         format!("{arg}: not a source file of a known language ({})", known.join(", "))
     })?;
     let text = crate::index::read_regular(&path).map_err(|e| format!("{arg}: {}", reason(&e)))?;
@@ -493,7 +495,9 @@ fn rank(symbols: &Symbols, place: &Place, found: &Found) -> usize {
             let (wanted, _) = rust_module(symbols.package(found.part, found.file).and_then(|p| p.name), &path);
             imports.map(|i| text(&i.path)).any(|import| reaches_rust(import, (&own, root), &wanted, &found.chain[0]))
         } else {
-            imports.map(|i| text(&i.path)).any(|import| reaches(style, import, &place.path, &path))
+            let npm = if LANGUAGES[place.language].naming == Naming::Npm { symbols.npm(&path) } else { None };
+            let in_package = |import: &[u8]| npm.as_ref().is_some_and(|(name, below)| reaches_npm(import, name, below));
+            imports.map(|i| text(&i.path)).any(|import| in_package(import) || reaches(style, import, &place.path, &path))
         };
         return if imported { 1 } else if same_dir { 2 } else { 4 };
     }
@@ -532,6 +536,20 @@ fn reaches_rust(import: &[u8], (own, root): (&[String], usize), wanted: &[String
     }
 }
 
+/// `@scope/name` is each file of that package, since what it exports are built files, and `@scope/name/lib/shop`
+/// is `src/shop.ts` in it.
+fn reaches_npm(import: &[u8], name: &str, below: &[u8]) -> bool {
+    let Some(rest) = import.strip_prefix(name.as_bytes()) else { return false };
+    let Some(wanted) = rest.strip_prefix(b"/") else { return rest.is_empty() };
+    fn module(path: &[u8]) -> &[u8] {
+        let ends = [".d.ts", ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
+        let path = ends.iter().find_map(|e| path.strip_suffix(e.as_bytes())).unwrap_or(path);
+        let path = path.strip_suffix(b"/index").unwrap_or(path);
+        ["src/", "lib/", "dist/", "build/", "es/", "esm/", "cjs/"].iter().find_map(|d| path.strip_prefix(d.as_bytes())).unwrap_or(path)
+    }
+    module(wanted) == module(below)
+}
+
 /// The module of a Rust file, by the names of its crate, or where that is not known by its path. With it, how many of
 /// the names are the crate.
 fn rust_module(name: Option<Vec<u8>>, path: &[u8]) -> (Vec<String>, usize) {
@@ -568,6 +586,11 @@ fn reaches(style: Imports, import: &[u8], from: &[u8], path: &[u8]) -> bool {
         }
         Imports::Modules => {
             let file = path.iter().rposition(|b| *b == b'.').map_or(path, |i| &path[..i]);
+            // TypeScript imports `./shop.js`, which is made from `shop.ts`; `shop.d.ts` tells the types of a module.
+            let typed = [&b".ts"[..], b".tsx", b".mts", b".cts"].iter().any(|e| path.ends_with(e));
+            let file = file.strip_suffix(b".d").filter(|_| typed).unwrap_or(file);
+            let made = [&b".js"[..], b".jsx", b".mjs", b".cjs"].iter().find_map(|e| import.strip_suffix(*e));
+            let import = made.filter(|_| typed).unwrap_or(import);
             let module = [&b"/index"[..], b"/__init__"].iter().find_map(|i| file.strip_suffix(*i)).unwrap_or(file);
             if import.starts_with(b"./") || import.starts_with(b"../") || import == b"." || import == b".." {
                 let wanted = below(import);
@@ -609,7 +632,7 @@ fn candidates(symbols: &Symbols, place: &Place) -> Vec<(usize, Found)> {
     let mut all: Vec<(usize, Found)> =
         declarations(symbols, &place.name())
             .into_iter()
-            .filter(|f| symbols.parts[f.part].table.file(f.file).language == Some(place.language))
+            .filter(|f| symbols.parts[f.part].table.file(f.file).language.is_some_and(|l| LANGUAGES[l].goes_with(&LANGUAGES[place.language])))
             .map(|f| (rank(symbols, place, &f), f))
             .collect();
     // In C, `a->f` and `a.f` are fields, and `f` is none.
@@ -991,12 +1014,13 @@ pub fn package(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, St
         } else if let Some(wanted) = &wanted {
             // A directory or an import path is one package; many can declare the same name.
             let exact = all.keys().any(|p| p.is(wanted));
-            all.retain(|p, _| if exact { p.is(wanted) } else { p.is_declared(wanted) });
+            let declared = all.keys().any(|p| p.is_declared(wanted));
+            all.retain(|p, _| if exact { p.is(wanted) } else if declared { p.is_declared(wanted) } else { p.is_in(wanted) });
         }
         // One package, or those of one directory: a Go package and its tests.
         let place = all.keys().next().map(|p| &p.dir);
         let one = all.len() == 1 || place.is_some_and(|d| d.is_some() && all.keys().all(|p| p.dir == *d));
-        let details = (wanted.is_some() && one).then(|| contents(symbols, all.values().flatten()));
+        let details = (one && all.keys().any(|p| wanted.as_ref().is_some_and(|w| p.is(w) || p.is_declared(w)))).then(|| contents(symbols, all.values().flatten()));
         (all.into_iter().map(|(p, files)| (p, files.len())).collect::<Vec<_>>(), details)
     })?;
     let Some((first, _)) = all.first() else {
