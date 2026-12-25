@@ -922,6 +922,8 @@ fn code_is_found_by_its_shape() {
     repo.write("c/alloc.c", "int f(void) { kfree(kmalloc(2, GFP_ATOMIC)); }\n");
     repo.write("c/new.c", "int g(void) { kmalloc(3, GFP_ATOMIC); }\n");
     assert_eq!(repo.same(&atomic), "c/alloc.c:1: int f(void) { kfree(kmalloc(2, GFP_ATOMIC)); }\nc/new.c:1: int g(void) { kmalloc(3, GFP_ATOMIC); }\n");
+    let hint = repo.run(&["code", "int f(void) {"]);
+    assert!(String::from_utf8_lossy(&hint.stderr).contains("a { without its partner"), "{hint:?}");
     let mut server = Server::new(&repo);
     assert!(server.call(&atomic).0.starts_with(&repo.same(&atomic)));
     assert_eq!(server.call(&["code", "kmalloc(9)"]).1, false);

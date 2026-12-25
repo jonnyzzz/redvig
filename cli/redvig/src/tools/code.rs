@@ -118,7 +118,11 @@ pub fn code(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, Strin
         let _ = writeln!(io.err, "code: {left_out} files with these words were not read as code (binary, over 2 MB, or too complicated): search them with rg");
     }
     if matches == 0 && !failed {
-        let _ = writeln!(io.err, "code: nothing has this shape; a pattern must be a whole piece of code, such as a call or a statement");
+        let hint = match search.shape.open_bracket() {
+            Some(b) => format!("the pattern has a {b} without its partner: write a whole piece of code, such as if ($X) {{ $$$ }}"),
+            None => "a pattern must be a whole piece of code, such as a call or a statement; $X is one part, and $$$ any number".into(),
+        };
+        let _ = writeln!(io.err, "code: nothing has this shape; {hint}");
     }
     Ok(if failed { 2 } else { i32::from(matches == 0) })
 }

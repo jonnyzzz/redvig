@@ -81,6 +81,13 @@ impl Shape {
         Ok(Shape { items, names: names.len(), repeated })
     }
 
+    /// The first bracket without its partner, which can only be right in a string.
+    pub fn open_bracket(&self) -> Option<char> {
+        let texts = self.items.iter().filter_map(|i| if let Item::Text(t) = i { Some(t) } else { None });
+        let count = |b: u8| texts.clone().flatten().filter(|x| **x == b).count();
+        [(b'(', b')'), (b'[', b']'), (b'{', b'}')].into_iter().find(|(a, b)| count(*a) != count(*b)).map(|(a, _)| char::from(a))
+    }
+
     /// Words that stand in each file with a match.
     pub fn words(&self) -> Vec<String> {
         let texts = self.items.iter().filter_map(|i| if let Item::Text(t) = i { Some(t) } else { None });
@@ -476,6 +483,7 @@ mod tests {
             let e = Shape::new(pattern).err().unwrap_or_default();
             assert!(e.contains(reason), "{pattern}: {e}");
         }
+        assert_eq!((Shape::new("if ($X) {").unwrap().open_bracket(), Shape::new("f($X)").unwrap().open_bracket()), (Some('{'), None));
         assert_eq!(Shape::new("a.$b($C, \\$D, $1)").unwrap().names, 1);
         assert_eq!(Shape::new("foo_bar($X, \"it s\")").unwrap().words(), ["foo_bar", "it", "s"]);
     }
