@@ -93,7 +93,7 @@ class Tools:
         self.redvig, self.rg, self.home = str(redvig), str(rg), Path(home)
         drop = ("RIPGREP_CONFIG_PATH", "XDG_CONFIG_HOME", "REDVIG_NO_INDEX")
         self.env = {k: v for k, v in os.environ.items() if k not in drop}
-        self.env.update(HOME=str(home), USERPROFILE=str(home), REDVIG_NO_UPDATE="1", REDVIG_NO_TELEMETRY="1")
+        self.env.update(HOME=str(home), USERPROFILE=str(home), REDVIG_NO_UPDATE="1", REDVIG_ANALYTICS="0")
 
     def run(self, command, cwd):
         """Exit code, output, and milliseconds until the output was read to its end."""

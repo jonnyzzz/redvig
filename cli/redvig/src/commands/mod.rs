@@ -10,8 +10,10 @@ pub use install::system_cmd_exe;
 
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use crate::home;
+use crate::telemetry::{NOTICE, Usage};
 use crate::tools;
 use crate::version;
 
@@ -49,8 +51,8 @@ JetBrains IDEs, also as an MCP tool:
   redvig ide open DIR       open a project in a running IDE
   redvig ide windows        list the IDE windows; also: ide screenshot, ide input
 
-Privacy: a release of redvig mcp reports at most once a week that it is in use, with a random ID.
-  Off: DO_NOT_TRACK=1, REDVIG_NO_TELEMETRY=1, or the file ~/.redvig/no-telemetry
+Privacy: a release of redvig mcp sends usage statistics at most once a week: a random ID, and how often each command ran.
+  Off: REDVIG_ANALYTICS=0, DO_NOT_TRACK=1, or the file ~/.redvig/no-telemetry
   https://redvig.dev/privacy/
 
 Exit codes:
@@ -104,15 +106,22 @@ pub fn run(
                 let _ = stderr.flush();
                 return 2;
             }
-            if let Ok(user) = home::user_home_dir() {
-                crate::telemetry::start(user.join(home::HOME_DIR));
+            let usage = home::user_home_dir().ok().and_then(|user| Usage::load(user.join(home::HOME_DIR))).map(Arc::new);
+            if let Some(usage) = &usage {
+                let _ = writeln!(stderr, "{NOTICE}");
+                let _ = stderr.flush();
+                usage.clone().start();
             }
             let version = version::version();
             let updates = home::user_home_dir().ok().zip(crate::updater::Config::load());
             let updates = updates.and_then(|(user, config)| {
                 crate::updater::Session::start(user.join(home::HOME_DIR), config)
             });
-            mcp::run_mcp(stdin, stdout, stderr, &version, index_home(), updates)
+            let code = mcp::run_mcp(stdin, stdout, stderr, &version, index_home(), updates);
+            if let Some(usage) = usage {
+                usage.finish();
+            }
+            code
         }
         "install" => {
             let Some(target) = rest.first() else {
@@ -128,7 +137,14 @@ pub fn run(
                     let _ = stderr.flush();
                     return 2;
                 }
-                handle_install(stderr)
+                let code = handle_install(stderr);
+                // An update runs in the background, after `redvig mcp` said it.
+                let updates = std::env::var("REDVIG_UPDATE").is_ok_and(|v| v == "1");
+                let usage = home::user_home_dir().ok().and_then(|user| Usage::load(user.join(home::HOME_DIR)));
+                if code == 0 && !updates && usage.is_some() {
+                    let _ = writeln!(stderr, "{NOTICE}");
+                }
+                code
             } else {
                 let _ = writeln!(stderr, "ERROR: unknown install target: {target}");
                 let _ = write!(stderr, "{USAGE}");

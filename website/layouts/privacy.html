@@ -1,7 +1,7 @@
 {{ define "main" }}
     <section class="pricing-hero wrap" aria-labelledby="privacy-title">
       <h1 id="privacy-title">Privacy</h1>
-      <p>Your code stays on your machine, unless your agent sends it to its model. At most once a week, redvig tells us that it is in use. You can turn that off.</p>
+      <p>Your code stays on your machine, unless your agent sends it to its model. At most once a week, redvig sends us usage statistics. You can turn them off with one environment variable.</p>
     </section>
     <article class="policy wrap">
       <p>December 25, 2026</p>
@@ -20,7 +20,7 @@
       </ul>
 
       <h2 id="usage">The weekly usage event</h2>
-      <p>We want to know how many people use redvig, and which versions and systems. So <code>redvig mcp</code>, the server that your agent starts, sends one event, <code>redvig_active</code>, at most once in 7 days. This is all of it:</p>
+      <p>We want to know how many people use redvig, which versions and systems, and which commands help. So <code>redvig mcp</code>, the server that your agent starts, sends one event, <code>redvig_active</code>, at most once in 7 days. This is all of it:</p>
 <pre><code>{
   "api_key": "phc_IPtbjwwy9YIGg0YNHNxYBePijvTvHEcKAjohah6obYW",
   "event": "redvig_active",
@@ -29,6 +29,10 @@
     "version": "0.8.1-g0123456789ab",
     "platform": "macos-arm64",
     "days": 5,
+    "calls_rg": 120,
+    "failed_rg": 3,
+    "calls_refs": 14,
+    "failed_refs": 0,
     "$process_person_profile": false,
     "$geoip_disable": true
   }
@@ -37,10 +41,11 @@
         <li><code>api_key</code> names our project at PostHog. It is the same for everybody.</li>
         <li><code>distinct_id</code> is a random ID of your installation. It is not made from your computer, name, or network. It stays the same from week to week, so that we count you once.</li>
         <li><code>version</code> and <code>platform</code> are the version of redvig, and your operating system and processor type.</li>
-        <li><code>days</code> is the number of days on which redvig was started since the last event, from 1 to 7.</li>
+        <li><code>days</code> is the number of days with use of redvig since the last event, from 1 to 7.</li>
+        <li><code>calls_rg</code> is how often your agent called the command <code>rg</code> since the last event, and <code>failed_rg</code> is how many of these calls failed. There are two such numbers for each redvig command that ran, and never what it was called with or what it found.</li>
         <li><code>$process_person_profile</code> and <code>$geoip_disable</code> ask PostHog not to make a profile of a person, and not to look up a place.</li>
       </ul>
-      <p>The event has no code, paths, repository names, searches, commands, or error texts, and no names of your agent, IDE, computer, or user.</p>
+      <p>The event has no code, paths, repository names, searches, arguments, results, or error texts, and no names of your agent, IDE, computer, or user.</p>
       <p>redvig sends nothing on the first day you use it, in CI, or in a container that it recognizes. Only <code>redvig mcp</code> sends it, and no other command. Versions up to 0.7.1 don't have this event.</p>
       <p><strong>Where it goes.</strong> To <a href="https://posthog.com/privacy">PostHog</a>, which stores it for us in the USA. As with every request on the internet, PostHog's server gets your IP address with it. Our project is set to discard that address, so it is not stored with the event.</p>
       <p><strong>How long.</strong> PostHog deletes events after the <a href="https://posthog.com/docs/data/events-retention">retention period</a> of our plan there. You can ask us to delete yours earlier.</p>
@@ -48,11 +53,17 @@
       <h2 id="off">How to turn it off</h2>
       <p>Any one of these is enough. redvig then sends no event, and makes no ID:</p>
       <ul>
-        <li>Create the file <code>~/.redvig/no-telemetry</code>. This always works.</li>
-        <li>Set the environment variable <code>REDVIG_NO_TELEMETRY=1</code>.</li>
+        <li>Set the environment variable <code>REDVIG_ANALYTICS=0</code>.</li>
         <li>Set <code>DO_NOT_TRACK=1</code>, which other tools know too.</li>
+        <li>Create the file <code>~/.redvig/no-telemetry</code>. This works with every agent.</li>
       </ul>
-      <p>Some agents pass only a few environment variables to the servers they start. If you use a variable, set it in the MCP configuration of your agent.</p>
+      <p>Some agents pass only a few environment variables to the servers they start. If you use a variable, set it in the MCP configuration of your agent, for example:</p>
+<pre><code>{
+  "command": "~/.redvig/bin/redvig",
+  "args": ["mcp"],
+  "env": { "REDVIG_ANALYTICS": "0" }
+}</code></pre>
+      <p>When the event is on, <code>redvig mcp</code> says so at each start, with the way to turn it off. Your agent shows that text in its log of MCP servers. The first installation says it too.</p>
       <p>The ID is in <code>~/.redvig/telemetry/state.json</code>. Turning the event off keeps an ID that is already there. Delete the directory <code>~/.redvig/telemetry</code> to remove it.</p>
 
       <h2 id="updates">Installing and updates</h2>

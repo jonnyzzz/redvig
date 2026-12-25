@@ -93,7 +93,7 @@ impl Home {
     }
 }
 
-pub fn is_yes(value: &str) -> bool {
+fn is_yes(value: &str) -> bool {
     ["1", "true", "yes", "on"].iter().any(|v| value.eq_ignore_ascii_case(v))
 }
 

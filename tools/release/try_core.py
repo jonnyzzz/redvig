@@ -31,7 +31,7 @@ def main(path, version):
         os.makedirs(f"{tmp}/work/src")
         with open(f"{tmp}/work/src/a.txt", "w") as f:
             f.write("hay\nneedle 42\nhay\n")
-        env = {**os.environ, "HOME": tmp, "USERPROFILE": tmp, "REDVIG_NO_UPDATE": "1", "REDVIG_NO_TELEMETRY": "1"}
+        env = {**os.environ, "HOME": tmp, "USERPROFILE": tmp, "REDVIG_NO_UPDATE": "1", "REDVIG_ANALYTICS": "0"}
 
         def run(*args, stdin=""):
             done = subprocess.run([core, *args], input=stdin, env=env, cwd=f"{tmp}/work", capture_output=True,

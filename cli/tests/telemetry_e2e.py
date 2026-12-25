@@ -21,6 +21,7 @@ work, core, shipped, page, spec = [os.path.abspath(a) for a in sys.argv[1:]]
 DAY = 20800
 requests = []
 answer = 200
+NOTICE = "REDVIG_ANALYTICS=0 or DO_NOT_TRACK=1. https://redvig.dev/privacy/\n"
 go_on = threading.Event()  # cleared, the server takes a request and does not answer
 go_on.set()
 
@@ -100,10 +101,18 @@ class Mcp:
         assert json.loads(self.p.stdout.readline()) == {"jsonrpc": "2.0", "id": 1, "result": {}}
         assert time.time() - begin < 2, "a late answer"
 
-    def close(self):
+    def call(self, tool, *args):
+        self.p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                                       "params": {"name": tool, "arguments": {"args": args, "cwd": work}}}) + "\n")
+        self.p.stdin.flush()
+        return json.loads(self.p.stdout.readline())
+
+    def close(self, notice=True):
         begin = time.time()
         out, err = self.p.communicate(timeout=10)
-        assert (self.p.returncode, out, err) == (0, "", ""), (self.p.returncode, out, err)
+        assert (self.p.returncode, out) == (0, ""), (self.p.returncode, out, err)
+        # It says at the start that it is on, and how to turn it off. Nothing else.
+        assert err.endswith(NOTICE) and err.count("\n") == 2 if notice else err == "", err
         assert time.time() - begin < 2, "a late exit"
 
 
@@ -135,7 +144,13 @@ def example(path):
 
 def test_the_first_event_on_the_second_day():
     home = Home()
-    session(home, DAY)
+    mcp = Mcp(home, DAY)
+    for _ in range(3):
+        assert not mcp.call("ls", ".")["result"]["isError"]
+    assert mcp.call("cat", "secret-name")["result"]["isError"]
+    assert "error" in mcp.call("secret-tool")
+    mcp.close()
+    assert home.state()["calls"] == {"ls": [3, 0], "cat": [1, 1]}, home.state()
     session(home, DAY)
     sent(0)
     session(home, DAY + 1)
@@ -153,6 +168,10 @@ def test_the_first_event_on_the_second_day():
             "version": version,
             "platform": f"{system}-{cpu}",
             "days": 2,
+            "calls_ls": 3,
+            "failed_ls": 0,
+            "calls_cat": 1,
+            "failed_cat": 1,
             "$process_person_profile": False,
             "$geoip_disable": True,
         },
@@ -165,10 +184,17 @@ def test_the_first_event_on_the_second_day():
     for document in [page, spec]:
         shown = example(document)
         shown["distinct_id"] = ident
+        # The commands differ. There are two numbers for each.
+        def split(event):
+            calls = {k: v for k, v in event["properties"].items() if k.startswith(("calls_", "failed_"))}
+            names = [{k.removeprefix(p) for k in calls if k.startswith(p)} for p in ("calls_", "failed_")]
+            assert names[0] == names[1] != set() and all(type(v) is int for v in calls.values()), calls
+            return {**event, "properties": {k: v for k, v in event["properties"].items() if k not in calls}}
+        shown, real = split(shown), split(expected)
         for name in ["version", "platform", "days"]:
             assert type(shown["properties"][name]) is type(expected["properties"][name]), document
             shown["properties"][name] = expected["properties"][name]
-        assert shown == expected, f"{document} shows another event: {shown}"
+        assert shown == real, f"{document} shows another event: {shown}"
 
     # Then once a week.
     for day in range(DAY + 1, DAY + 8):
@@ -195,7 +221,7 @@ def test_off():
     home = Home()
     container = os.path.join(home.path, "container")
     open(container, "w").close()
-    switches = [{"DO_NOT_TRACK": "1"}, {"DO_NOT_TRACK": "true"}, {"REDVIG_NO_TELEMETRY": "1"}, {"CI": "true"},
+    switches = [{"DO_NOT_TRACK": "1"}, {"DO_NOT_TRACK": "true"}, {"REDVIG_ANALYTICS": "0"}, {"CI": "true"},
                 {"KUBERNETES_SERVICE_HOST": "10.0.0.1"}, {"REDVIG_TEST_TELEMETRY_CONTAINER": container}]
     open(home.file("no-telemetry"), "w").close()
 
@@ -203,8 +229,9 @@ def test_off():
         for day in [DAY, DAY + 1]:
             mcp = Mcp(home, day, **extra)
             mcp.ping()
+            mcp.call("ls", ".")
             time.sleep(0.2)
-            mcp.close()
+            mcp.close(notice=False)
         assert not os.path.exists(home.file("telemetry")), extra
 
     off()
@@ -219,7 +246,7 @@ def test_off():
     mcp = Mcp(home, DAY + 1, DO_NOT_TRACK="1")
     mcp.ping()
     time.sleep(0.3)
-    mcp.close()
+    mcp.close(notice=False)
     assert home.state() == before
     sent(0)
     # The switch of the updates is another one.

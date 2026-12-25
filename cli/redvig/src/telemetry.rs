@@ -2,21 +2,56 @@
 //! (specs/cli/telemetry.md). A new event or field needs a change of that spec
 //! and of the privacy policy (website/layouts/privacy.html) first.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Condvar, Mutex, PoisonError};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::{contain, updater};
+use crate::{contain, tools, updater};
 
 /// The public, write-only key of the PostHog project.
 const KEY: &str = "phc_IPtbjwwy9YIGg0YNHNxYBePijvTvHEcKAjohah6obYW";
 /// Days from one event to the next.
 const WEEK: u64 = 7;
+/// Calls are written to the state together, this long after the first one.
+const PAUSE: Duration = Duration::from_secs(10);
 /// 2026-01-01 as a number of days. A clock before it is wrong.
 const FIRST_DAY: u64 = 20_454;
+
+/// Printed at the start of `redvig mcp`, and when redvig is installed.
+pub const NOTICE: &str = "\
+redvig sends usage statistics at most once a week: a random ID, the version, the platform, and how often each command ran.
+Never your code, paths, or searches. To turn this off, set REDVIG_ANALYTICS=0 or DO_NOT_TRACK=1. https://redvig.dev/privacy/";
+
+/// The calls of each command, and how many of them failed.
+type Calls = BTreeMap<&'static str, [u64; 2]>;
+
+/// The calls of this process that are not in the state yet.
+static CALLS: Mutex<Calls> = Mutex::new(Calls::new());
+static CALLED: Condvar = Condvar::new();
+
+fn add(to: &mut Calls, from: &Calls) {
+    for (name, [calls, failed]) in from {
+        let sum = to.entry(name).or_default();
+        *sum = [sum[0].saturating_add(*calls), sum[1].saturating_add(*failed)];
+    }
+}
+
+/// Counts one call of a command, in memory. `name` is one of [`tools::TOOLS`].
+pub fn count(name: &'static str, failed: bool) {
+    let mut calls = CALLS.lock().unwrap_or_else(PoisonError::into_inner);
+    add(&mut calls, &Calls::from([(name, [1, failed as u64])]));
+    CALLED.notify_one();
+}
+
+fn take_calls() -> Calls {
+    std::mem::take(&mut *CALLS.lock().unwrap_or_else(PoisonError::into_inner))
+}
 
 /// Where the event goes. Only the fixture build can change any of it.
 struct Config {
@@ -59,29 +94,61 @@ impl Config {
     }
 }
 
-/// Records this session of `redvig mcp` in the background, and sends the event
-/// when it is due. Never waits, prints, or fails. `home` is `~/.redvig`.
-pub fn start(home: PathBuf) {
-    if let Some(config) = Config::load() {
-        let _ = std::thread::Builder::new().spawn(move || run(&home, &config));
-    }
+/// The usage statistics of one `redvig mcp`.
+pub struct Usage {
+    home: PathBuf,
+    config: Config,
 }
 
-/// `None` only says that it stopped early.
-fn run(home: &Path, config: &Config) -> Option<()> {
-    if is_off(home, &config.container, |name| std::env::var_os(name)) {
-        return None;
+impl Usage {
+    /// `None` when they are off, or when this build never sends them. `home` is `~/.redvig`.
+    pub fn load(home: PathBuf) -> Option<Usage> {
+        let usage = Usage { home, config: Config::load()? };
+        (!usage.is_off()).then_some(usage)
     }
-    let today = config.today()?;
-    let store = Store(home.join("telemetry"));
-    let id = new_id()?;
-    // The claim is on the disk before the request. Whatever ends this process
-    // or the request from here on, no other session sends the event again.
-    let claim = store.claim(today, id)?;
-    if !post(config, &body(&claim)) {
-        store.give_back(claim, today);
+
+    fn is_off(&self) -> bool {
+        is_off(&self.home, &self.config.container, |name| std::env::var_os(name))
     }
-    Some(())
+
+    /// Records this session and its calls in the background, and sends the
+    /// event when it is due. Never waits, prints, or fails.
+    pub fn start(self: std::sync::Arc<Self>) {
+        let _ = std::thread::Builder::new().spawn(move || {
+            loop {
+                self.record(&take_calls(), true);
+                let calls = CALLS.lock().unwrap_or_else(PoisonError::into_inner);
+                drop(CALLED.wait_while(calls, |calls| calls.is_empty()));
+                std::thread::sleep(PAUSE);
+            }
+        });
+    }
+
+    /// Stores the last calls at the end of `redvig mcp`. A later session sends them.
+    pub fn finish(&self) {
+        let calls = take_calls();
+        if !calls.is_empty() {
+            self.record(&calls, false);
+        }
+    }
+
+    /// `None` only says that it stopped early.
+    fn record(&self, calls: &Calls, send: bool) -> Option<()> {
+        // The file can be new.
+        if self.is_off() {
+            return None;
+        }
+        let today = self.config.today()?;
+        let store = Store(self.home.join("telemetry"));
+        let id = new_id()?;
+        // The claim is on the disk before the request. Whatever ends this process
+        // or the request from here on, no other session sends the event again.
+        let claim = store.claim(today, id, calls, send)?;
+        if !post(&self.config, &body(&claim)) {
+            store.give_back(claim, today);
+        }
+        Some(())
+    }
 }
 
 /// The user's switches, and places that are not somebody's own computer.
@@ -91,12 +158,12 @@ fn is_off(home: &Path, container: &[PathBuf], var: impl Fn(&str) -> Option<std::
         "CODEBUILD_BUILD_ID", "KUBERNETES_SERVICE_HOST",
     ];
     let value = |name: &str| var(name).map(|v| v.to_string_lossy().into_owned()).unwrap_or_default();
-    let set = |name: &str| !matches!(value(name).as_str(), "" | "0");
+    let set = |name: &str| !["", "0", "false"].iter().any(|no| value(name).trim().eq_ignore_ascii_case(no));
     set("DO_NOT_TRACK")
-        || updater::is_yes(&value("REDVIG_NO_TELEMETRY"))
+        || ["0", "false", "off", "no"].iter().any(|no| value("REDVIG_ANALYTICS").trim().eq_ignore_ascii_case(no))
         // Also when it cannot be checked.
         || home.join("no-telemetry").try_exists().unwrap_or(true)
-        || CI.iter().any(|name| set(name) && !value(name).eq_ignore_ascii_case("false"))
+        || CI.iter().any(|name| set(name))
         || container.iter().any(|file| file.exists())
 }
 
@@ -112,6 +179,8 @@ struct State {
     sent: Option<u64>,
     /// The day of the last try that did not reach the server.
     tried: Option<u64>,
+    /// Since the last event.
+    calls: Calls,
 }
 
 impl State {
@@ -147,14 +216,20 @@ impl State {
             days: day("days")??,
             sent: day("sent")?,
             tried: day("tried")?,
+            // Only names that redvig knows, whatever the file says.
+            calls: json["calls"]
+                .as_object()?
+                .iter()
+                .filter_map(|(name, n)| Some((tools::tool(name)?.name, [n[0].as_u64()?, n[1].as_u64()?])))
+                .collect(),
         };
         let id = state.id.len() == 36 && state.id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
         (id && state.days <= WEEK && state.sent.max(state.tried) <= Some(state.seen)).then_some(state)
     }
 
     fn json(&self) -> String {
-        let State { id, seen, days, sent, tried } = self;
-        json!({ "id": id, "seen": seen, "days": days, "sent": sent, "tried": tried }).to_string()
+        let State { id, seen, days, sent, tried, calls } = self;
+        json!({ "id": id, "seen": seen, "days": days, "sent": sent, "tried": tried, "calls": calls }).to_string()
     }
 }
 
@@ -162,9 +237,9 @@ impl State {
 struct Store(PathBuf);
 
 impl Store {
-    /// Records a session. The state from before the claim, when the event is
-    /// due and this process has to send it.
-    fn claim(&self, today: u64, new_id: String) -> Option<State> {
+    /// Records a session and calls. The state from before the claim, when the
+    /// event is due and this process has to send it: never without `send`.
+    fn claim(&self, today: u64, new_id: String, calls: &Calls, send: bool) -> Option<State> {
         let mut dir = fs::DirBuilder::new();
         // Without ~/.redvig there is nothing to record.
         dir.recursive(false);
@@ -174,7 +249,7 @@ impl Store {
         let lock = self.lock()?;
         lock.lock().ok()?;
 
-        let new = State { id: new_id, seen: today, days: 1, sent: None, tried: None };
+        let new = State { id: new_id, seen: today, days: 1, sent: None, tried: None, calls: Calls::new() };
         let (old, mut state) = match fs::read(self.file()) {
             Ok(text) => match std::str::from_utf8(&text).ok().and_then(State::parse) {
                 Some(state) => (Some(state.clone()), state),
@@ -184,13 +259,14 @@ impl Store {
             Err(e) if e.kind() == ErrorKind::NotFound => (None, new),
             Err(_) => return None,
         };
-        let due = state.record(today);
+        add(&mut state.calls, calls);
+        let due = state.record(today) && send;
         let claim = state.clone();
         if due {
-            state = State { days: 0, sent: Some(today), tried: None, ..state };
+            state = State { days: 0, sent: Some(today), tried: None, calls: Calls::new(), ..state };
         }
         if old.as_ref() != Some(&state) {
-            self.write(&state)?;
+            self.write(&state, due)?;
         }
         due.then_some(claim)
     }
@@ -204,7 +280,9 @@ impl Store {
             return None;
         }
         let days = (claim.days + now.days).min(WEEK);
-        self.write(&State { days, sent: claim.sent, tried: Some(today), ..now })
+        let mut calls = claim.calls;
+        add(&mut calls, &now.calls);
+        self.write(&State { days, sent: claim.sent, tried: Some(today), calls, ..now }, true)
     }
 
     fn file(&self) -> PathBuf {
@@ -215,21 +293,22 @@ impl Store {
         fs::File::options().create(true).truncate(false).write(true).open(self.0.join("lock")).ok()
     }
 
-    /// Replaces the state. After `Some`, it survives a crash and a power loss.
-    fn write(&self, state: &State) -> Option<()> {
+    /// Replaces the state. After `Some`, a `safe` one survives a crash and a power loss. Of any other, a power loss
+    /// leaves the state before it, or a damaged one, which sends nothing for a week.
+    fn write(&self, state: &State, safe: bool) -> Option<()> {
         let new = self.0.join("state.json.new");
         let written = fs::File::create(&new)
-            .and_then(|mut file| file.write_all(state.json().as_bytes()).and_then(|()| file.sync_all()))
+            .and_then(|mut file| file.write_all(state.json().as_bytes()).and_then(|()| if safe { file.sync_all() } else { Ok(()) }))
             .and_then(|()| fs::rename(&new, self.file()));
         #[cfg(unix)]
-        let written = written.and_then(|()| fs::File::open(&self.0)?.sync_all());
+        let written = written.and_then(|()| if safe { fs::File::open(&self.0)?.sync_all() } else { Ok(()) });
         written.ok()
     }
 }
 
 /// The whole event. PostHog adds the time at which it arrives.
 fn body(state: &State) -> Value {
-    json!({
+    let mut event = json!({
         "api_key": KEY,
         "event": "redvig_active",
         "distinct_id": state.id,
@@ -240,7 +319,12 @@ fn body(state: &State) -> Value {
             "$process_person_profile": false,
             "$geoip_disable": true,
         },
-    })
+    });
+    for (name, [calls, failed]) in &state.calls {
+        event["properties"][format!("calls_{name}")] = json!(calls);
+        event["properties"][format!("failed_{name}")] = json!(failed);
+    }
+    event
 }
 
 /// As in the names of the release archives, such as `macos-arm64`.
@@ -329,7 +413,7 @@ mod tests {
 
     /// The days with an event, and its count, when there are sessions on `days`.
     fn events(store: &Store, days: impl IntoIterator<Item = u64>) -> Vec<(u64, u64)> {
-        days.into_iter().filter_map(|day| Some((day, store.claim(day, ID.into())?.days))).collect()
+        days.into_iter().filter_map(|day| Some((day, store.claim(day, ID.into(), &Calls::new(), true)?.days))).collect()
     }
 
     #[cfg(not(feature = "update-fixture"))]
@@ -340,7 +424,7 @@ mod tests {
 
     #[test]
     fn the_whole_event() {
-        let state = State { id: ID.into(), seen: DAY, days: 5, sent: Some(DAY - 7), tried: None };
+        let state = State { id: ID.into(), seen: DAY, days: 5, sent: Some(DAY - 7), tried: None, calls: Calls::from([("rg", [120, 3]), ("refs", [14, 0])]) };
         // A change here needs a change of specs/cli/telemetry.md and of the privacy policy first.
         let expected = json!({
             "api_key": "phc_IPtbjwwy9YIGg0YNHNxYBePijvTvHEcKAjohah6obYW",
@@ -350,6 +434,10 @@ mod tests {
                 "version": crate::version::version(),
                 "platform": platform(),
                 "days": 5,
+                "calls_rg": 120,
+                "failed_rg": 3,
+                "calls_refs": 14,
+                "failed_refs": 0,
                 "$process_person_profile": false,
                 "$geoip_disable": true,
             },
@@ -392,13 +480,13 @@ mod tests {
     fn after_a_failure_not_before_the_next_day() {
         let (_dir, store) = Dir::new();
         assert_eq!(events(&store, [DAY]), []);
-        let claim = store.claim(DAY + 1, ID.into()).unwrap();
+        let claim = store.claim(DAY + 1, ID.into(), &Calls::from([("rg", [2, 1])]), true).unwrap();
         // While the request runs, others see it as sent.
         assert_eq!(events(&store, [DAY + 1]), []);
         store.give_back(claim, DAY + 1).unwrap();
         assert_eq!(events(&store, [DAY + 1, DAY + 1]), []);
-        let claim = store.claim(DAY + 2, ID.into()).unwrap();
-        assert_eq!(claim.days, 3);
+        let claim = store.claim(DAY + 2, ID.into(), &Calls::from([("ide", [1, 0])]), true).unwrap();
+        assert_eq!((claim.days, &claim.calls), (3, &Calls::from([("ide", [1, 0]), ("rg", [2, 1])])));
         // Midnight passed before the request failed.
         assert_eq!(events(&store, [DAY + 3]), []);
         store.give_back(claim, DAY + 2).unwrap();
@@ -406,8 +494,25 @@ mod tests {
     }
 
     #[test]
+    fn calls_add_up_until_the_event() {
+        let (_dir, store) = Dir::new();
+        let rg = |n| Calls::from([("rg", [n, 1])]);
+        assert_eq!(store.claim(DAY, ID.into(), &rg(3), true), None);
+        // The end of a session stores its calls, also when the event is due, and sends nothing.
+        assert_eq!(store.claim(DAY + 1, ID.into(), &rg(4), false), None);
+        let claim = store.claim(DAY + 1, ID.into(), &Calls::from([("refs", [1, 0])]), true).unwrap();
+        assert_eq!((claim.days, claim.calls), (2, Calls::from([("refs", [1, 0]), ("rg", [7, 2])])));
+        // The next event starts from zero.
+        assert_eq!(store.claim(DAY + 2, ID.into(), &rg(1), true), None);
+        assert_eq!(store.claim(DAY + 8, ID.into(), &Calls::new(), true).unwrap().calls, rg(1));
+        // A name that is no command of redvig never gets into an event.
+        let text = fs::read_to_string(store.file()).unwrap().replace(r#""calls":{}"#, r#""calls":{"/home/me":[1,0],"wc":[2,0]}"#);
+        assert_eq!(State::parse(&text).unwrap().calls, Calls::from([("wc", [2, 0])]));
+    }
+
+    #[test]
     fn a_damaged_state_waits_a_week() {
-        let good = State { id: ID.into(), seen: DAY, days: 3, sent: Some(DAY - 3), tried: None };
+        let good = State { id: ID.into(), seen: DAY, days: 3, sent: Some(DAY - 3), tried: None, calls: Calls::from([("rg", [5, 1])]) };
         assert_eq!(State::parse(&good.json()), Some(good.clone()));
         let sent_later = State { sent: Some(DAY + 1), ..good.clone() }.json();
         let other_id = State { id: "me@example.com".into(), ..good }.json();
@@ -441,7 +546,7 @@ mod tests {
             std::thread::scope(|scope| {
                 for _ in 0..16 {
                     scope.spawn(|| {
-                        let claim = store.claim(day, new_id().unwrap());
+                        let claim = store.claim(day, new_id().unwrap(), &Calls::from([("rg", [1, 0])]), true);
                         claims.fetch_add(claim.is_some() as usize, std::sync::atomic::Ordering::Relaxed);
                     });
                 }
@@ -456,14 +561,14 @@ mod tests {
         let off = |name: &str, value: &str| is_off(&dir.0, &[], |n| (n == name).then(|| value.into()));
         assert!(!off("", ""));
         for (name, value) in [
-            ("DO_NOT_TRACK", "1"), ("DO_NOT_TRACK", "yes"), ("DO_NOT_TRACK", "false"), ("REDVIG_NO_TELEMETRY", "1"),
-            ("REDVIG_NO_TELEMETRY", "Yes"), ("CI", "true"), ("GITHUB_ACTIONS", "true"),
+            ("DO_NOT_TRACK", "1"), ("DO_NOT_TRACK", "yes"), ("REDVIG_ANALYTICS", "0"), ("REDVIG_ANALYTICS", "Off"),
+            ("REDVIG_ANALYTICS", "false"), ("REDVIG_ANALYTICS", "no"), ("CI", "true"), ("GITHUB_ACTIONS", "true"),
             ("KUBERNETES_SERVICE_HOST", "10.0.0.1"),
         ] {
             assert!(off(name, value), "{name}={value}");
         }
         for (name, value) in [
-            ("DO_NOT_TRACK", ""), ("DO_NOT_TRACK", "0"), ("REDVIG_NO_TELEMETRY", "0"), ("REDVIG_NO_TELEMETRY", ""),
+            ("DO_NOT_TRACK", ""), ("DO_NOT_TRACK", "0"), ("DO_NOT_TRACK", "false"), ("REDVIG_ANALYTICS", "1"), ("REDVIG_ANALYTICS", ""),
             ("REDVIG_NO_UPDATE", "1"), ("CI", "false"), ("CI", ""),
         ] {
             assert!(!off(name, value), "{name}={value}");
