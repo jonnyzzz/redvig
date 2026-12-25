@@ -65,6 +65,8 @@ for command in 'curl -fsSL https://redvig.dev/install.sh | sh' 'irm https://redv
     '~/.redvig/bin/redvig mcp' 'redvig ide install'; do
   grep -qF -- "$command" "$site/index.html" || fail "index.html does not show: $command"
 done
+test -s "$site/assets/copy.js" || fail 'missing asset copy.js'
+grep -q 'assets/copy.js?v=' "$site/index.html" || fail 'index.html does not load the copy buttons'
 # Both pages with the measurement render it from data/search_benchmark.toml.
 for page in index.html search/index.html; do
   grep -q 'bar-redvig" style=width:[0-9]' "$site/$page" || fail "$page has no search times"
