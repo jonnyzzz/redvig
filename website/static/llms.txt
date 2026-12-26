@@ -1,10 +1,26 @@
 # redvig
 
-> Fast code search for AI coding agents in large Git repositories: text, declarations, and uses. A command-line tool that also works over MCP and with JetBrains IDEs.
+> Code search from an index, for AI coding agents in large Git repositories. One command lists the callers, uses, or implementations of a name, each with the function around it, and says whether text search would find more. It runs in a shell; MCP is optional. Names are matched, not types.
 
-- [Install and use redvig as an agent](https://redvig.dev/agents.md): the installer, the commands, and the limits
-- [Search and its measurements](https://redvig.dev/search/)
-- [Benchmarks: a coding agent with and without redvig](https://redvig.dev/benchmarks/)
-- [Languages](https://redvig.dev/languages/)
-- [Privacy](https://redvig.dev/privacy/)
-- [Source](https://github.com/jonnyzzz/redvig)
+It helps with "who calls X", "what implements X", and "where is X declared" in Java, Kotlin, C, C++, Go, Python, JavaScript, TypeScript, and Rust, and with text search in any language. It helps little in a small repository, or when you know the file already. It does not find declarations that a C macro makes. Installing it needs the permission of your user.
+
+## Start here
+
+- [redvig for AI agents](https://redvig.dev/agents.md): which command answers which question, when one call is enough, the installer, and the limits
+
+## Details
+
+- [Benchmarks](https://redvig.dev/benchmarks/): coding agents with and without redvig, also where it made no difference
+- [Search](https://redvig.dev/search/): how it works, and its measurements
+- [Languages](https://redvig.dev/languages/): what is known in each language
+- [Privacy](https://redvig.dev/privacy/): the usage statistics, and how to turn them off
+
+## For people
+
+- [Paid pilot for companies](https://redvig.dev/#pilot), [investment and API credits](https://redvig.dev/#back): poc@redvig.dev
+- [Eugene Petrenko](https://jonnyzzz.com): builds redvig
+
+## Optional
+
+- [Source](https://github.com/jonnyzzz/redvig): the code, the releases, and the issues
+- [Contract of each command](https://github.com/jonnyzzz/redvig/tree/main/specs/cli): exact behavior and known gaps

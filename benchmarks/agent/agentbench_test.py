@@ -3,8 +3,10 @@ import json
 import re
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
+from statistics import median
 
 sys.path.insert(0, str(Path(__file__).parent))
 import agentbench as bench  # noqa: E402
@@ -23,6 +25,21 @@ class AgentBench(unittest.TestCase):
         self.assertEqual(shown, export.everything(), "run export.py site")
         for series in shown["series"]:
             self.assertEqual({t["name"] for t in series["tasks"]}, set(bench.tasks()))
+
+    def test_homepage(self):
+        """The numbers in the tabs of the homepage are those of the published runs."""
+        load = lambda name: json.loads((HERE / "results" / name).read_text())  # noqa: E731
+        cases = tomllib.loads((HERE.parent.parent / "website/data/hero_cases.toml").read_text())["cases"]
+        for case in cases:
+            runs = load("trials.json")["trials"][1]["runs"] if case["source"] == "trial" else [
+                r for r in load("agents.json")["runs"] if r["agent"] == case["source"]]
+            for side, variant in (("without", "none"), ("with", "new")):
+                mine = [r for r in runs if (r["question"], r["variant"]) == (case["key"], variant)]
+                # Codex reports a use of its shell twice, as exec and as command_execution.
+                steps = median(sum(n for k, n in r["tool_calls"].items() if k != "exec") for r in mine)
+                self.assertEqual(case[side]["steps"], steps, case["id"])
+                self.assertAlmostEqual(case[side]["seconds"], median(r["seconds"] for r in mine), 0, case["id"])
+                self.assertEqual(case[side]["tokens"], round(median(r["input_tokens"] for r in mine) / 1000), case["id"])
 
     def test_tasks(self):
         self.assertGreaterEqual(len(bench.tasks()), 12)

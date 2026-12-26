@@ -34,7 +34,10 @@ hugo_site(
 exports_files(["layouts/privacy.html"])
 
 # //benchmarks/agent:agentbench_test computes it again from the published runs.
-exports_files(["data/agent_benchmark.json"])
+exports_files([
+    "data/agent_benchmark.json",
+    "data/hero_cases.toml",
+])
 
 sh_test(
     name = "site_test",

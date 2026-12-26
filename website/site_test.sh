@@ -81,6 +81,9 @@ grep -qF 'https://github.com/jonnyzzz/redvig/tree/main/benchmarks/search' "$site
 for command in refs def symbols code outline package; do
   grep -qF "<code>$command</code>" "$site/index.html" || fail "index.html does not list $command"
 done
+for text in 'Text and regex' 'Uses and callers' Implementations Declarations 'Code patterns' 'File outlines' Packages; do
+  grep -qF "<li>$text</li>" "$site/index.html" || fail "the first screen does not list: $text"
+done
 # The languages: what redvig knows, and what is only planned.
 for language in Java Kotlin C C++ Go Python JavaScript TypeScript Rust; do
   grep -qF "<li>$language</li>" "$site/languages/index.html" || fail "languages/ does not list $language"
@@ -101,6 +104,17 @@ for page in index.html benchmarks/index.html; do
 done
 grep -q 'benchmarks/agent/results' "$site/benchmarks/index.html" || fail 'the benchmarks page does not link its data'
 grep -q 'NaN\|<no value>\|%!' "$site/benchmarks/index.html" "$site/index.html" && fail 'a number is missing on a page'
+
+# Every audience has its way from the first screen, and every page names the person behind redvig.
+for id in install pilot back about; do
+  grep -qE "id=\"?$id\"?[ >]" "$site/index.html" || fail "index.html has no section $id"
+done
+for link in '#install' '#pilot' '#back' /agents.md; do
+  sed -nE '/class="?hero wrap/,/class="?install-band/p' "$site/index.html" | grep -qE "href=\"?$link[\" >]" || fail "the first screen does not link $link"
+done
+find "$site" -name '*.html' | while read -r file; do
+  sed -n '/<footer/,$p' "$file" | grep -qE 'href="?https://jonnyzzz.com/?[" >]' || fail "$file does not link jonnyzzz.com in its footer"
+done
 
 # Support for the author: on both pages, and in the footer of every page.
 for page in index.html search/index.html pricing/index.html plugin-testing/index.html; do

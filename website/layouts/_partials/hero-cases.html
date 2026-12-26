@@ -1,0 +1,53 @@
+{{- /* Tabs without JavaScript: a radio button for each case. */ -}}
+{{- $cases := hugo.Data.hero_cases.cases }}
+{{- $b := hugo.Data.search_benchmark }}
+<figure class="example cases">
+  {{- range $i, $c := $cases }}
+  <input type="radio" name="case" id="case-{{ .id }}"{{ if eq $i 0 }} checked{{ end }}>
+  {{- end }}
+  <input type="radio" name="case" id="case-text">
+  <div class="case-tabs">
+    {{- range $cases }}<label for="case-{{ .id }}">{{ .label }}</label>{{ end }}<label for="case-text">Search text</label>
+  </div>
+  {{- range $cases }}
+  <div class="case">
+    <p class="case-question">{{ .question | safeHTML }}</p>
+    <div class="case-sides">
+      {{- range slice (dict "t" "Without redvig" "s" .without "c" "") (dict "t" "With redvig" "s" .with "c" " case-with") }}
+      <div class="case-side{{ .c }}">
+        <p class="case-title">{{ .t }}</p>
+        <p class="case-steps"><strong>{{ .s.steps }}</strong> {{ cond (eq .s.steps 1) "step" "steps" }}</p>
+        <div class="case-blocks" aria-hidden="true">{{ range seq .s.steps }}<i></i>{{ end }}</div>
+        <p class="case-cost">{{ .s.seconds | printf "%.0f" }} s <span>{{ lang.FormatNumber 0 .s.tokens }}k input tokens</span></p>
+        {{- with .s.commands }}
+        <ol class="case-commands">{{ range . }}<li><code>{{ . }}</code></li>{{ end }}</ol>
+        {{- end }}
+        {{- with .s.more }}<p class="case-more">and {{ . }} more</p>{{ end }}
+      </div>
+      {{- end }}
+    </div>
+    <p class="case-note">{{ .note }}</p>
+  </div>
+  {{- end }}
+  <div class="case times">
+    <p class="case-question">Is this text anywhere in the repository?</p>
+    <table aria-label="Time to search for text that is not there, with {{ $b.baseline }} and {{ $b.redvig }}">
+      <tbody>
+        {{- range slice "intellij-community" "linux" "kubernetes" }}{{ with index (where $b.repositories "name" .) 0 }}
+        <tr>
+          <th scope="row">{{ .name }} <small>{{ .files }} files</small></th>
+          <td>
+            <span class="time"><span>ripgrep</span><span>{{ lang.FormatNumber 0 .ripgrep_ms }} ms</span></span>
+            <span class="bar" aria-hidden="true"></span>
+            <span class="time"><strong>redvig</strong><strong>{{ lang.FormatNumber 0 .redvig_ms }} ms</strong></span>
+            <span class="bar bar-redvig" style="width: {{ div (mul 100.0 .redvig_ms) .ripgrep_ms | printf "%.1f" }}%" aria-hidden="true"></span>
+          </td>
+          <td><strong>{{ div (float .ripgrep_ms) .redvig_ms | printf "%.0f" }}×</strong></td>
+        </tr>
+        {{- end }}{{ end }}
+      </tbody>
+    </table>
+    <p class="case-note">{{ $b.baseline }} and {{ $b.redvig }} on an {{ $b.machine }}, median of {{ $b.runs }} runs, for text that is not there.</p>
+  </div>
+  <figcaption>Selected cases where redvig helped most; in others it gained less or was slower. A step is a call of a tool. Input tokens include cached ones, and the index was built before. <a href="{{ "benchmarks/" | relURL }}">All results</a></figcaption>
+</figure>
