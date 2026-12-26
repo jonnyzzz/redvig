@@ -4,16 +4,14 @@
 {{ define "main" }}
     <section class="hero wrap" aria-labelledby="hero-title">
       <div>
-        <h1 id="hero-title">Fast code search for AI agents in <span class="underlined">large repositories.</span></h1>
-        <p>redvig gives any coding agent an index of your Git repository. For questions about code, it finds text, declarations, and uses in fewer steps, so you wait less. It works from the command line or over MCP, with the agent and the model you already have.</p>
-        {{- $t := index hugo.Data.agent_benchmark.trials 1 }}{{ $n := index (where $t.variants "id" "new") 0 }}
-        <p class="hero-next">In a small trial with code questions: {{ partial "percent.html" $n.seconds }} time, {{ partial "percent.html" $n.input_tokens }} input tokens. <a href="{{ "benchmarks/" | relURL }}">What we measured</a></p>
+        <h1 id="hero-title">Who uses this? Your agent knows <span class="underlined">in one call.</span></h1>
+        <p>redvig indexes large Git repositories for any coding agent. The agent asks for a name and gets its uses, with the function around each, in place of a series of greps and file reads. It works with the agent and the model you already have.</p>
         <div class="hero-actions">
           <a class="button button-primary" href="#install">Ask your agent <span aria-hidden="true">↓</span></a>
           <a class="button" href="https://github.com/jonnyzzz/redvig">Open-source core <span aria-hidden="true">↗</span></a>
         </div>
       </div>
-      {{ partial "search-times.html" . }}
+      {{ partial "hero-cases.html" . }}
     </section>
     <section class="install-band" id="install" aria-labelledby="install-title">
       <div class="wrap install-layout install-steps">

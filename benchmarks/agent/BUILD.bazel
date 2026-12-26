@@ -6,7 +6,10 @@ sh_test(
     name = "agentbench_test",
     srcs = ["agentbench_test.sh"],
     args = ["$(location agentbench_test.py)"],
-    data = glob(["**"], exclude = ["BUILD.bazel"]) + ["//website:data/agent_benchmark.json"],
+    data = glob(["**"], exclude = ["BUILD.bazel"]) + [
+        "//website:data/agent_benchmark.json",
+        "//website:data/hero_cases.toml",
+    ],
     # python3 comes from the host.
     local = True,
     env_inherit = ["PATH"],
