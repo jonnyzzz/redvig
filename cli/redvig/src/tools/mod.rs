@@ -36,29 +36,30 @@ pub struct Tool {
     pub summary: &'static str,
     /// The options, for `--help`.
     pub help: &'static str,
-    /// The MCP description.
-    pub brief: &'static str,
+    /// The MCP description. Without one, the tool is not in the list of the MCP server: a client sends that list to the
+    /// model with each request, and an agent has these commands in its shell.
+    pub brief: Option<&'static str>,
     run: Run,
 }
 
 pub const TOOLS: &[Tool] = &[
-    Tool { name: "rg", summary: "search file contents, as ripgrep, from the index", help: search::RG_HELP, brief: brief::RG, run: search::rg },
-    Tool { name: "grep", summary: "search file contents, as grep, from the index", help: search::GREP_HELP, brief: brief::GREP, run: search::grep },
-    Tool { name: "find", summary: "find files and directories", help: find::HELP, brief: brief::FIND, run: find::find },
-    Tool { name: "ls", summary: "list a directory", help: view::LS_HELP, brief: brief::LS, run: view::ls },
-    Tool { name: "cat", summary: "print files", help: view::CAT_HELP, brief: brief::CAT, run: view::cat },
-    Tool { name: "head", summary: "print the start of files", help: view::HEAD_HELP, brief: brief::HEAD, run: view::head },
-    Tool { name: "tail", summary: "print the end of files", help: view::TAIL_HELP, brief: brief::TAIL, run: view::tail },
-    Tool { name: "sed", summary: "print chosen lines of files", help: view::SED_HELP, brief: brief::SED, run: view::sed },
-    Tool { name: "wc", summary: "count lines, words, and bytes", help: view::WC_HELP, brief: brief::WC, run: view::wc },
-    Tool { name: "outline", summary: "list the declarations of a source file", help: symbols::OUTLINE_HELP, brief: brief::OUTLINE, run: symbols::outline },
-    Tool { name: "symbols", summary: "find declarations by name", help: symbols::SYMBOLS_HELP, brief: brief::SYMBOLS, run: symbols::symbols },
-    Tool { name: "def", summary: "find where a name is declared", help: symbols::DEF_HELP, brief: brief::DEF, run: symbols::def },
-    Tool { name: "refs", summary: "find the uses of a name", help: symbols::REFS_HELP, brief: brief::REFS, run: symbols::refs },
-    Tool { name: "package", summary: "list packages, or the files and imports of one", help: symbols::PACKAGE_HELP, brief: brief::PACKAGE, run: symbols::package },
-    Tool { name: "code", summary: "find code by its shape, with placeholders", help: code::HELP, brief: brief::CODE, run: code::code },
-    Tool { name: "index", summary: "build, show, or delete the index of a repository", help: INDEX_HELP, brief: brief::INDEX, run: index_command },
-    Tool { name: "ide", summary: "run Kotlin inside a running JetBrains IDE", help: ide::HELP, brief: brief::IDE, run: ide::ide },
+    Tool { name: "rg", summary: "search file contents, as ripgrep, from the index", help: search::RG_HELP, brief: Some(brief::RG), run: search::rg },
+    Tool { name: "grep", summary: "search file contents, as grep, from the index", help: search::GREP_HELP, brief: None, run: search::grep },
+    Tool { name: "find", summary: "find files and directories", help: find::HELP, brief: None, run: find::find },
+    Tool { name: "ls", summary: "list a directory", help: view::LS_HELP, brief: None, run: view::ls },
+    Tool { name: "cat", summary: "print files", help: view::CAT_HELP, brief: None, run: view::cat },
+    Tool { name: "head", summary: "print the start of files", help: view::HEAD_HELP, brief: None, run: view::head },
+    Tool { name: "tail", summary: "print the end of files", help: view::TAIL_HELP, brief: None, run: view::tail },
+    Tool { name: "sed", summary: "print chosen lines of files", help: view::SED_HELP, brief: None, run: view::sed },
+    Tool { name: "wc", summary: "count lines, words, and bytes", help: view::WC_HELP, brief: None, run: view::wc },
+    Tool { name: "outline", summary: "list the declarations of a source file", help: symbols::OUTLINE_HELP, brief: Some(brief::OUTLINE), run: symbols::outline },
+    Tool { name: "symbols", summary: "find declarations by name", help: symbols::SYMBOLS_HELP, brief: Some(brief::SYMBOLS), run: symbols::symbols },
+    Tool { name: "def", summary: "find where a name is declared", help: symbols::DEF_HELP, brief: Some(brief::DEF), run: symbols::def },
+    Tool { name: "refs", summary: "find the uses of a name", help: symbols::REFS_HELP, brief: Some(brief::REFS), run: symbols::refs },
+    Tool { name: "package", summary: "list packages, or the files and imports of one", help: symbols::PACKAGE_HELP, brief: Some(brief::PACKAGE), run: symbols::package },
+    Tool { name: "code", summary: "find code by its shape, with placeholders", help: code::HELP, brief: Some(brief::CODE), run: code::code },
+    Tool { name: "index", summary: "build, show, or delete the index of a repository", help: INDEX_HELP, brief: None, run: index_command },
+    Tool { name: "ide", summary: "run Kotlin inside a running JetBrains IDE", help: ide::HELP, brief: Some(brief::IDE), run: ide::ide },
 ];
 
 /// Whether an exit code is a failure: for a search, 1 means that nothing matched.

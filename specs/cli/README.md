@@ -43,8 +43,8 @@ The server uses newline-delimited JSON-RPC 2.0 over stdio. Stdout carries only M
   capabilities are `{"tools": {}}`; a build with the updater adds `"logging": {}` and accepts
   `logging/setLevel`, for the restart notice
   ([../distribution/binary-contract.md](../distribution/binary-contract.md) § 3).
-- `tools/list` → the search and viewing commands ([search.md](search.md)), and `ide`.
-- `tools/call` → runs one of them, in its own thread: a long search delays no other answer.
+- `tools/list` → `rg`, `outline`, `symbols`, `def`, `refs`, `package`, `code`, and `ide` ([search.md](search.md) § MCP).
+- `tools/call` → runs one of them, or another search or viewing command, in its own thread: a long search delays no other answer.
 - `notifications/cancelled` → stops the call with that `requestId`, which then gets no answer. An `ide` call
   closes its connection, and the IDE cancels the code
   ([plugin.md](../intellij/plugin.md) § Dialogs, logged exceptions, and cancelling); a call that still

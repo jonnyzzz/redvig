@@ -36,10 +36,13 @@ commands it already knows, answered from an index: `rg`, `grep`, `find`, `ls`, `
   the tool, the arguments that matter most, and the limits of the answer. `["--help"]` prints the rest. `initialize` has
   `instructions`: which question goes to which tool. A test limits the size of both. The texts are in
   `cli/redvig/src/tools/brief.rs`.
+- **The list has only what a shell does not have as well**: `rg`, `outline`, `symbols`, `def`, `refs`, `package`, `code`, and `ide`. A
+  client sends the list with each request: with all 17 tools it was about 4,000 tokens. The other commands (`grep`, `find`, `ls`, `cat`, `head`, `tail`, `sed`, `wc`, `index`) are for the command
+  line. `tools/call` still runs them, for a client that has their names from an earlier version.
 - Every tool takes `args`, a list of strings without shell quoting, and `cwd`, an absolute directory.
 - The result is stdout followed by stderr, at most 60,000 bytes together. What is cut is cut on a line, and the
   result says so. Of many errors, the first and the last ones stay.
-- `index` and `ide` are not marked read-only.
+- `ide` is not marked read-only.
 - `isError` is set when the command failed. A search without a match is not an error.
 - There is no standard input: `cat` without a file is an error. `grep` without a file, or with a directory, works as with
   `-r`: agents forget it, and an error only sends them back to the shell.

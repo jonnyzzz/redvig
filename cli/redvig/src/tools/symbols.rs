@@ -25,8 +25,8 @@ use crate::symbols::packages::{Naming, Package, Packages};
 use crate::symbols::Symbols;
 
 pub const OUTLINE_HELP: &str = "\
-Usage: outline FILE
-The package and the declarations of a source file, nested, each with its lines:
+Usage: outline FILE...
+The package and the declarations of source files, nested, each with its lines:
   37-41:   public UserModel getUserById(RealmModel realm, String id)
 Read from the syntax, so a file with errors or unusual macros can lack some.
 ";
@@ -56,7 +56,7 @@ pub const REFS_HELP: &str = "\
 Usage: refs [OPTIONS] NAME | FILE:LINE:COL | FILE:LINE [PATH...]
        refs [OPTIONS] -e REGEX | --glob GLOB | --camel WORDS [PATH...]
 Uses of a name, in the whole Git repository or below PATH:
-  PATH:LINE: KIND in DECLARATION: SOURCE LINE
+  PATH:LINE: KIND in DECLARATION (ITS LINES): SOURCE LINE
   -k KIND,...  call type inherit import other path; path is a part of the path of an import, a package or a type
                inherit alone also shows the types below: inherit in SUBTYPE through TYPE
   --no-tests   leave out tests, by the usual names of their directories and files
@@ -203,6 +203,8 @@ struct Hit {
     offset: usize,
     /// After the line number.
     label: String,
+    /// The declaration around it, from its name to its end: its lines are shown.
+    around: Option<(usize, usize)>,
     /// What is shown of the source: a range, or the whole line.
     text: Option<Range<usize>>,
     tag: &'static str,
@@ -251,6 +253,14 @@ impl<'a> Lines<'a> {
         self.at = offset;
         self.line
     }
+    /// The lines of a declaration, `8-13` or `8`.
+    fn range(&mut self, text: &[u8], (start, end): (usize, usize)) -> String {
+        let first = self.at(start);
+        let end = end.min(text.len());
+        // A `#define` ends with its newline.
+        let last = self.at(end - usize::from(text[..end].ends_with(b"\n")));
+        if last > first { format!("{first}-{last}") } else { format!("{first}") }
+    }
 }
 
 fn line_around(text: &[u8], offset: usize) -> &[u8] {
@@ -269,13 +279,21 @@ fn print(repo: &Repository, symbols: &Symbols, hits: &[Hit], io: &mut Io) {
             let part = &symbols.parts[run[0].part];
             let (path, text) = (repo.show(&part.path(run[0].file)), part.text(run[0].file));
             let (mut lines, mut out) = (Lines::new(text), Vec::new());
+            // Of their own: going back for each hit would count a long file again and again.
+            let mut starts = Lines::new(text);
+            let mut last: Option<((usize, usize), String)> = None;
             for hit in *run {
                 let shown = match &hit.text {
                     Some(r) => one_line(text.get(r.clone()).unwrap_or(&[])),
                     None => one_line(line_around(text, hit.offset)),
                 };
                 out.extend_from_slice(&path);
-                let _ = writeln!(out, ":{}: {}: {shown}{}", lines.at(hit.offset), hit.label, hit.tag);
+                if let Some(around) = hit.around.filter(|a| last.as_ref().is_none_or(|l| l.0 != *a)) {
+                    let range = starts.range(text, around);
+                    last = Some((around, if range.contains('-') { format!(" ({range})") } else { String::new() }));
+                }
+                let around = hit.around.and(last.as_ref()).map_or("", |l| &l.1);
+                let _ = writeln!(out, ":{}: {}{around}: {shown}{}", lines.at(hit.offset), hit.label, hit.tag);
             }
             out
         };
@@ -342,7 +360,7 @@ impl Found {
     fn hit(&self, symbols: &Symbols, tag: &'static str) -> Hit {
         let d = &self.decl;
         let label = format!("{} {}", d.kind.text(), self.qualified(symbols));
-        Hit { part: self.part, file: self.file, offset: d.name_start, label, text: Some(d.signature.0..d.signature.1), tag, last: false }
+        Hit { part: self.part, file: self.file, offset: d.name_start, label, around: None, text: Some(d.signature.0..d.signature.1), tag, last: false }
     }
 }
 
@@ -916,9 +934,10 @@ fn below(symbols: &Symbols, name: &str, first: Vec<(usize, usize)>) -> Vec<Hit> 
                     if !symbols.counts(p, file) || !seen.insert((p, d)) {
                         continue;
                     }
-                    let within = part.chain(&part.table.decl(d)).into_iter().map(show_bytes).collect::<Vec<_>>().join(".");
+                    let decl = part.table.decl(d);
+                    let within = part.chain(&decl).into_iter().map(show_bytes).collect::<Vec<_>>().join(".");
                     let label = format!("inherit in {within} through {shown}{several}");
-                    hits.push(Hit { part: p, file, offset: r.start, label, text: None, tag: "", last: false });
+                    hits.push(Hit { part: p, file, offset: r.start, label, around: Some((decl.name_start, decl.end)), text: None, tag: "", last: false });
                     next.push((p, d));
                 }
             }
@@ -1031,7 +1050,8 @@ pub fn refs(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, Strin
                     });
                     let kind = r.kind.text();
                     let label = within.map_or_else(|| format!("{kind}{name}"), |w| format!("{kind}{name} in {w}"));
-                    hits.push(Hit { part: p, file, offset: r.start, label, text: None, tag: "", last: r.kind == RefKind::Path });
+                    let around = decl.map(|d| part.table.decl(d)).map(|d| (d.name_start, d.end));
+                    hits.push(Hit { part: p, file, offset: r.start, label, around, text: None, tag: "", last: r.kind == RefKind::Path });
                 }
             }
             hits
@@ -1248,15 +1268,36 @@ pub fn symbols(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, St
 
 pub fn outline(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String> {
     let mut parser = lexopt::Parser::from_args(args);
-    let mut file = None;
+    let mut files = Vec::new();
     while let Some(a) = parser.next().map_err(|e| e.to_string())? {
         match a {
-            Value(v) if file.is_none() => file = Some(text(v)?),
+            Value(v) => files.push(text(v)?),
             other => return Err(unsupported(other)),
         }
     }
+    match &files[..] {
+        [] => Err("a FILE is missing".into()),
+        [file] => outline_one(cx, file, false, io).map(|()| 0),
+        _ => {
+            // As for `cat`: one that cannot be read does not hide the others.
+            let mut code = 0;
+            for file in &files {
+                if let Err(e) = outline_one(cx, file, true, io) {
+                    let _ = writeln!(io.err, "outline: {e}");
+                    code = 2;
+                }
+            }
+            Ok(code)
+        }
+    }
+}
+
+fn outline_one(cx: &Context, file: &str, named: bool, io: &mut Io) -> Answer<()> {
     // One file is parsed faster than an index is checked, and an ignored one is not in it.
-    let (path, language, source, parsed) = parse(cx, &file.ok_or("a FILE is missing")?)?;
+    let (path, language, source, parsed) = parse(cx, file)?;
+    if named {
+        io.out.line(format!("{file}:").as_bytes());
+    }
     let root = Repository::around(cx, path.parent().unwrap_or(&path)).root;
     let place = path.strip_prefix(&root).map(path_bytes).unwrap_or_default();
     let declared = parsed.package.as_ref().map(|p| &source[p.clone()]);
@@ -1272,18 +1313,15 @@ pub fn outline(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, St
     for d in &parsed.decls {
         let depth = if d.parent == NONE { 0 } else { depths[d.parent as usize] + 1 };
         depths.push(depth);
-        let first = lines.at(d.name.start);
-        // A `#define` ends with its newline.
-        let last = lines.at(d.range.end - usize::from(source[..d.range.end].ends_with(b"\n")));
-        let range = if last > first { format!("{first}-{last}") } else { format!("{first}") };
+        let range = lines.range(&source, (d.name.start, d.range.end));
         if !io.out.line(format!("{range}: {}{}", "  ".repeat(depth), one_line(&source[d.signature.clone()])).as_bytes()) {
-            return Ok(0);
+            return Ok(());
         }
     }
     if parsed.partial {
-        let _ = writeln!(io.err, "outline: the parser did not understand a part of this file: declarations can be missing");
+        let _ = writeln!(io.err, "outline: the parser did not understand a part of {file}: declarations can be missing");
     }
-    Ok(0)
+    Ok(())
 }
 
 /// The files with their number of declarations, and what they import, each with its number of files.

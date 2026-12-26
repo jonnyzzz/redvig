@@ -7,7 +7,7 @@
 //!          references, imports, and bytes of text (8 × u64)
 //! files    package, end of its declarations, end of its imports, flags
 //! names    text offset, length, end of its places in `named`, end of its references
-//! decls    name, parent or the name of an owner, name start, signature start, its end, kind and flags
+//! decls    name, parent or the name of an owner, name start, signature start, its end, kind and flags, end
 //! named    declaration numbers, by name
 //! refs     kind and offset, and the declaration or file around it, by name
 //! imports  name, flags
@@ -32,10 +32,10 @@ use memmap2::Mmap;
 use super::extract::Parsed;
 use super::languages::{FINGERPRINT, LANGUAGES};
 
-const MAGIC: u64 = u64::from_le_bytes(*b"rvsymbl3");
+const MAGIC: u64 = u64::from_le_bytes(*b"rvsymbl4");
 const HEADER: usize = 64;
 /// Words per record of each section.
-const SIZES: [usize; 6] = [4, 4, 6, 1, 2, 2];
+const SIZES: [usize; 6] = [4, 4, 7, 1, 2, 2];
 const FILES: usize = 0;
 const NAMES: usize = 1;
 const DECLS: usize = 2;
@@ -153,7 +153,7 @@ impl<'a> Builder<'a> {
                     None => first + d.parent,
                 };
                 let at = [d.name.start, d.signature.start, d.signature.end].map(|n| n as u32);
-                self.words[DECLS].extend([name, parent, at[0], at[1], at[2], d.kind as u32 | d.flags]);
+                self.words[DECLS].extend([name, parent, at[0], at[1], at[2], d.kind as u32 | d.flags, d.range.end as u32]);
             }
             for r in &p.refs {
                 let name = self.name(&text[r.name.clone()]);
@@ -252,6 +252,8 @@ pub struct DeclRecord {
     pub signature: (usize, usize),
     pub kind: Kind,
     pub flags: u32,
+    /// Of the whole declaration, with its body.
+    pub end: usize,
 }
 
 /// What a reference is in.
@@ -460,6 +462,7 @@ impl Table {
             signature: (w(3) as usize, w(4) as usize),
             kind: Kind::number(w(5) & 0xff).unwrap_or_else(|| self.damage(Kind::Class)),
             flags: w(5),
+            end: w(6) as usize,
         }
     }
 

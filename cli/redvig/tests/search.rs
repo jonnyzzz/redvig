@@ -519,14 +519,15 @@ fn mcp_runs_the_same_commands() {
     let instructions = hello["result"]["instructions"].as_str().unwrap();
     // The model reads both with each request.
     assert!(instructions.len() < 1_500, "{}", instructions.len());
-    assert!(list["result"]["tools"].to_string().len() < 10_000, "{}", list["result"]["tools"].to_string().len());
+    assert!(list["result"]["tools"].to_string().len() < 6_500, "{}", list["result"]["tools"].to_string().len());
     let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["rg", "grep", "find", "ls", "cat", "head", "tail", "sed", "wc", "outline", "symbols", "def", "refs", "package", "code", "index", "ide"]);
+    assert_eq!(names, ["rg", "outline", "symbols", "def", "refs", "package", "code", "ide"]);
     for name in names {
         assert!(repo.ok(&[name, "--help"]).contains("Usage:"), "{name}");
-        assert!(instructions.contains(name) || ["ls", "cat", "head", "tail", "sed", "wc", "index", "ide"].contains(&name), "{name}");
+        assert!(instructions.contains(name) || name == "ide", "{name}");
     }
 
+    // The commands that are not in the list answer too: a client may have the names from an earlier version.
     let mut call = |args: &[&str], dir: &str| {
         let cwd = repo.root.join(dir);
         let r = request("tools/call", json!({ "name": args[0], "arguments": { "args": &args[1..], "cwd": cwd } }));
