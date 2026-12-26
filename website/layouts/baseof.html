@@ -38,10 +38,10 @@
       <img src="{{ "assets/logo-light.svg" | relURL }}" width="156" height="38" alt="redvig">
     </a>
     <nav aria-label="Main navigation">
-      <a href="{{ "search/" | relURL }}"{{ if eq .RelPermalink ("search/" | relURL) }} aria-current="page"{{ end }}>Search</a>
       <a href="{{ "benchmarks/" | relURL }}"{{ if eq .RelPermalink ("benchmarks/" | relURL) }} aria-current="page"{{ end }}>Benchmarks</a>
-      <a href="{{ "plugin-testing/" | relURL }}"{{ if eq .RelPermalink ("plugin-testing/" | relURL) }} aria-current="page"{{ end }}>Plugin testing</a>
+      <a href="{{ "/#pilot" | relURL }}">Pilot</a>
       <a href="{{ "pricing/" | relURL }}"{{ if eq .RelPermalink ("pricing/" | relURL) }} aria-current="page"{{ end }}>Pricing</a>
+      <a href="{{ "/#about" | relURL }}">About</a>
       <a class="button" href="{{ "/#install" | relURL }}">Get started <span aria-hidden="true">↘</span></a>
     </nav>
   </header>
@@ -49,20 +49,35 @@
     {{- block "main" . }}{{ end }}
   </main>
   <footer class="site-footer wrap">
-    <span>{{ .Site.Copyright }}</span>
-    <span class="footer-links">
+    <div>
+      <strong>Product</strong>
       <a href="{{ "search/" | relURL }}">Search</a>
       <a href="{{ "benchmarks/" | relURL }}">Benchmarks</a>
       <a href="{{ "languages/" | relURL }}">Languages</a>
       <a href="{{ "ide/" | relURL }}">Your own IDE</a>
       <a href="{{ "plugin-testing/" | relURL }}">Plugin testing</a>
+    </div>
+    <div>
+      <strong>For AI agents</strong>
+      <a href="{{ "agents.md" | relURL }}">agents.md</a>
+      <a href="{{ "llms.txt" | relURL }}">llms.txt</a>
+    </div>
+    <div>
+      <strong>Work with us</strong>
       <a href="{{ "pricing/" | relURL }}">Pricing</a>
-      <a href="{{ "privacy/" | relURL }}">Privacy</a>
+      <a href="{{ "/#pilot" | relURL }}">Run a pilot</a>
+      <a href="{{ "/#back" | relURL }}">Back redvig</a>
       <a href="{{ site.Params.coffee }}">Treat me to a coffee</a>
       <a href="{{ site.Params.sponsors }}">Sponsor</a>
       <a href="mailto:poc@redvig.dev">poc@redvig.dev</a>
+    </div>
+    <div>
+      <strong>Built by</strong>
+      <a href="https://jonnyzzz.com">Eugene Petrenko ↗</a>
       <a href="https://github.com/jonnyzzz/redvig">redvig on GitHub ↗</a>
-    </span>
+      <a href="{{ "privacy/" | relURL }}">Privacy</a>
+      <span>{{ .Site.Copyright }}</span>
+    </div>
   </footer>
 </body>
 </html>

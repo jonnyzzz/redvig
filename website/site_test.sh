@@ -102,6 +102,17 @@ done
 grep -q 'benchmarks/agent/results' "$site/benchmarks/index.html" || fail 'the benchmarks page does not link its data'
 grep -q 'NaN\|<no value>\|%!' "$site/benchmarks/index.html" "$site/index.html" && fail 'a number is missing on a page'
 
+# Every audience has its way from the first screen, and every page names the person behind redvig.
+for id in install pilot back about; do
+  grep -qE "id=\"?$id\"?[ >]" "$site/index.html" || fail "index.html has no section $id"
+done
+for link in '#install' '#pilot' '#back' /agents.md; do
+  sed -nE '/class="?hero wrap/,/class="?install-band/p' "$site/index.html" | grep -qE "href=\"?$link[\" >]" || fail "the first screen does not link $link"
+done
+find "$site" -name '*.html' | while read -r file; do
+  sed -n '/<footer/,$p' "$file" | grep -qE 'href="?https://jonnyzzz.com/?[" >]' || fail "$file does not link jonnyzzz.com in its footer"
+done
+
 # Support for the author: on both pages, and in the footer of every page.
 for page in index.html search/index.html pricing/index.html plugin-testing/index.html; do
   for link in 'https://buy.stripe.com/00wbJ29Z91v6fWd7ZnaZi0d' 'https://github.com/sponsors/jonnyzzz'; do

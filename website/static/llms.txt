@@ -15,6 +15,11 @@ It helps with "who calls X", "what implements X", and "where is X declared" in J
 - [Languages](https://redvig.dev/languages/): what is known in each language
 - [Privacy](https://redvig.dev/privacy/): the usage statistics, and how to turn them off
 
+## For people
+
+- [Paid pilot for companies](https://redvig.dev/#pilot), [investment and API credits](https://redvig.dev/#back): poc@redvig.dev
+- [Eugene Petrenko](https://jonnyzzz.com): builds redvig
+
 ## Optional
 
 - [Source](https://github.com/jonnyzzz/redvig): the code, the releases, and the issues

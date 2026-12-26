@@ -4,13 +4,19 @@
 {{ define "main" }}
     <section class="hero wrap" aria-labelledby="hero-title">
       <div>
-        <h1 id="hero-title">Who uses this? Your agent knows <span class="underlined">in one call.</span></h1>
-        <p>redvig indexes large Git repositories for any coding agent. The agent asks for a name and gets its uses, with the function around each, in place of a series of greps and file reads. It works with the agent and the model you already have.</p>
+        <h1 id="hero-title">Who uses this?<br class="hero-break"> Your agent knows <span class="underlined">in one call.</span></h1>
+        <p>redvig indexes large Git repositories for any coding agent. The agent asks for a name and gets its uses, with the function around each. It works with the agent and the model you already have.</p>
         <div class="hero-actions">
-          <a class="button button-primary" href="#install">Ask your agent <span aria-hidden="true">↓</span></a>
-          <a class="button" href="https://github.com/jonnyzzz/redvig">Open-source core <span aria-hidden="true">↗</span></a>
+          <a class="button button-primary" href="#install">Try it free <span aria-hidden="true">↓</span></a>
+          <a class="button" href="https://github.com/jonnyzzz/redvig">Source on GitHub <span aria-hidden="true">↗</span></a>
         </div>
+        <p class="hero-next">Free for personal use, with an open-source core. Built by <a href="https://jonnyzzz.com">Eugene Petrenko</a>.</p>
       </div>
+      <nav class="paths" aria-label="Other ways to start">
+        <a href="#pilot"><strong>For companies</strong><span>A paid pilot on your own code, measured on your tasks.</span><em>Run a pilot ↓</em></a>
+        <a href="#back"><strong>For backers</strong><span>Invest, give API credits for public tests, or treat me to a coffee.</span><em>Back redvig ↓</em></a>
+        <a href="{{ "agents.md" | relURL }}"><strong>For AI agents</strong><span>The commands, the limits, and when to use grep instead.</span><em>Read agents.md →</em></a>
+      </nav>
       {{ partial "hero-cases.html" . }}
     </section>
     <section class="install-band" id="install" aria-labelledby="install-title">
@@ -57,19 +63,9 @@
         <h2 id="evidence-title">Less time, fewer tokens.</h2>
         <p>We gave a coding agent, Kilo with the model Inkling 2 Mini, six questions about large repositories, {{ $trial.each }} times each, with and without redvig. With it, the agent took {{ partial "change.html" $new.seconds | replaceRE " less" "" }} less time and {{ partial "change.html" $new.input_tokens | replaceRE " less" "" }} fewer input tokens, and gave the same answers.</p>
         <p>This is a small trial, and we also used these questions to improve redvig, so they may flatter it. In an earlier test of 18 mixed tasks, redvig 0.8.1 brought no proven gain. We publish both, and are repeating the 18 tasks with 0.9.1. A first look at Claude Code and Codex, with one run each of three questions, points the same way as the small trial.</p>
-        <p>We are looking for funding or API credits to test redvig with more agents and models, and for funding to keep building it. <a href="{{ "benchmarks/" | relURL }}#funding">Help us test more</a></p>
         <a href="{{ "benchmarks/" | relURL }}">All experiments, and how to repeat them ↘</a>
       </div>
       {{ partial "trial.html" (dict "trial" $trial "variant" "new") }}
-    </section>
-    <section class="workflows wrap" id="search" aria-labelledby="search-title">
-      <h2 id="search-title">What your agent gets today.</h2>
-      <div class="workflow-grid">
-        <article><h3>Commands it already knows</h3><p><code>rg</code>, <code>grep</code>, <code>find</code>, <code>ls</code>, <code>cat</code>, <code>head</code>, <code>tail</code>, <code>sed</code>, <code>wc</code>, and <code>index</code>, in the shell that your agent already uses. <code>rg</code> is an MCP tool too. None of them changes your files.</p></article>
-        <article><h3>Answers that match the disk</h3><p>Each repository gets a memory-mapped index. redvig checks it against the disk before every answer, so a fresh edit is found too.</p></article>
-        <article><h3>Signed automatic updates</h3><p>redvig updates itself while your agent uses it. It runs only updates that carry our post-quantum hybrid signature.</p></article>
-      </div>
-      <a class="more" href="{{ "search/" | relURL }}">How search works, and where it gains less ↘</a>
     </section>
     <section class="workflows ide wrap" id="code" aria-labelledby="code-title">
       <h2 id="code-title">It finds code, not only text.</h2>
@@ -97,21 +93,49 @@
       <p class="ide-status">For {{ delimit hugo.Data.languages.symbols ", " ", and " }}. redvig reads the syntax, not the types: when several declarations share a name, it says so. Uses inside C macros are not found.</p>
       <a class="more" href="{{ "languages/" | relURL }}">All languages, and what works in each ↘</a>
     </section>
+    <section class="workflows wrap" id="search" aria-labelledby="search-title">
+      <h2 id="search-title">What your agent gets today.</h2>
+      <div class="workflow-grid">
+        <article><h3>Commands it already knows</h3><p><code>rg</code>, <code>grep</code>, <code>find</code>, <code>ls</code>, <code>cat</code>, <code>head</code>, <code>tail</code>, <code>sed</code>, <code>wc</code>, and <code>index</code>, in the shell that your agent already uses. <code>rg</code> is an MCP tool too. None of them changes your files.</p></article>
+        <article><h3>Answers that match the disk</h3><p>Each repository gets a memory-mapped index. redvig checks it against the disk before every answer, so a fresh edit is found too.</p></article>
+        <article><h3>Signed automatic updates</h3><p>redvig updates itself while your agent uses it. It runs only updates that carry our post-quantum hybrid signature.</p></article>
+      </div>
+      <a class="more" href="{{ "search/" | relURL }}">How search works, and where it gains less ↘</a>
+    </section>
     <section class="evidence wrap" id="ide" aria-labelledby="ide-title">
       <h2 id="ide-title">Also: your own IDE.</h2>
       <div><p>If you use a JetBrains IDE, redvig can connect your agent to it, for example to rename a class everywhere at once.</p><a href="{{ "ide/" | relURL }}">What works today ↘</a></div>
     </section>
-    <section class="install-band" id="editions" aria-labelledby="editions-title">
-      <div class="wrap install-layout">
+    <section class="install-band" id="pilot" aria-labelledby="pilot-title">
+      <div class="wrap install-layout install-steps">
         <div>
-          <h2 id="editions-title">Free for personal use.</h2>
-          <p>redvig is built on an open-source core. Bring the agent and the model subscription you already use.</p>
+          <h2 id="pilot-title">For companies: try it on your code first.</h2>
+          <p>A pilot is a paid proof of concept on your own codebase. You see what redvig changes on your tasks, also where it does not help. If you then use it every day, a support contract can follow.</p>
+          <p><strong>Your code.</strong> The index stays on the machine where redvig runs. What a command finds goes to your agent, and so to the model provider that you chose. Usage statistics contain no code, and you can turn them off.</p>
+          <p><strong>In development:</strong> one shared index for all your agents and people, so that nobody waits for a new one. <a href="{{ "pricing/" | relURL }}#shared-index">What it would save</a></p>
         </div>
-        <ul class="edition-strip">
-          <li><span><strong>Personal</strong> Free. Try it on your own projects.</span><a href="#install">Install ↑</a></li>
-          <li><span><strong>Enterprise</strong> Tuned to your setup. In development: one index for all your agents and people.</span><a href="mailto:poc@redvig.dev?subject=redvig%20enterprise">Call us ↗</a></li>
-        </ul>
+        <div>
+          <ol class="pilot-steps">
+            <li><h3>Choose</h3><p>We agree on the repository, the agents, and the tasks that matter to you.</p></li>
+            <li><h3>Tune</h3><p>We fit redvig to your agents, model providers, and tools.</p></li>
+            <li><h3>Measure</h3><p>We compare your tasks with and without redvig.</p></li>
+          </ol>
+          <a class="button button-primary" href="mailto:poc@redvig.dev?subject=redvig%20pilot">Discuss a pilot</a>
+          <p>Or write to <a href="mailto:poc@redvig.dev?subject=redvig%20pilot">poc@redvig.dev</a>. Tell us the size of your repository, your agents, and one question that they answer slowly.</p>
+        </div>
       </div>
     </section>
-    {{ partial "coffee.html" . }}
+    <section class="evidence wrap about" id="about" aria-labelledby="about-title">
+      <h2 id="about-title">Who builds it.</h2>
+      <div><p>redvig is built by Eugene Petrenko. Write to me about a pilot, the tests, or funding: <a href="mailto:poc@redvig.dev">poc@redvig.dev</a>.</p><a href="https://jonnyzzz.com">jonnyzzz.com ↗</a> <a href="https://github.com/jonnyzzz">GitHub ↗</a></div>
+    </section>
+    <section class="workflows wrap" id="back" aria-labelledby="back-title">
+      <h2 id="back-title">Help build redvig.</h2>
+      <p class="section-lede">redvig is free for personal use. Pilots, support contracts, and funding pay for the work.</p>
+      <div class="workflow-grid">
+        <article><h3>Invest</h3><p>We are raising to keep building redvig: the shared index server, more languages, and more exact answers in large repositories.</p><a class="button" href="mailto:poc@redvig.dev?subject=redvig%20investment">Talk about investment</a></article>
+        <article><h3>Give API credits</h3><p>Our full tests cover one agent with one model. Credits pay for more agents and models. We name who supported a test, and publish it whatever it shows.</p><a class="button" href="mailto:poc@redvig.dev?subject=redvig%20tests%3A%20API%20credits">Offer API credits</a></article>
+        <article><h3>Treat me to a coffee</h3><p>Does redvig save you time? A coffee or a sponsorship helps too.</p>{{ partial "coffee-buttons.html" . }}</article>
+      </div>
+    </section>
 {{ end }}

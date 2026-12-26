@@ -3,12 +3,12 @@
 [[cases]]
 id = "callers"
 label = "Find callers"
-question = "Which functions of the Linux kernel call <code>lockdep_<wbr>assert_<wbr>irqs_<wbr>enabled</code>?"
+question = "Who calls <code>lockdep_<wbr>assert_<wbr>irqs_<wbr>enabled</code> in the Linux kernel?"
 source = "codex"
 key = "d-irqs"
-without = { steps = 10, seconds = 36.5, tokens = 131, commands = ["cat Documentation/…/coding-assistants.rst", "rg -n -w lockdep_assert_irqs_enabled …", "python3 - <<'PY' … print the code around …", "git grep -l -w lockdep_assert_irqs_enabled", "sed -n '916,944p' kernel/smp.c"], more = 5 }
+without = { steps = 10, seconds = 36.5, tokens = 131, commands = ["cat Documentation/…/coding-assistants.rst", "rg -n -w lockdep_assert_irqs_enabled …", "python3 - <<'PY' … print the code around …"], more = 7 }
 with = { steps = 2, seconds = 23.6, tokens = 70, commands = ["cat Documentation/…/coding-assistants.rst", "redvig refs lockdep_assert_irqs_enabled"] }
-note = "The same 28 functions. Codex 0.180.0 with gpt-6.2-sol, one run each."
+note = "The same 28 functions. One of the 2 steps read a kernel guide. Codex 0.180.0 with gpt-6.2-sol, one run each."
 
 [[cases]]
 id = "implementations"
