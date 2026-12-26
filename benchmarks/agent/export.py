@@ -98,12 +98,38 @@ def trials(file, samples=2000):
     return out
 
 
+def agents(file):
+    data = json.loads(file.read_text())
+    out = []
+    for key, agent in data["agents"].items():
+        row = dict(agent, questions=[])
+        for q in dict.fromkeys(r["question"] for r in data["runs"]):
+            row["questions"].append({"name": q, **{r["variant"]: {m: r[m] for m in ("seconds", "input_tokens")}
+                                                   for r in data["runs"] if (r["agent"], r["question"]) == (key, q)}})
+        for m in ("seconds", "input_tokens"):
+            row[m] = {v: round(sum(q[v][m] for q in row["questions"])) for v in ("none", "new")}
+        out.append(row)
+    return out
+
+
+def index(file):
+    data = json.loads(file.read_text())
+    return {"redvig": data["redvig"], "repositories": [
+        {"name": n, **{k: round(median(b[k + "_seconds"] for b in data["builds"][n]), 1) for k in ("text", "symbols")}}
+        for n in ("keycloak", "kubernetes", "intellij-community", "linux")]}
+
+
+def everything():
+    results = HERE / "results"
+    return {"series": site(sorted(results.glob("[0-9]*.json"), reverse=True)), "trials": trials(results / "trials.json"),
+            "agents": agents(results / "agents.json"), "index": index(results / "index.json")}
+
+
 def main():
     if sys.argv[1] == "runs":
         print(json.dumps(runs(sys.argv[2]), indent=1))
     else:
-        results = HERE / "results"
-        print(json.dumps({"series": site(sorted(results.glob("[0-9]*.json"), reverse=True)), "trials": trials(results / "trials.json")}, indent=1))
+        print(json.dumps(everything(), indent=1))
 
 
 if __name__ == "__main__":

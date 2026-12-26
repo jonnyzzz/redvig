@@ -19,10 +19,8 @@ HERE = Path(__file__).parent
 class AgentBench(unittest.TestCase):
     def test_website(self):
         """What /benchmarks/ shows is computed from the published runs."""
-        results = HERE / "results"
         shown = json.loads((HERE.parent.parent / "website/data/agent_benchmark.json").read_text())
-        self.assertEqual(shown, {"series": export.site(sorted(results.glob("[0-9]*.json"), reverse=True)),
-                                 "trials": export.trials(results / "trials.json")}, "run export.py site")
+        self.assertEqual(shown, export.everything(), "run export.py site")
         for series in shown["series"]:
             self.assertEqual({t["name"] for t in series["tasks"]}, set(bench.tasks()))
 

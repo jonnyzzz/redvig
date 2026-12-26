@@ -57,7 +57,7 @@
       <div>
         <h2 id="evidence-title">Less time, fewer tokens.</h2>
         <p>We gave a coding agent, Kilo with the model Inkling 2 Mini, six questions about large repositories, {{ $trial.each }} times each, with and without redvig. With it, the agent took {{ partial "change.html" $new.seconds | replaceRE " less" "" }} less time and {{ partial "change.html" $new.input_tokens | replaceRE " less" "" }} fewer input tokens, and gave the same answers.</p>
-        <p>This is a small trial, and these questions suit redvig. In an earlier test of 18 mixed tasks, redvig 0.8.1 brought no proven gain. We publish both, and repeat the 18 tasks with 0.9.1.</p>
+        <p>This is a small trial, and we also used these questions to improve redvig, so they may flatter it. In an earlier test of 18 mixed tasks, redvig 0.8.1 brought no proven gain. We publish both, and are repeating the 18 tasks with 0.9.1. A first look at Claude Code and Codex, with one run each of three questions, points the same way as the small trial.</p>
         <p>We are looking for funding to test redvig with more agents and models, and to keep building it. <a href="{{ "benchmarks/" | relURL }}#funding">Help us test more</a></p>
         <a href="{{ "benchmarks/" | relURL }}">All experiments, and how to repeat them ↘</a>
       </div>
@@ -92,7 +92,7 @@
             <li><span>UserCache</span><code>UserCache.java:30</code></li>
             <li><span>UserStorageManager</span><code>UserStorageManager.java:97</code></li>
           </ol>
-          <figcaption>The direct implementations. The answer is shortened: the real one has the full paths and the source lines.</figcaption>
+          <figcaption>Three of the implementations. The real answer has all of them, also the indirect ones, with full paths and source lines.</figcaption>
         </figure>
       </div>
       <p class="ide-status">For {{ delimit hugo.Data.languages.symbols ", " ", and " }}. redvig reads the syntax, not the types: when several declarations share a name, it says so. Uses inside C macros are not found.</p>

@@ -1,0 +1,98 @@
+{
+ "comment": "Three builds from nothing in the containers of the benchmark: 6 cores, 4 GB, Linux arm64.",
+ "redvig": "0.9.1-g1bbb94117a02",
+ "builds": {
+  "linux": [
+   {
+    "text_seconds": 3.37,
+    "symbols_seconds": 62.16,
+    "peak_bytes": 2628108288,
+    "size_bytes": 2388918106,
+    "load": 5.84130859375
+   },
+   {
+    "text_seconds": 2.09,
+    "symbols_seconds": 62.72,
+    "peak_bytes": 2545991680,
+    "size_bytes": 2388918106,
+    "load": 7.365234375
+   },
+   {
+    "text_seconds": 2.08,
+    "symbols_seconds": 65.48,
+    "peak_bytes": 2422194176,
+    "size_bytes": 2388918106,
+    "load": 6.54345703125
+   }
+  ],
+  "keycloak": [
+   {
+    "text_seconds": 0.2,
+    "symbols_seconds": 4.56,
+    "peak_bytes": 317386752,
+    "size_bytes": 124796980,
+    "load": 4.2470703125
+   },
+   {
+    "text_seconds": 0.25,
+    "symbols_seconds": 3.89,
+    "peak_bytes": 310734848,
+    "size_bytes": 124796980,
+    "load": 5.26806640625
+   },
+   {
+    "text_seconds": 0.24,
+    "symbols_seconds": 3.92,
+    "peak_bytes": 313819136,
+    "size_bytes": 124796980,
+    "load": 5.40673828125
+   }
+  ],
+  "kubernetes": [
+   {
+    "text_seconds": 0.55,
+    "symbols_seconds": 15.61,
+    "peak_bytes": 680763392,
+    "size_bytes": 378006460,
+    "load": 5.67529296875
+   },
+   {
+    "text_seconds": 0.68,
+    "symbols_seconds": 14.64,
+    "peak_bytes": 781398016,
+    "size_bytes": 378006460,
+    "load": 5.7470703125
+   },
+   {
+    "text_seconds": 0.64,
+    "symbols_seconds": 14.95,
+    "peak_bytes": 702885888,
+    "size_bytes": 378006460,
+    "load": 6.283203125
+   }
+  ],
+  "intellij-community": [
+   {
+    "text_seconds": 5.47,
+    "symbols_seconds": 47.23,
+    "peak_bytes": 2619080704,
+    "size_bytes": 1316000065,
+    "load": 5.0009765625
+   },
+   {
+    "text_seconds": 4.33,
+    "symbols_seconds": 47.53,
+    "peak_bytes": 2650353664,
+    "size_bytes": 1316000065,
+    "load": 5.7900390625
+   },
+   {
+    "text_seconds": 5.32,
+    "symbols_seconds": 47.01,
+    "peak_bytes": 2727055360,
+    "size_bytes": 1316000065,
+    "load": 6.28369140625
+   }
+  ]
+ }
+}

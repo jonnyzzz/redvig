@@ -3,7 +3,7 @@
 What does redvig change for a coding agent? [Kilo](https://kilo.ai/) with the open-weights model `thinkingmachines/Inkling-2-Mini`, served by
 vLLM on our own machine, gets the same tasks on four large open-source repositories, with and without redvig. Programs check the answers against truths
 that do not come from redvig. **Status: the protocol is frozen since 2026-12-25. The series on redvig 0.8.1 is done:
-180 runs, no proven difference over all tasks. The same series on redvig 0.9.1 comes next.**
+180 runs, no proven difference over all tasks. The same series on redvig 0.9.1 is in progress.**
 
 ## Conditions
 
@@ -132,6 +132,8 @@ python3 benchmarks/agent/agentbench.py report --series first
 - `results/0.8.1.json`: every run of the series, without its transcript.
 - `results/trials.json`: every run of the two trials that led to 0.9, with their questions. These trials have no truth: their
   answers were compared with each other. They used the harness of this directory with other images and questions.
+- `results/agents.json`: a first look at Claude Code and Codex, three questions once each. It is no benchmark.
+- `results/index.json`: three builds of each index.
 - `export.py` makes the first file from a series, and `website/data/agent_benchmark.json` from all of them. A test fails when
   the website does not match the runs.
 
