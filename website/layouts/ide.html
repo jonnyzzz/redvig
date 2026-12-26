@@ -1,0 +1,45 @@
+{{ define "main" }}
+    <section class="pricing-hero wrap" aria-labelledby="workflow-title">
+      <h1 id="workflow-title">Your own IDE, <span class="underlined">open to your agent.</span></h1>
+      <p>redvig connects your agent to the JetBrains IDE you already use. It does not replace it.</p>
+    </section>
+    <section class="workflows ide wrap" id="workflows" aria-label="Your IDE and your agent">
+      <p class="section-lede">The agent asks for a rename, and the IDE does it, on your open project. Under the hood, the agent writes a short Kotlin script, and redvig runs it in the IDE.</p>
+      <div class="ide-layout">
+        <div>
+          <dl class="command-list">
+            <div><dt><code>ide install</code></dt><dd>Put the redvig plugin into your installed IDEs. They load it at their next start.</dd></div>
+            <div><dt><code>ide list</code></dt><dd>Show the running IDEs and their open projects.</dd></div>
+            <div><dt><code>ide guide</code></dt><dd>Print guides with tested code for the agent: refactorings, inspections, tests, the debugger.</dd></div>
+            <div><dt><code>ide screenshot</code></dt><dd>Show the agent a window of the IDE.</dd></div>
+            <div><dt><code>ide download</code></dt><dd>Download an IDE from JetBrains, if you have none.</dd></div>
+            <div><dt><code>ide run</code></dt><dd>Compile Kotlin and run it in the IDE. Agents call it through the <code>ide</code> MCP tool.</dd></div>
+          </dl>
+          <pre><code>redvig ide install
+# Restart the IDE and open a project. Then, in its directory:
+redvig ide run -e 'println("hello " + project.name)'</code></pre>
+          <p>The plugin listens on a local socket, not on a network port, and runs only code that redvig signed. It needs an IDE of version 2026.1 or later. redvig compiles with the Kotlin compiler of an installed IntelliJ IDEA.</p>
+        </div>
+        <figure class="example">
+          <div class="example-head"><span>Rename a Java symbol</span><span>Example workflow</span></div>
+          <div class="sketch"><img src="{{ "assets/rename-sketch.svg" | relURL }}" width="500" height="124" alt=""></div>
+          <ol class="trace">
+            <li><span>Resolve the declaration</span><code>Order.total()</code></li>
+            <li><span>Find its references</span><code>ReferencesSearch</code></li>
+            <li><span>Rename the symbol</span><code>Order.total<span class="changed">Amount</span>()</code></li>
+          </ol>
+          <figcaption>The agent writes this as Kotlin. The IDE updates the references as part of the rename.</figcaption>
+        </figure>
+      </div>
+      <div class="workflow-grid">
+        <article><h3>Find the right symbol</h3><p>Resolve declarations and follow their references across modules using the IDE’s project model.</p></article>
+        <article><h3>Change code structurally</h3><p>Run typed refactors through the IDE. Its inspections are part of the same API.</p></article>
+        <article><h3>Check it by running it</h3><p>Build the project, run its tests, and stop in the debugger to read the values.</p></article>
+      </div>
+      <p class="ide-status"><strong>Tested so far:</strong> IntelliJ IDEA 2026.1 and 2026.3.2 on Linux, with a rename, a build, tests, and a debugger session. The plugin is not yet tested in other JetBrains IDEs, on macOS, or on Windows.</p>
+    </section>
+    <section class="evidence wrap" id="plugin-testing" aria-labelledby="plugin-testing-title">
+      <h2 id="plugin-testing-title">Building an IntelliJ plugin?</h2>
+      <div><p>We test plugins in a real IDE inside a container, with a real AI agent working through your scenarios. Every run is recorded on video. We can run your tests for you, or help you build the same setup in your own CI.</p><a href="{{ "plugin-testing/" | relURL }}">Plugin testing ↘</a></div>
+    </section>
+{{ end }}

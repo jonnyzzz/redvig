@@ -50,7 +50,7 @@ if [ -e "$site/install.sh.sig" ] || [ -e "$site/install.ps1.sig" ]; then
   "$redvig" verify-script "$site/install.ps1" >/dev/null || fail 'install.ps1.sig does not verify'
 fi
 
-for page in index.html search/index.html benchmarks/index.html languages/index.html pricing/index.html plugin-testing/index.html privacy/index.html; do
+for page in index.html search/index.html benchmarks/index.html ide/index.html languages/index.html pricing/index.html plugin-testing/index.html privacy/index.html; do
   test -s "$site/$page" || fail "missing page $page"
 done
 test "$(cat "$site/CNAME")" = redvig.dev || fail 'CNAME is not redvig.dev'
@@ -62,9 +62,10 @@ grep -q 'https://redvig.dev/' "$site/index.html" || fail 'index.html does not us
 
 # The homepage shows how to install redvig and how to connect an agent.
 for command in 'curl -fsSL https://redvig.dev/install.sh | sh' 'irm https://redvig.dev/install.ps1 | iex' \
-    '~/.redvig/bin/redvig mcp' 'redvig ide install'; do
+    '~/.redvig/bin/redvig mcp'; do
   grep -qF -- "$command" "$site/index.html" || fail "index.html does not show: $command"
 done
+grep -qF 'redvig ide install' "$site/ide/index.html" || fail 'ide/ does not show how to install the plugin'
 test -s "$site/assets/copy.js" || fail 'missing asset copy.js'
 grep -q 'assets/copy.js?v=' "$site/index.html" || fail 'index.html does not load the copy buttons'
 # Both pages with the measurement render it from data/search_benchmark.toml.
