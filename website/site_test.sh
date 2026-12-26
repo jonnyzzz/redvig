@@ -81,6 +81,9 @@ grep -qF 'https://github.com/jonnyzzz/redvig/tree/main/benchmarks/search' "$site
 for command in refs def symbols code outline package; do
   grep -qF "<code>$command</code>" "$site/index.html" || fail "index.html does not list $command"
 done
+for text in 'Text and regex' 'Uses and callers' Implementations Declarations 'Code patterns' 'File outlines' Packages; do
+  grep -qF "<li>$text</li>" "$site/index.html" || fail "the first screen does not list: $text"
+done
 # The languages: what redvig knows, and what is only planned.
 for language in Java Kotlin C C++ Go Python JavaScript TypeScript Rust; do
   grep -qF "<li>$language</li>" "$site/languages/index.html" || fail "languages/ does not list $language"

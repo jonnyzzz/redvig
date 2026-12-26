@@ -256,3 +256,5 @@ pre { margin: 0; padding: 12px 14px; border-radius: 5px; background: var(--soft)
   .paths span { display: none; }
 }
 .about p a { display: inline; margin: 0; }
+.does { display: flex; flex-wrap: wrap; gap: 7px; margin: 18px 0 0; padding: 0; list-style: none; }
+.does li { padding: 4px 10px; border: 1px solid #CFC1B5; border-radius: 5px; background: #FFFDF9; font-size: 14px; font-weight: 700; }
