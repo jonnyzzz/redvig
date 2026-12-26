@@ -27,14 +27,14 @@ Usage:
   redvig install redvig     install the launcher and link it onto PATH
   redvig verify-script FILE check a release install script and its FILE.sig
 
-Search and view, also as MCP tools (redvig COMMAND --help lists the options):
+Search and view (redvig COMMAND --help lists the options; rg and those from outline to code are MCP tools too):
   redvig rg PATTERN         search file contents, as ripgrep, from the index
   redvig grep PATTERN FILE  search file contents, as grep, from the index
   redvig find PATH          find files and directories
   redvig ls|cat|head|tail   list a directory, print files or parts of them
   redvig sed -n SCRIPT FILE print chosen lines of files
   redvig wc FILE            count lines, words, and bytes
-  redvig outline FILE       list the declarations of a source file
+  redvig outline FILE...    list the declarations of source files
   redvig symbols REGEX      find declarations by name
   redvig def NAME           find where a name is declared; also: def FILE:LINE:COL
   redvig refs NAME          find the uses of a name

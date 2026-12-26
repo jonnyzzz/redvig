@@ -23,9 +23,9 @@ Run it inside the Git repository. All commands but `index` and `ide` only read.
 | Where is a name declared? | `redvig def schedule` |
 | The same, for a name at a place in a file | `redvig def FILE:LINE:COL` |
 | Who uses it? | `redvig refs tcp_sendmsg` |
-| Only calls, or only direct implementations and subclasses | `redvig refs -k call NAME`, `redvig refs -k inherit NAME` |
+| Only calls, or only implementations and subclasses | `redvig refs -k call NAME`, `redvig refs -k inherit NAME` |
 | Declarations by a pattern, a kind, and a directory | `redvig symbols -k function '^schedule$' kernel/sched` |
-| What is in this file? | `redvig outline FILE` |
+| What is in this file? | `redvig outline FILE...` |
 | Code of a shape | `redvig code 'kmalloc($SIZE, GFP_ATOMIC)'` |
 | A text or a regex | `redvig rg PATTERN [PATH]`, with the options of ripgrep |
 
@@ -36,15 +36,16 @@ Run it inside the Git repository. All commands but `index` and `ide` only read.
 - The first command in a repository builds an index in `~/.redvig/index`. That takes seconds in most repositories. In the Linux kernel, the first `def`, `refs`, or `symbols` can take a minute and 3 GB of memory on a small machine, and the index takes 2.4 GB of disk. Later answers are fast, and the index follows your edits.
 - `redvig index clear` deletes the index of a repository. `REDVIG_NO_INDEX=1` searches without one.
 - Declarations and uses work in Java, Kotlin, C, C++, Go, Python, JavaScript, TypeScript, and Rust. Text search works in every language.
-- `refs -k inherit` lists one level. Ask again with the names it found to get the classes below them.
+- `refs -k inherit` lists all levels: also the classes below the classes it finds.
+- `refs` names the function around each use and its lines, from the syntax tree: `call in Shop.sell (8-13)`. You need not open the file to check that.
 - `def` takes a qualified name, such as `UserProvider.addUser`, but does not look into supertypes. `refs` takes only the last part, `addUser`.
-- Tests are included. Give `refs` the directories you want, or leave tests out with `| grep -v /test/`.
-- Names are matched, not types: `refs` can show uses of another declaration with the same name. Uses inside C macros are not found. Check with `redvig rg -w NAME` when you must not miss one.
+- Tests are included. Give `refs` the directories you want, or leave tests out with `--no-tests`.
+- Names are matched, not types: `refs` can show uses of another declaration with the same name. After the uses come the other lines that have the word, such as in macros and comments. The first line says when `rg -w NAME` finds no more: then the answer is complete.
 - redvig sends usage statistics at most once a week, and none of your code. `REDVIG_ANALYTICS=0` turns that off: https://redvig.dev/privacy/
 
 ## Optional: MCP and JetBrains IDEs
 
-The same commands are tools of a stdio MCP server, `~/.redvig/bin/redvig mcp`:
+A stdio MCP server, `~/.redvig/bin/redvig mcp`, has `refs`, `def`, `symbols`, `outline`, `code`, `package`, `rg`, and `ide` as tools:
 
 - Claude Code: `claude mcp add --scope user redvig -- ~/.redvig/bin/redvig mcp`
 - Codex: `codex mcp add redvig -- ~/.redvig/bin/redvig mcp`

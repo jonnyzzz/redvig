@@ -6,10 +6,10 @@ Rust, C++, and Kotlin. `-t` takes the names of `rg -t` too: `ts` is `.ts` and `.
 
 | Command | Answer |
 |---|---|
-| `outline FILE` | The package and the declarations of a file, nested, with their lines |
+| `outline FILE...` | The package and the declarations of files, nested, with their lines. Several files are each under their name; one that cannot be read does not hide the others, and the exit code is 2 |
 | `symbols [-i] [-k KIND] [-p PACKAGE] [-t LANGUAGE] PATTERN [PATH...]` | Declarations whose name matches |
 | `def NAME \| FILE:LINE:COL \| FILE:LINE` | Where a name is declared, the best candidate first |
-| `refs [-k KIND] [--no-tests] [-p PACKAGE] [-t LANGUAGE] NAME \| FILE:LINE:COL \| FILE:LINE [PATH...]` | Uses of a name, or of all names that match a pattern, with the declaration around each |
+| `refs [-k KIND] [--no-tests] [-p PACKAGE] [-t LANGUAGE] NAME \| FILE:LINE:COL \| FILE:LINE [PATH...]` | Uses of a name, or of all names that match a pattern, with the declaration around each, and its lines when it has several |
 | `package [-t LANGUAGE] [NAME]` | All packages, those that match a pattern, or the files of one and what they import |
 
 The [rules of the search commands](search.md#rules) hold here too: the CLI and the MCP tools give the same

@@ -173,9 +173,10 @@ fn serve<'scope, 'env: 'scope, 'out>(
 
 fn list_tools() -> Vec<Value> {
     let describe = |t: &tools::Tool| {
-        json!({
+        let brief = t.brief?;
+        Some(json!({
             "name": t.name,
-            "description": t.brief,
+            "description": brief,
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -191,11 +192,11 @@ fn list_tools() -> Vec<Value> {
                 },
                 "required": ["args"],
             },
-            // `index clear` deletes the index, and `ide` runs any code.
-            "annotations": { "readOnlyHint": !matches!(t.name, "index" | "ide"), "openWorldHint": t.name == "ide" },
-        })
+            // `ide` runs any code.
+            "annotations": { "readOnlyHint": t.name != "ide", "openWorldHint": t.name == "ide" },
+        }))
     };
-    TOOLS.iter().map(describe).collect()
+    TOOLS.iter().filter_map(describe).collect()
 }
 
 /// Runs one tool. The error is for a request that names no tool or has wrong
@@ -452,7 +453,7 @@ mod tests {
         let frames: Vec<Value> = out.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
         assert_eq!(frames.len(), 2);
         let tools = frames[0]["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), TOOLS.len());
+        assert_eq!(tools.len(), 8);
         assert!(tools.iter().any(|t| t["name"] == "rg"));
         assert_eq!(frames[1]["result"], serde_json::json!({}));
     }

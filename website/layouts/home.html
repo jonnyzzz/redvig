@@ -39,7 +39,7 @@
           </div>
           <div>
             <h3>Optional: connect it over MCP</h3>
-            <p>Then every session of your agent has the same commands as tools.</p>
+            <p>Then every session of your agent has the code commands, <code>rg</code>, and <code>ide</code> as tools.</p>
             <p class="code-label">Claude Code</p>
             <pre><code>claude mcp add --scope user redvig -- ~/.redvig/bin/redvig mcp</code></pre>
             <p class="code-label">Codex</p>
@@ -54,7 +54,7 @@
     <section class="workflows wrap" id="search" aria-labelledby="search-title">
       <h2 id="search-title">What your agent gets today.</h2>
       <div class="workflow-grid">
-        <article><h3>Commands it already knows</h3><p><code>rg</code>, <code>grep</code>, <code>find</code>, <code>ls</code>, <code>cat</code>, <code>head</code>, <code>tail</code>, <code>sed</code>, <code>wc</code>, and <code>index</code>, the same on the command line and as MCP tools. None of them changes your files.</p></article>
+        <article><h3>Commands it already knows</h3><p><code>rg</code>, <code>grep</code>, <code>find</code>, <code>ls</code>, <code>cat</code>, <code>head</code>, <code>tail</code>, <code>sed</code>, <code>wc</code>, and <code>index</code>, in the shell that your agent already uses. <code>rg</code> is an MCP tool too. None of them changes your files.</p></article>
         <article><h3>Answers that match the disk</h3><p>Each repository gets a memory-mapped index. redvig checks it against the disk before every answer, so a fresh edit is found too.</p></article>
         <article><h3>Signed automatic updates</h3><p>redvig updates itself while your agent uses it. It runs only updates that carry our post-quantum hybrid signature.</p></article>
       </div>

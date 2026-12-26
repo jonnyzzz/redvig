@@ -179,6 +179,12 @@ package shop
     let bad = repo.run(&["outline", "Bad.java"]);
     let text = String::from_utf8(bad.stdout).unwrap();
     assert!(text.contains("int good;") && String::from_utf8_lossy(&bad.stderr).contains("can be missing"), "{text}");
+    // Several files, each under its name; one that fails does not hide the others.
+    let shop = format!("java/shop/Shop.java:\n{expected}");
+    assert!(repo.same(&["outline", "java/shop/Shop.java", "java/shop/Closeable.java"]).starts_with(&format!("{shop}java/shop/Closeable.java:\npackage shop\n")));
+    let some = repo.run(&["outline", "absent.c", "java/shop/Shop.java"]);
+    assert_eq!((some.status.code(), String::from_utf8(some.stdout).unwrap()), (Some(2), shop));
+    assert!(String::from_utf8_lossy(&some.stderr).contains("absent.c"));
     for (args, code) in [(&["outline", "README.md"][..], 2), (&["outline", "absent.c"], 2), (&["outline"], 2), (&["outline", "--deep", "c/main.c"], 2)] {
         assert_eq!(repo.run(args).status.code(), Some(code), "{args:?}");
     }
@@ -538,7 +544,7 @@ fn refs_and_packages() {
     let expected = "\
 3 uses of the name Item; 2 declarations have it, and the syntax does not tell which one is used; rg -w Item finds no other line
 java/shop/Shop.java:3: import: import shop.model.Item;
-java/shop/Shop.java:8: type in Shop.sell: public void sell(Item item) {
+java/shop/Shop.java:8: type in Shop.sell (8-13): public void sell(Item item) {
 java/shop/store/Store.java:2: type in Store.open: public interface Store { Store open(shop.model.Item item); }
 ";
     assert_eq!(repo.same(&["refs", "Item"]), expected);
@@ -546,7 +552,7 @@ java/shop/store/Store.java:2: type in Store.open: public interface Store { Store
     assert_eq!(repo.run(&["refs", "-k", "inherit", "audit"]).status.code(), Some(1));
     // The local variables called `size` and `count` are no uses of the field and the method.
     let size = repo.same(&["refs", "size", "java"]);
-    assert_eq!(size.lines().nth(1), Some("java/shop/Shop.java:9: call in Shop.sell: int size = item.size();"));
+    assert_eq!(size.lines().nth(1), Some("java/shop/Shop.java:9: call in Shop.sell (8-13): int size = item.size();"));
     assert!(size.lines().skip(2).all(|l| l.contains(": code: ") || l.contains(": comment: ")), "{size}");
     assert!(repo.same(&["refs", &repo.place("java/shop/model/Item.java", "size")]).starts_with("3 uses of the name size; "));
     assert!(repo.same(&["refs", &repo.place("java/shop/Shop.java", "item)")]).contains("local variable or parameter item"));
@@ -599,6 +605,15 @@ every/a.c:3: comment: /* lonely is slow */
 every/notes.md:1: text: Use lonely, not lonely().
 ";
     assert_eq!(repo.same(&["refs", "lonely"]), expected);
+    // The lines of the function around each use, also when functions follow each other or lie in each other.
+    repo.write("lines/a.py", "def outer():\n    x = distant()\n    def inner():\n        a = 1\n        return distant()\n    return distant()\ndistant()\n");
+    let distant = repo.same(&["refs", "distant"]);
+    assert_eq!(distant.lines().skip(1).collect::<Vec<_>>(), [
+        "lines/a.py:2: call in outer (1-6): x = distant()",
+        "lines/a.py:5: call in outer.inner (3-5): return distant()",
+        "lines/a.py:6: call in outer (1-6): return distant()",
+        "lines/a.py:7: call: distant()",
+    ]);
     // One kind of use: what cannot be one is only counted.
     let calls = repo.same(&["refs", "-k", "call", "lonely"]);
     assert_eq!(calls.lines().skip(1).collect::<Vec<_>>(), expected.lines().skip(1).take(4).collect::<Vec<_>>());
