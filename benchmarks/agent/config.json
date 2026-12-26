@@ -1,5 +1,5 @@
 {
-  "comment": "All that defines a series, apart from the tasks. The address and the name of the model server are never here.",
+  "comment": "All that defines a series, apart from the tasks. The address of the model server is never here.",
   "ubuntu": "ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09",
   "go": ["1.27.5", "6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb"],
   "ripgrep": ["16.0.0", "374f1886be881e8e8683d7107278f7af1b6017fda75eb97de71f5783f42b0110"],

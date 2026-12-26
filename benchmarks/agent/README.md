@@ -1,7 +1,7 @@
 # Agent benchmark
 
-What does redvig change for a coding agent? [Kilo](https://kilo.ai/) with a self-hosted open-weights model gets the
-same tasks on four large open-source repositories, with and without redvig. Programs check the answers against truths
+What does redvig change for a coding agent? [Kilo](https://kilo.ai/) with the open-weights model `thinkingmachines/Inkling-2-Mini`, served by
+vLLM on our own machine, gets the same tasks on four large open-source repositories, with and without redvig. Programs check the answers against truths
 that do not come from redvig. **Status: the protocol is frozen since 2026-12-25. The series on redvig 0.8.1 is done:
 180 runs, no proven difference over all tasks. The same series on redvig 0.9.1 comes next.**
 

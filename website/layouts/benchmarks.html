@@ -23,7 +23,7 @@
     <section class="measured wrap" id="questions" aria-labelledby="questions-title">
       <div>
         <h2 id="questions-title">Questions about code.</h2>
-        <p>The same agent and the same model answered each question {{ $trial.each }} times without redvig and {{ $trial.each }} times with it. Over all six questions, with redvig:</p>
+        <p>One agent, Kilo, with the open-weights model Inkling 2 Mini answered each question {{ $trial.each }} times without redvig and {{ $trial.each }} times with it. Over all six questions, with redvig:</p>
         <dl class="command-list ratios">
           {{- range slice (dict "t" "Time" "v" $new.seconds) (dict "t" "Input tokens" "v" $new.input_tokens) }}
           <div><dt>{{ .t }}</dt><dd>{{ partial "change.html" .v }}. 95% interval: {{ .v.low | printf "%.2f" }} to {{ .v.high | printf "%.2f" }} times the runs without redvig.</dd></div>
@@ -141,7 +141,19 @@
         <article><h3>Checked by programs</h3><p>In the 18 tasks, answers are compared with truths from compilers, parsers, hidden tests, and lists checked line by line. redvig is never the source.</p></article>
         <article><h3>Nothing left out</h3><p>Every run counts, solved or not. A run is repeated only when the network, the model server, or the computer failed, by rules in the plan.</p></article>
       </div>
-      <p class="ide-status"><strong>Limits:</strong> one agent, Kilo {{ $s.kilo }}, with one self-hosted open-weights model, and four repositories. Another agent or model can give other results. The agent without redvig had no language server or IDE. These runs do not measure the work inside a JetBrains IDE.</p>
+      <p class="ide-status"><strong>Limits:</strong> one agent, Kilo {{ $s.kilo }}, with one open-weights model, Inkling 2 Mini, on our own server, and four repositories. Another agent or model can give other results. The agent without redvig had no language server or IDE. These runs do not measure the work inside a JetBrains IDE.</p>
       <a class="more" href="{{ $repo }}/agent#run-it">Repeat the agent benchmark with your own model ↗</a>
+    </section>
+    <section class="install-band funding" id="funding" aria-labelledby="funding-title">
+      <div class="wrap install-layout">
+        <div>
+          <p class="eyebrow">Funding</p>
+          <h2 id="funding-title">Help us test more.</h2>
+        </div>
+        <div>
+          <p>So far we have tested one agent with one model, because each series takes hundreds of runs. We are looking for funding to repeat them with other agents and models, more repositories, and the work inside an IDE, and to keep building redvig. We will publish the losses too.</p>
+          <a class="button button-primary" href="mailto:poc@redvig.dev?subject=redvig%20funding">Email poc@redvig.dev</a>
+        </div>
+      </div>
     </section>
 {{ end }}
