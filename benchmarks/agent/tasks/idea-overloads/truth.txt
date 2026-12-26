@@ -1,0 +1,4 @@
+platform/core-api/src/com/intellij/openapi/vfs/VirtualFileUtil.kt:72
+platform/core-api/src/com/intellij/psi/util/psiTreeUtil.kt:485
+platform/util/src/com/intellij/openapi/util/io/NioPathUtil.kt:110
+plugins/search-everywhere-ml/ranking/core/src/com/intellij/searchEverywhereMl/ranking/core/features/SearchEverywhereFileFeaturesProvider.kt:187

@@ -1,0 +1,7 @@
+{
+  "repository": "intellij-community",
+  "kind": "shape",
+  "language": "Kotlin",
+  "type": "list",
+  "truth": "The PSI of the Kotlin compiler (truth/Kotlin.kt)."
+}

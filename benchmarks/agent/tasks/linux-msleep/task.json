@@ -1,0 +1,7 @@
+{
+  "repository": "linux",
+  "kind": "shape",
+  "language": "C",
+  "type": "list",
+  "truth": "All lines with `msleep` in that directory, each read. The other five calls sleep 100 or 200 ms."
+}

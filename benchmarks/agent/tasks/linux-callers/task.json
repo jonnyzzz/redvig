@@ -1,0 +1,7 @@
+{
+  "repository": "linux",
+  "kind": "uses",
+  "language": "C",
+  "type": "list",
+  "truth": "Three of the calls are in macro bodies. The lines of `git grep -w`, each read; five are no calls."
+}

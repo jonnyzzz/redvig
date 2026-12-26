@@ -1,0 +1,7 @@
+{
+  "repository": "keycloak",
+  "kind": "subtypes",
+  "language": "Java",
+  "type": "list",
+  "truth": "javac's parser over all Java files, and the closure over the names of the supertypes (truth/Types.java, truth/subtypes.py)."
+}

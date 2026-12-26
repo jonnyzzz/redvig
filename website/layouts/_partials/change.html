@@ -1,0 +1,3 @@
+{{- /* "19% less" from {ratio, low, high, noise}, or that nothing is proven. */ -}}
+{{- $p := math.Round (mul 100 (sub .ratio 1.0)) -}}
+{{- if .noise }}no proven difference{{ else }}{{ math.Abs $p }}% {{ cond (lt $p 0.0) "less" "more" }}{{ end -}}

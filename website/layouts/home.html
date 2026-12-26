@@ -51,6 +51,17 @@
         </div>
       </div>
     </section>
+{{- $trial := index hugo.Data.agent_benchmark.trials 1 }}
+{{- $new := index (where $trial.variants "id" "new") 0 }}
+    <section class="measured wrap" id="evidence" aria-labelledby="evidence-title">
+      <div>
+        <h2 id="evidence-title">Less time, fewer tokens.</h2>
+        <p>We gave a coding agent six questions about large repositories, {{ $trial.each }} times each, with and without redvig. With it, the agent took {{ partial "change.html" $new.seconds | replaceRE " less" "" }} less time and {{ partial "change.html" $new.input_tokens | replaceRE " less" "" }} fewer input tokens, and gave the same answers.</p>
+        <p>This is a small trial, and these questions suit redvig. In an earlier test of 18 mixed tasks, redvig 0.8.1 brought no proven gain. We publish both, and repeat the 18 tasks with 0.9.1.</p>
+        <a href="{{ "benchmarks/" | relURL }}">All experiments, and how to repeat them ↘</a>
+      </div>
+      {{ partial "trial.html" (dict "trial" $trial "variant" "new") }}
+    </section>
     <section class="workflows wrap" id="search" aria-labelledby="search-title">
       <h2 id="search-title">What your agent gets today.</h2>
       <div class="workflow-grid">
@@ -138,9 +149,5 @@ redvig ide run -e 'println("hello " + project.name)'</code></pre>
     <section class="evidence wrap" id="plugin-testing" aria-labelledby="plugin-testing-title">
       <h2 id="plugin-testing-title">Building an IntelliJ plugin?</h2>
       <div><p>We test plugins in a real IDE inside a container, with a real AI agent working through your scenarios. Every run is recorded on video. We can run your tests for you, or help you build the same setup in your own CI.</p><a href="{{ "plugin-testing/" | relURL }}">Plugin testing ↘</a></div>
-    </section>
-    <section class="evidence wrap" id="evidence" aria-labelledby="evidence-title">
-      <h2 id="evidence-title">Built on measured runs.</h2>
-      <div><p>redvig is a new product. Our previous version published runs that compared IDE-backed and shell-only agents on structural search, inspections, and safe rename, failures included. We keep running evals as we build redvig.</p><a href="https://devrig.dev/docs/experiment-findings/">Read the previous version’s findings ↗</a></div>
     </section>
 {{ end }}

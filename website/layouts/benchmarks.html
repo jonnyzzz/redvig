@@ -1,0 +1,147 @@
+{{ define "main" }}
+{{- $b := hugo.Data.search_benchmark }}
+{{- $d := hugo.Data.agent_benchmark }}
+{{- $s := index $d.series 0 }}
+{{- $trial := index $d.trials 1 }}
+{{- $first := index $d.trials 0 }}
+{{- $new := index (where $trial.variants "id" "new") 0 }}
+{{- $none := index (where $trial.variants "id" "none") 0 }}
+{{- $repo := "https://github.com/jonnyzzz/redvig/tree/main/benchmarks" }}
+{{- $total := $s.runs }}{{ range $d.trials }}{{ $total = add $total .runs }}{{ end }}
+    <section class="pricing-hero wrap" aria-labelledby="bench-title">
+      <h1 id="bench-title">What we measured, <span class="underlined">losses included.</span></h1>
+      <p>Search commands against ripgrep, and {{ $total }} runs of a coding agent with and without redvig, in four large open-source repositories. Every number here comes from published data, and you can repeat the runs.</p>
+    </section>
+    <section class="workflows results wrap" aria-labelledby="short-title">
+      <h2 id="short-title">In short.</h2>
+      <div class="workflow-grid">
+        <article><p class="figure">5–10×</p><h3>Faster search for rare text</h3><p>Than {{ $b.baseline }}, once the index is built. A regex without fixed text can be slower. <a href="#commands">The commands</a></p></article>
+        <article><p class="figure">−{{ math.Round (mul 100 (sub 1.0 $new.seconds.ratio)) }}% time, −{{ math.Round (mul 100 (sub 1.0 $new.input_tokens.ratio)) }}% tokens</p><h3>For questions about code</h3><p>An agent with the code of redvig 0.9.1, on six questions such as “who calls this?”. A small trial. <a href="#questions">The trial</a></p></article>
+        <article><p class="figure">No proven gain</p><h3>Over 18 mixed tasks, with 0.8.1</h3><p>Searches, renames, and small changes. This result led to 0.9. We are repeating it with 0.9.1. <a href="#tasks">The benchmark</a></p></article>
+      </div>
+    </section>
+    <section class="measured wrap" id="questions" aria-labelledby="questions-title">
+      <div>
+        <h2 id="questions-title">Questions about code.</h2>
+        <p>The same agent and the same model answered each question {{ $trial.each }} times without redvig and {{ $trial.each }} times with it. Over all six questions, with redvig:</p>
+        <dl class="command-list ratios">
+          {{- range slice (dict "t" "Time" "v" $new.seconds) (dict "t" "Input tokens" "v" $new.input_tokens) }}
+          <div><dt>{{ .t }}</dt><dd>{{ partial "change.html" .v }}. 95% interval: {{ .v.low | printf "%.2f" }} to {{ .v.high | printf "%.2f" }} times the runs without redvig.</dd></div>
+          {{- end }}
+          <div><dt>Answers</dt><dd>The same in all {{ $trial.runs }} runs.</dd></div>
+        </dl>
+        <p><strong>Read it with care.</strong> Six questions are few, and questions about callers and implementations suit redvig. We compared the answers with each other, not with a separately made truth. The binary was a build of the code that became 0.9.1.</p>
+        <a href="{{ $repo }}/agent/results/trials.json">All runs and the full questions ↗</a>
+      </div>
+      {{ partial "trial.html" (dict "trial" $trial "variant" "new") }}
+    </section>
+    <section class="measured wrap" id="changes" aria-labelledby="changes-title">
+      <div>
+        <h2 id="changes-title">What made the difference.</h2>
+        {{- $used := 0 }}{{ range $s.tasks }}{{ $used = add $used .used }}{{ end }}
+        <p>With redvig 0.8.1 the agent had 17 more tools. In {{ sub $s.each $used }} of the {{ $s.each }} runs with it, the agent called none of them, and often it searched again with <code>grep</code> afterwards. So we changed what redvig tells the agent, and tried each version on the same six questions, which are not part of the benchmark.</p>
+        <p>The two trials ran at different times, so compare each row only with the runs without redvig of its own trial. The difference between 7 and 8 tools is within the noise. The answers agreed in both trials, except that two runs of the first wrote function names in another form.</p>
+      </div>
+      <div class="scroll" tabindex="0" role="region" aria-label="Results of the two trials">
+        <table class="data">
+          <thead><tr><th scope="col">Compared with no redvig</th><th scope="col">Time</th><th scope="col">Input tokens</th></tr></thead>
+          {{- range $i, $t := $d.trials }}
+          <tbody>
+            <tr><th scope="rowgroup" colspan="3">Trial {{ add $i 1 }}, {{ $t.runs }} runs</th></tr>
+            {{- range $t.variants }}{{ if ne .id "none" }}
+            <tr><th scope="row">{{ .title }}</th>{{ range slice .seconds .input_tokens }}<td{{ if not .noise }} class="less"{{ end }}>{{ .ratio | printf "%.2f" }} <small>{{ .low | printf "%.2f" }}–{{ .high | printf "%.2f" }}</small></td>{{ end }}</tr>
+            {{- end }}{{ end }}
+          </tbody>
+          {{- end }}
+        </table>
+        <p class="plan-note">Below 1 is less with redvig. Small numbers: the 95% interval. Bold: the interval does not contain 1.</p>
+      </div>
+    </section>
+    <section class="workflows wrap" id="tasks" aria-labelledby="tasks-title">
+      <h2 id="tasks-title">18 tasks, {{ $s.runs }} runs.</h2>
+      <p class="section-lede">Tasks that a developer gives: find, rename, change, and test. We wrote the plan before the runs and did not pick the tasks by who wins. This is redvig {{ index (split $s.redvig "-") 0 }}; the same runs with 0.9.1 come next.</p>
+      <dl class="command-list ratios tasks-all">
+        <div><dt>Solved</dt><dd>{{ $s.solved.b }} of {{ $s.each }} runs with redvig, {{ $s.solved.a }} of {{ $s.each }} without. Too close to tell.</dd></div>
+        <div><dt>Time</dt><dd>{{ $s.all.seconds.ratio | printf "%.2f" }} times the runs without redvig, 95% interval {{ $s.all.seconds.low | printf "%.2f" }} to {{ $s.all.seconds.high | printf "%.2f" }}: {{ partial "change.html" $s.all.seconds }}.</dd></div>
+        <div><dt>Input tokens</dt><dd>{{ $s.all.input_tokens.ratio | printf "%.2f" }} times, {{ $s.all.input_tokens.low | printf "%.2f" }} to {{ $s.all.input_tokens.high | printf "%.2f" }}: {{ partial "change.html" $s.all.input_tokens }}.</dd></div>
+        <div><dt>Time by repository</dt><dd>{{ range $i, $r := $s.repositories }}{{ if $i }}, {{ end }}{{ .name }} {{ .seconds | printf "%.2f" }}{{ end }} times the runs without redvig. The plan claims no significance for single repositories.</dd></div>
+      </dl>
+      <div class="scroll" tabindex="0" role="region" aria-label="Results of all 18 tasks">
+        <table class="data">
+          <thead><tr><th scope="col">Task</th><th scope="col">Solved<small>without → with</small></th><th scope="col">Time, s<small>without → with</small></th><th scope="col">Input tokens, k<small>without → with</small></th><th scope="col">Runs that<small>called its tools</small></th></tr></thead>
+          {{- range $s.repositories }}
+          {{- $name := .name }}
+          <tbody>
+            <tr><th scope="rowgroup" colspan="5">{{ $name }}</th></tr>
+            {{- range where $s.tasks "repository" $name }}
+            <tr><th scope="row"><a href="{{ $repo }}/agent/tasks/{{ .name }}">{{ index hugo.Data.agent_tasks.tasks .name }}</a></th>
+              <td>{{ .a.solved }} → {{ .b.solved }} of {{ .b.runs }}</td>
+              <td{{ if not .seconds.noise }} class="less"{{ end }}>{{ lang.FormatNumber 0 .a.seconds }} → {{ lang.FormatNumber 0 .b.seconds }}</td>
+              <td{{ if not .input_tokens.noise }} class="less"{{ end }}>{{ lang.FormatNumber 0 (div (float .a.input_tokens) 1000) }} → {{ lang.FormatNumber 0 (div (float .b.input_tokens) 1000) }}</td>
+              <td>{{ .used }} of {{ .b.runs }}</td></tr>
+            {{- end }}
+          </tbody>
+          {{- end }}
+        </table>
+      </div>
+      <p class="plan-note">Medians of five runs. Bold: a difference with p &lt; 0.01, in either direction; all others may be chance. With 18 tasks and two measures, single bold cells can still be luck.</p>
+      <a class="more" href="{{ $repo }}/agent/results">The numbers of every run ↗</a>
+    </section>
+    <section class="measured wrap" id="commands" aria-labelledby="commands-title">
+      <div>
+        <h2 id="commands-title">The commands alone.</h2>
+        <p>Without an agent: the same search with {{ $b.baseline }} and with redvig. Both gave the same output in all {{ $b.queries }} queries for each repository.</p>
+        <dl class="command-list ratios">
+          {{- range $b.ratios }}
+          <div><dt>{{ .query }}</dt><dd>{{ .ratio }}{{ with .note }}. {{ . }}{{ end }}</dd></div>
+          {{- end }}
+        </dl>
+        <p>An agent spends most of its time waiting for its model, so a faster command alone changes little. Fewer steps change more.</p>
+        <a href="{{ $b.source }}">Run this benchmark yourself ↗</a>
+      </div>
+      {{ partial "search-times.html" . }}
+    </section>
+    <section class="measured wrap" id="index-cost" aria-labelledby="index-title">
+      <div>
+        <h2 id="index-title">What the index costs.</h2>
+        <p>The numbers above are for a warm tool: the index was there. redvig builds it once for each repository or worktree, and then reads only what changed. The time below comes on top of the first question.</p>
+      </div>
+      <div class="scroll" tabindex="0" role="region" aria-label="Time to build the index">
+        <table class="data">
+          <thead><tr><th scope="col">First build</th><th scope="col">Text</th><th scope="col">Symbols</th></tr></thead>
+          <tbody>
+            {{- range hugo.Data.agent_tasks.index }}
+            <tr><th scope="row">{{ .name }}</th><td>{{ .text_s }} s</td><td>{{ .symbols_s }} s</td></tr>
+            {{- end }}
+          </tbody>
+        </table>
+        <p class="plan-note">Median of three builds. {{ hugo.Data.agent_tasks.index_date }}.</p>
+      </div>
+    </section>
+    {{- $saved := sub $none.seconds_mean $new.seconds_mean }}
+    {{- $tokens := sub $none.tokens_mean $new.tokens_mean }}
+    <section class="install-band" id="scale" aria-labelledby="scale-title">
+      <div class="wrap install-layout">
+        <div>
+          <h2 id="scale-title">What it means for many agents.</h2>
+          <p>A calculation, not a measurement. It takes the average question of the trial above: {{ $none.seconds_mean }} s without redvig, {{ $new.seconds_mean }} s with it. Most input tokens are cached ones, which cost less. Mixed work will save less, and the first build of each index is not in it.</p>
+        </div>
+        <ul class="edition-strip">
+          {{- range slice (dict "who" "One developer" "n" 20 "how" "20 questions a day") (dict "who" "1,000 agents" "n" 20000 "how" "20 questions a day each") }}
+          {{- $h := div (mul (float $saved) .n) 3600 }}
+          <li><span><strong>{{ .who }}</strong> {{ .how }}</span><span>{{ if lt $h 1 }}{{ lang.FormatNumber 0 (mul $h 60) }} minutes{{ else }}{{ lang.FormatNumber 0 $h }} hours{{ end }} of waiting and {{ $m := div (mul (float $tokens) .n) 1000000 }}{{ if lt $m 1000 }}{{ lang.FormatNumber 1 $m }} million{{ else }}{{ lang.FormatNumber 1 (div $m 1000) }} billion{{ end }} input tokens less a day</span></li>
+          {{- end }}
+        </ul>
+      </div>
+    </section>
+    <section class="workflows wrap" id="method" aria-labelledby="method-title">
+      <h2 id="method-title">How we measure.</h2>
+      <div class="workflow-grid">
+        <article><h3>Only redvig differs</h3><p>The same image, model, prompt, commit, and limits. The prompt never mentions redvig. Without it, the agent still has a shell with ripgrep and Git.</p></article>
+        <article><h3>Checked by programs</h3><p>In the 18 tasks, answers are compared with truths from compilers, parsers, hidden tests, and lists checked line by line. redvig is never the source.</p></article>
+        <article><h3>Nothing left out</h3><p>Every run counts, solved or not. A run is repeated only when the network, the model server, or the computer failed, by rules in the plan.</p></article>
+      </div>
+      <p class="ide-status"><strong>Limits:</strong> one agent, Kilo {{ $s.kilo }}, with one self-hosted open-weights model, and four repositories. Another agent or model can give other results. The agent without redvig had no language server or IDE. These runs do not measure the work inside a JetBrains IDE.</p>
+      <a class="more" href="{{ $repo }}/agent#run-it">Repeat the agent benchmark with your own model ↗</a>
+    </section>
+{{ end }}

@@ -1,0 +1,7 @@
+{
+  "repository": "keycloak",
+  "kind": "uses",
+  "language": "Java",
+  "type": "list",
+  "truth": "Resolved by javac with the class path of the build (truth/Callers.java)."
+}

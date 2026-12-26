@@ -1,0 +1,926 @@
+{
+ "series": [
+  {
+   "redvig": "0.8.1-g2c1ecd923f66",
+   "kilo": "7.10.0",
+   "started": "2026-12-25",
+   "runs": 180,
+   "solved_p": 0.45,
+   "solved": {
+    "a": 88,
+    "b": 90
+   },
+   "each": 90,
+   "all": {
+    "seconds": {
+     "ratio": 0.97,
+     "low": 0.85,
+     "high": 1.1,
+     "noise": true
+    },
+    "turns": {
+     "ratio": 0.93,
+     "low": 0.85,
+     "high": 1.05,
+     "noise": true
+    },
+    "input_tokens": {
+     "ratio": 1.08,
+     "low": 0.93,
+     "high": 1.23,
+     "noise": true
+    },
+    "uncached": {
+     "ratio": 1.01,
+     "low": 0.81,
+     "high": 1.13,
+     "noise": true
+    },
+    "output_tokens": {
+     "ratio": 0.97,
+     "low": 0.83,
+     "high": 1.08,
+     "noise": true
+    }
+   },
+   "repositories": [
+    {
+     "name": "intellij-community",
+     "seconds": 0.72,
+     "input_tokens": 0.69
+    },
+    {
+     "name": "keycloak",
+     "seconds": 0.93,
+     "input_tokens": 1.18
+    },
+    {
+     "name": "kubernetes",
+     "seconds": 1.16,
+     "input_tokens": 1.43
+    },
+    {
+     "name": "linux",
+     "seconds": 1.16,
+     "input_tokens": 1.24
+    }
+   ],
+   "tasks": [
+    {
+     "name": "idea-catching",
+     "repository": "intellij-community",
+     "kind": "list",
+     "a": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 254.14,
+      "input_tokens": 848790,
+      "turns": 22
+     },
+     "b": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 133.29,
+      "input_tokens": 573563,
+      "turns": 14
+     },
+     "seconds": {
+      "ratio": 0.52,
+      "noise": true
+     },
+     "input_tokens": {
+      "ratio": 0.68,
+      "noise": true
+     },
+     "used": 5
+    },
+    {
+     "name": "idea-notification",
+     "repository": "intellij-community",
+     "kind": "list",
+     "a": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 66.62,
+      "input_tokens": 451756,
+      "turns": 15
+     },
+     "b": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 36.85,
+      "input_tokens": 251606,
+      "turns": 9
+     },
+     "seconds": {
+      "ratio": 0.55,
+      "noise": false
+     },
+     "input_tokens": {
+      "ratio": 0.56,
+      "noise": false
+     },
+     "used": 4
+    },
+    {
+     "name": "idea-overloads",
+     "repository": "intellij-community",
+     "kind": "list",
+     "a": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 104.02,
+      "input_tokens": 559207,
+      "turns": 14
+     },
+     "b": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 81.29,
+      "input_tokens": 328351,
+      "turns": 10
+     },
+     "seconds": {
+      "ratio": 0.78,
+      "noise": true
+     },
+     "input_tokens": {
+      "ratio": 0.59,
+      "noise": true
+     },
+     "used": 5
+    },
+    {
+     "name": "idea-rename",
+     "repository": "intellij-community",
+     "kind": "edit",
+     "a": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 107.73,
+      "input_tokens": 552663,
+      "turns": 16
+     },
+     "b": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 121.61,
+      "input_tokens": 552851,
+      "turns": 14
+     },
+     "seconds": {
+      "ratio": 1.13,
+      "noise": true
+     },
+     "input_tokens": {
+      "ratio": 1.0,
+      "noise": true
+     },
+     "used": 4
+    },
+    {
+     "name": "idea-widgets",
+     "repository": "intellij-community",
+     "kind": "list",
+     "a": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 381.54,
+      "input_tokens": 1823134,
+      "turns": 38
+     },
+     "b": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 292.83,
+      "input_tokens": 1312516,
+      "turns": 25
+     },
+     "seconds": {
+      "ratio": 0.77,
+      "noise": true
+     },
+     "input_tokens": {
+      "ratio": 0.72,
+      "noise": true
+     },
+     "used": 5
+    },
+    {
+     "name": "keycloak-actions",
+     "repository": "keycloak",
+     "kind": "list",
+     "a": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 117.37,
+      "input_tokens": 424005,
+      "turns": 15
+     },
+     "b": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 159.67,
+      "input_tokens": 775938,
+      "turns": 20
+     },
+     "seconds": {
+      "ratio": 1.36,
+      "noise": true
+     },
+     "input_tokens": {
+      "ratio": 1.83,
+      "noise": true
+     },
+     "used": 5
+    },
+    {
+     "name": "keycloak-callers",
+     "repository": "keycloak",
+     "kind": "list",
+     "a": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 176.41,
+      "input_tokens": 880534,
+      "turns": 23
+     },
+     "b": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 187.53,
+      "input_tokens": 1269499,
+      "turns": 29
+     },
+     "seconds": {
+      "ratio": 1.06,
+      "noise": true
+     },
+     "input_tokens": {
+      "ratio": 1.44,
+      "noise": true
+     },
+     "used": 1
+    },
+    {
+     "name": "keycloak-dialogs",
+     "repository": "keycloak",
+     "kind": "list",
+     "a": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 89.32,
+      "input_tokens": 316336,
+      "turns": 10
+     },
+     "b": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 93.9,
+      "input_tokens": 431610,
+      "turns": 11
+     },
+     "seconds": {
+      "ratio": 1.05,
+      "noise": true
+     },
+     "input_tokens": {
+      "ratio": 1.36,
+      "noise": true
+     },
+     "used": 1
+    },
+    {
+     "name": "keycloak-weeks",
+     "repository": "keycloak",
+     "kind": "edit",
+     "a": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 319.26,
+      "input_tokens": 2366774,
+      "turns": 44
+     },
+     "b": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 157.37,
+      "input_tokens": 1259536,
+      "turns": 26
+     },
+     "seconds": {
+      "ratio": 0.49,
+      "noise": true
+     },
+     "input_tokens": {
+      "ratio": 0.53,
+      "noise": true
+     },
+     "used": 4
+    },
+    {
+     "name": "kube-age",
+     "repository": "kubernetes",
+     "kind": "edit",
+     "a": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 97.39,
+      "input_tokens": 424276,
+      "turns": 15
+     },
+     "b": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 130.25,
+      "input_tokens": 537738,
+      "turns": 17
+     },
+     "seconds": {
+      "ratio": 1.34,
+      "noise": true
+     },
+     "input_tokens": {
+      "ratio": 1.27,
+      "noise": true
+     },
+     "used": 2
+    },
+    {
+     "name": "kube-callers",
+     "repository": "kubernetes",
+     "kind": "list",
+     "a": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 111.55,
+      "input_tokens": 237496,
+      "turns": 8
+     },
+     "b": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 121.1,
+      "input_tokens": 460479,
+      "turns": 12
+     },
+     "seconds": {
+      "ratio": 1.09,
+      "noise": true
+     },
+     "input_tokens": {
+      "ratio": 1.94,
+      "noise": true
+     },
+     "used": 1
+    },
+    {
+     "name": "kube-eof",
+     "repository": "kubernetes",
+     "kind": "list",
+     "a": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 97.81,
+      "input_tokens": 283015,
+      "turns": 10
+     },
+     "b": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 99.88,
+      "input_tokens": 326109,
+      "turns": 10
+     },
+     "seconds": {
+      "ratio": 1.02,
+      "noise": true
+     },
+     "input_tokens": {
+      "ratio": 1.15,
+      "noise": true
+     },
+     "used": 1
+    },
+    {
+     "name": "kube-importers",
+     "repository": "kubernetes",
+     "kind": "list",
+     "a": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 41.93,
+      "input_tokens": 123439,
+      "turns": 6
+     },
+     "b": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 55.59,
+      "input_tokens": 204527,
+      "turns": 8
+     },
+     "seconds": {
+      "ratio": 1.33,
+      "noise": true
+     },
+     "input_tokens": {
+      "ratio": 1.66,
+      "noise": true
+     },
+     "used": 1
+    },
+    {
+     "name": "kube-rename",
+     "repository": "kubernetes",
+     "kind": "edit",
+     "a": {
+      "solved": 3,
+      "runs": 5,
+      "seconds": 196.49,
+      "input_tokens": 775493,
+      "turns": 24
+     },
+     "b": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 212.66,
+      "input_tokens": 996591,
+      "turns": 26
+     },
+     "seconds": {
+      "ratio": 1.08,
+      "noise": true
+     },
+     "input_tokens": {
+      "ratio": 1.29,
+      "noise": true
+     },
+     "used": 3
+    },
+    {
+     "name": "linux-callers",
+     "repository": "linux",
+     "kind": "list",
+     "a": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 68.99,
+      "input_tokens": 229302,
+      "turns": 9
+     },
+     "b": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 79.25,
+      "input_tokens": 249377,
+      "turns": 7
+     },
+     "seconds": {
+      "ratio": 1.15,
+      "noise": true
+     },
+     "input_tokens": {
+      "ratio": 1.09,
+      "noise": true
+     },
+     "used": 3
+    },
+    {
+     "name": "linux-msleep",
+     "repository": "linux",
+     "kind": "list",
+     "a": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 46.28,
+      "input_tokens": 177791,
+      "turns": 8
+     },
+     "b": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 70.84,
+      "input_tokens": 336348,
+      "turns": 11
+     },
+     "seconds": {
+      "ratio": 1.53,
+      "noise": true
+     },
+     "input_tokens": {
+      "ratio": 1.89,
+      "noise": false
+     },
+     "used": 1
+    },
+    {
+     "name": "linux-rename",
+     "repository": "linux",
+     "kind": "edit",
+     "a": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 76.72,
+      "input_tokens": 340547,
+      "turns": 13
+     },
+     "b": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 87.29,
+      "input_tokens": 412202,
+      "turns": 10
+     },
+     "seconds": {
+      "ratio": 1.14,
+      "noise": true
+     },
+     "input_tokens": {
+      "ratio": 1.21,
+      "noise": true
+     },
+     "used": 0
+    },
+    {
+     "name": "linux-sysfs",
+     "repository": "linux",
+     "kind": "list",
+     "a": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 24.4,
+      "input_tokens": 218821,
+      "turns": 10
+     },
+     "b": {
+      "solved": 5,
+      "runs": 5,
+      "seconds": 21.75,
+      "input_tokens": 205008,
+      "turns": 8
+     },
+     "seconds": {
+      "ratio": 0.89,
+      "noise": true
+     },
+     "input_tokens": {
+      "ratio": 0.94,
+      "noise": true
+     },
+     "used": 0
+    }
+   ]
+  }
+ ],
+ "trials": [
+  {
+   "date": "2026-12-26",
+   "runs": 72,
+   "each": 3,
+   "variants": [
+    {
+     "id": "none",
+     "title": "Without redvig",
+     "seconds_mean": 127,
+     "tokens_mean": 507266
+    },
+    {
+     "id": "old",
+     "title": "redvig 0.8.1: 17 tools",
+     "seconds_mean": 139,
+     "tokens_mean": 441293,
+     "seconds": {
+      "ratio": 1.06,
+      "low": 0.9,
+      "high": 1.24,
+      "noise": true
+     },
+     "input_tokens": {
+      "ratio": 0.92,
+      "low": 0.78,
+      "high": 1.08,
+      "noise": true
+     }
+    },
+    {
+     "id": "full",
+     "title": "New texts, 17 tools",
+     "seconds_mean": 123,
+     "tokens_mean": 462756,
+     "seconds": {
+      "ratio": 0.93,
+      "low": 0.83,
+      "high": 1.06,
+      "noise": true
+     },
+     "input_tokens": {
+      "ratio": 0.84,
+      "low": 0.69,
+      "high": 1.02,
+      "noise": true
+     }
+    },
+    {
+     "id": "few",
+     "title": "New texts, 7 tools",
+     "seconds_mean": 108,
+     "tokens_mean": 401473,
+     "seconds": {
+      "ratio": 0.82,
+      "low": 0.71,
+      "high": 0.94,
+      "noise": false
+     },
+     "input_tokens": {
+      "ratio": 0.68,
+      "low": 0.54,
+      "high": 0.84,
+      "noise": false
+     }
+    }
+   ],
+   "questions": [
+    {
+     "name": "d-listeners",
+     "repository": "keycloak",
+     "text": "Which classes implement <code>EventListenerProvider</code>, also through a superclass?",
+     "none": {
+      "seconds": 120.91,
+      "input_tokens": 649586
+     },
+     "old": {
+      "seconds": 131.07,
+      "input_tokens": 568000
+     },
+     "full": {
+      "seconds": 147.95,
+      "input_tokens": 758132
+     },
+     "few": {
+      "seconds": 205.09,
+      "input_tokens": 675261
+     }
+    },
+    {
+     "name": "d-scope",
+     "repository": "keycloak",
+     "text": "Where does production code call <code>removeClientScope</code>?",
+     "none": {
+      "seconds": 106.94,
+      "input_tokens": 352558
+     },
+     "old": {
+      "seconds": 125.85,
+      "input_tokens": 478712
+     },
+     "full": {
+      "seconds": 126.77,
+      "input_tokens": 296498
+     },
+     "few": {
+      "seconds": 109.85,
+      "input_tokens": 307609
+     }
+    },
+    {
+     "name": "d-requests",
+     "repository": "kubernetes",
+     "text": "Where does production code call <code>PodRequests</code>?",
+     "none": {
+      "seconds": 121.49,
+      "input_tokens": 409108
+     },
+     "old": {
+      "seconds": 186.35,
+      "input_tokens": 420769
+     },
+     "full": {
+      "seconds": 112.32,
+      "input_tokens": 212252
+     },
+     "few": {
+      "seconds": 89.08,
+      "input_tokens": 133569
+     }
+    },
+    {
+     "name": "d-static",
+     "repository": "kubernetes",
+     "text": "Which functions in production code call <code>IsStaticPod</code>?",
+     "none": {
+      "seconds": 154.82,
+      "input_tokens": 446525
+     },
+     "old": {
+      "seconds": 114.07,
+      "input_tokens": 562416
+     },
+     "full": {
+      "seconds": 99.69,
+      "input_tokens": 559491
+     },
+     "few": {
+      "seconds": 100.12,
+      "input_tokens": 256341
+     }
+    },
+    {
+     "name": "d-irqs",
+     "repository": "linux",
+     "text": "Which functions of the kernel call <code>lockdep_assert_irqs_enabled</code>?",
+     "none": {
+      "seconds": 184.11,
+      "input_tokens": 704204
+     },
+     "old": {
+      "seconds": 234.58,
+      "input_tokens": 422081
+     },
+     "full": {
+      "seconds": 218.42,
+      "input_tokens": 787113
+     },
+     "few": {
+      "seconds": 144.67,
+      "input_tokens": 414676
+     }
+    },
+    {
+     "name": "d-srcu",
+     "repository": "linux",
+     "text": "Where does the kernel call <code>synchronize_srcu_expedited</code>?",
+     "none": {
+      "seconds": 74.25,
+      "input_tokens": 246270
+     },
+     "old": {
+      "seconds": 74.49,
+      "input_tokens": 256267
+     },
+     "full": {
+      "seconds": 57.74,
+      "input_tokens": 167153
+     },
+     "few": {
+      "seconds": 59.84,
+      "input_tokens": 203418
+     }
+    }
+   ]
+  },
+  {
+   "date": "2026-12-26",
+   "runs": 54,
+   "each": 3,
+   "variants": [
+    {
+     "id": "none",
+     "title": "Without redvig",
+     "seconds_mean": 160,
+     "tokens_mean": 561907
+    },
+    {
+     "id": "few",
+     "title": "New texts, 7 tools",
+     "seconds_mean": 106,
+     "tokens_mean": 341992,
+     "seconds": {
+      "ratio": 0.72,
+      "low": 0.61,
+      "high": 0.84,
+      "noise": false
+     },
+     "input_tokens": {
+      "ratio": 0.71,
+      "low": 0.61,
+      "high": 0.83,
+      "noise": false
+     }
+    },
+    {
+     "id": "new",
+     "title": "The candidate for redvig 0.9.1: new texts, 8 tools, and the function around each use",
+     "seconds_mean": 124,
+     "tokens_mean": 390910,
+     "seconds": {
+      "ratio": 0.81,
+      "low": 0.69,
+      "high": 0.96,
+      "noise": false
+     },
+     "input_tokens": {
+      "ratio": 0.76,
+      "low": 0.62,
+      "high": 0.94,
+      "noise": false
+     }
+    }
+   ],
+   "questions": [
+    {
+     "name": "d-listeners",
+     "repository": "keycloak",
+     "text": "Which classes implement <code>EventListenerProvider</code>, also through a superclass?",
+     "none": {
+      "seconds": 206.8,
+      "input_tokens": 1092475
+     },
+     "few": {
+      "seconds": 124.7,
+      "input_tokens": 526580
+     },
+     "new": {
+      "seconds": 161.46,
+      "input_tokens": 484174
+     }
+    },
+    {
+     "name": "d-scope",
+     "repository": "keycloak",
+     "text": "Where does production code call <code>removeClientScope</code>?",
+     "none": {
+      "seconds": 176.86,
+      "input_tokens": 362729
+     },
+     "few": {
+      "seconds": 99.81,
+      "input_tokens": 332580
+     },
+     "new": {
+      "seconds": 155.22,
+      "input_tokens": 543296
+     }
+    },
+    {
+     "name": "d-requests",
+     "repository": "kubernetes",
+     "text": "Where does production code call <code>PodRequests</code>?",
+     "none": {
+      "seconds": 129.71,
+      "input_tokens": 274538
+     },
+     "few": {
+      "seconds": 105.2,
+      "input_tokens": 237929
+     },
+     "new": {
+      "seconds": 157.91,
+      "input_tokens": 235972
+     }
+    },
+    {
+     "name": "d-static",
+     "repository": "kubernetes",
+     "text": "Which functions in production code call <code>IsStaticPod</code>?",
+     "none": {
+      "seconds": 98.46,
+      "input_tokens": 280661
+     },
+     "few": {
+      "seconds": 98.87,
+      "input_tokens": 273967
+     },
+     "new": {
+      "seconds": 110.0,
+      "input_tokens": 249334
+     }
+    },
+    {
+     "name": "d-irqs",
+     "repository": "linux",
+     "text": "Which functions of the kernel call <code>lockdep_assert_irqs_enabled</code>?",
+     "none": {
+      "seconds": 225.94,
+      "input_tokens": 979973
+     },
+     "few": {
+      "seconds": 110.56,
+      "input_tokens": 390893
+     },
+     "new": {
+      "seconds": 127.95,
+      "input_tokens": 487534
+     }
+    },
+    {
+     "name": "d-srcu",
+     "repository": "linux",
+     "text": "Where does the kernel call <code>synchronize_srcu_expedited</code>?",
+     "none": {
+      "seconds": 87.1,
+      "input_tokens": 251757
+     },
+     "few": {
+      "seconds": 82.88,
+      "input_tokens": 274055
+     },
+     "new": {
+      "seconds": 64.19,
+      "input_tokens": 204686
+     }
+    }
+   ]
+  }
+ ]
+}

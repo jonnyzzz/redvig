@@ -1,0 +1,7 @@
+{
+  "repository": "intellij-community",
+  "kind": "rename",
+  "language": "Kotlin, Java",
+  "type": "edit",
+  "truth": "Every whole word in the files of the commit, compared without white space."
+}

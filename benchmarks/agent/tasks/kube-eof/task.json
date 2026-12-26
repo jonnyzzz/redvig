@@ -1,0 +1,7 @@
+{
+  "repository": "kubernetes",
+  "kind": "shape",
+  "language": "Go",
+  "type": "list",
+  "truth": "go/ast over all Go files there (truth/syntax.go)."
+}

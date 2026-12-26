@@ -1,0 +1,7 @@
+{
+  "repository": "keycloak",
+  "kind": "shape",
+  "language": "TypeScript",
+  "type": "list",
+  "truth": "The parser of the TypeScript compiler (truth/confirm.js)."
+}

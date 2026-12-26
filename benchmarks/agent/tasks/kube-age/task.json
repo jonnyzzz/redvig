@@ -1,0 +1,7 @@
+{
+  "repository": "kubernetes",
+  "kind": "change",
+  "language": "Go",
+  "type": "edit",
+  "truth": "A hidden test, and the package's own tests (check.sh)."
+}

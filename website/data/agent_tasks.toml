@@ -1,0 +1,44 @@
+# What each task of benchmarks/agent asks, in short, for /benchmarks/. The full prompts are in its tasks/ directory.
+# `chosen`: the four tasks that the plan named before the first measured run.
+index_date = "redvig 0.8.1, 6 cores, 4 GB, Linux arm64 in Docker"
+
+[tasks]
+idea-catching = "Find a shape of code that spans many lines"
+idea-notification = "From a text on the screen to the code behind it"
+idea-overloads = "Which of several functions with one name is called"
+idea-rename = "Rename a function used from Kotlin and Java"
+idea-widgets = "All implementations of an interface, in two languages"
+keycloak-actions = "All implementations of an interface"
+keycloak-callers = "All calls of a method that has a namesake"
+keycloak-dialogs = "Calls that leave out an option"
+keycloak-weeks = "A small change, checked by a hidden test"
+kube-age = "A small change, checked by a hidden test"
+kube-callers = "All calls of a method that has a namesake"
+kube-eof = "Direct comparisons with one value"
+kube-importers = "Which files import a package"
+kube-rename = "Rename a method, but not its namesake"
+linux-callers = "All calls of a function, also in macros"
+linux-msleep = "Calls with a small number as the argument"
+linux-rename = "Rename a macro, also in the documentation"
+linux-sysfs = "What is behind a file in /sys"
+
+# The median of three builds from nothing, in seconds: the text index, and the symbol index after it.
+[[index]]
+name = "keycloak"
+text_s = 0.2
+symbols_s = 3.7
+
+[[index]]
+name = "kubernetes"
+text_s = 0.8
+symbols_s = 15.7
+
+[[index]]
+name = "intellij-community"
+text_s = 4.6
+symbols_s = 52.7
+
+[[index]]
+name = "linux"
+text_s = 2.4
+symbols_s = 63.7

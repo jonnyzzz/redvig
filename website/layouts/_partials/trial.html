@@ -1,0 +1,26 @@
+{{- /* The questions of one trial: time and input tokens without redvig and with one variant. */ -}}
+{{- $t := .trial }}{{ $v := .variant -}}
+<figure class="example times">
+  <div class="example-head"><span>Six questions about large repositories</span><span>median of {{ $t.each }} runs each</span></div>
+  <table aria-label="Time and input tokens of a coding agent for six questions, without and with redvig">
+    <thead><tr><th scope="col">Question</th><th scope="col">Time</th><th scope="col">Input tokens</th></tr></thead>
+    <tbody>
+      {{- range $t.questions }}
+      {{- $a := .none }}{{ $b := index . $v }}
+      <tr>
+        <th scope="row">{{ replace .text "_" "_<wbr>" | safeHTML }} <small>{{ .repository }}</small></th>
+        {{- range slice (dict "a" $a.seconds "b" $b.seconds "div" 1 "unit" " s") (dict "a" $a.input_tokens "b" $b.input_tokens "div" 1000 "unit" "k") }}
+        {{- $top := math.Max .a .b }}
+        <td>
+          <span class="time"><span>without</span><span>{{ lang.FormatNumber 0 (div (float .a) .div) }}{{ .unit }}</span></span>
+          <span class="bar" style="width: {{ div (mul 100.0 .a) $top | printf "%.1f" }}%" aria-hidden="true"></span>
+          <span class="time"><strong>redvig</strong><strong>{{ lang.FormatNumber 0 (div (float .b) .div) }}{{ .unit }}</strong></span>
+          <span class="bar bar-redvig" style="width: {{ div (mul 100.0 .b) $top | printf "%.1f" }}%" aria-hidden="true"></span>
+        </td>
+        {{- end }}
+      </tr>
+      {{- end }}
+    </tbody>
+  </table>
+  <figcaption>All six questions of the trial, also where redvig was slower. The index was built before. Bars compare within one cell.</figcaption>
+</figure>

@@ -1,0 +1,7 @@
+{
+  "repository": "kubernetes",
+  "kind": "rename",
+  "language": "Go",
+  "type": "edit",
+  "truth": "The places are resolved by go/types (truth/types); the check compares the tokens of the code, without comments and strings."
+}

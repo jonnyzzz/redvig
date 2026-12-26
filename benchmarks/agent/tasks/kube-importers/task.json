@@ -1,0 +1,7 @@
+{
+  "repository": "kubernetes",
+  "kind": "imports",
+  "language": "Go",
+  "type": "list",
+  "truth": "go/parser over all Go files (truth/syntax.go)."
+}
