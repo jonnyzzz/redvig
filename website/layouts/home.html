@@ -58,7 +58,7 @@
         <h2 id="evidence-title">Less time, fewer tokens.</h2>
         <p>We gave a coding agent, Kilo with the model Inkling 2 Mini, six questions about large repositories, {{ $trial.each }} times each, with and without redvig. With it, the agent took {{ partial "change.html" $new.seconds | replaceRE " less" "" }} less time and {{ partial "change.html" $new.input_tokens | replaceRE " less" "" }} fewer input tokens, and gave the same answers.</p>
         <p>This is a small trial, and we also used these questions to improve redvig, so they may flatter it. In an earlier test of 18 mixed tasks, redvig 0.8.1 brought no proven gain. We publish both, and are repeating the 18 tasks with 0.9.1. A first look at Claude Code and Codex, with one run each of three questions, points the same way as the small trial.</p>
-        <p>We are looking for funding to test redvig with more agents and models, and to keep building it. <a href="{{ "benchmarks/" | relURL }}#funding">Help us test more</a></p>
+        <p>We are looking for funding or API credits to test redvig with more agents and models, and for funding to keep building it. <a href="{{ "benchmarks/" | relURL }}#funding">Help us test more</a></p>
         <a href="{{ "benchmarks/" | relURL }}">All experiments, and how to repeat them ↘</a>
       </div>
       {{ partial "trial.html" (dict "trial" $trial "variant" "new") }}
