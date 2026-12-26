@@ -33,6 +33,9 @@ hugo_site(
 # //cli:telemetry_end_to_end compares the event in the policy with the one that redvig sends.
 exports_files(["layouts/privacy.html"])
 
+# //benchmarks/agent:agentbench_test computes it again from the published runs.
+exports_files(["data/agent_benchmark.json"])
+
 sh_test(
     name = "site_test",
     size = "small",

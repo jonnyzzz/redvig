@@ -2,7 +2,7 @@
 
 ## Product
 
-- **redvig is a new product** for the market. It gives AI coding agents real IDE tools: the project model, typed refactors, inspections, a debugger, and test runs. This repository holds it and its website, [redvig.dev](https://redvig.dev/).
+- **redvig is a new product** for the market. It gives AI coding agents fast search in large repositories, from an index: text, declarations, and uses, on the command line and over MCP. That is the value to lead with. It can also connect an agent to the user's own JetBrains IDE; mention that second and briefly. This repository holds it and its website, [redvig.dev](https://redvig.dev/).
 - **devrig ([devrig.dev](https://devrig.dev/)) is the previous version, not redvig.** Never sell, install, or document devrig on redvig pages, and never present devrig's claims or numbers as redvig's. You may mention it only as "our previous version", for example when linking to its published eval findings.
 - redvig works with any coding agent and any model provider or subscription. It is built on an open-source core.
 
@@ -70,6 +70,9 @@
     come from `data/search_benchmark.toml`; never write a number into a layout.
   - `layouts/languages.html` with `content/languages.md` is `/languages/`; `data/languages.toml` has the lists. Keep what works
     today apart from what is planned.
+  - `layouts/benchmarks.html` with `content/benchmarks.md` is `/benchmarks/`. Its numbers come from `data/agent_benchmark.json`,
+    which `benchmarks/agent/export.py` makes from the published runs.
+  - `layouts/ide.html` with `content/ide.md` is `/ide/`: connecting a JetBrains IDE.
   - `layouts/pricing.html` with `content/pricing.md` is `/pricing/`.
   - `layouts/privacy.html` with `content/privacy.md` is `/privacy/`. It says only what is true of the code: a change of what
     redvig stores or requests, or of what a page loads from another site, changes it and its date too.

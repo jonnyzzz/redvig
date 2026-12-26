@@ -1,0 +1,3 @@
+{{- /* The 95% interval in words: "4% to 31% less", or "from 15% less to 10% more". */ -}}
+{{- $l := math.Round (mul 100 (sub 1.0 .low)) }}{{ $h := math.Round (mul 100 (sub 1.0 .high)) -}}
+{{- if .noise }}from {{ $l }}% less to {{ sub 0 $h }}% more{{ else }}{{ $h }}% to {{ $l }}% less{{ end -}}

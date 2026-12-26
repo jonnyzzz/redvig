@@ -18,5 +18,5 @@
       {{- end }}
     </tbody>
   </table>
-  <figcaption>Our measurement on an {{ $b.machine }}, median of {{ $b.runs }} runs, with the index built and the files in the file cache. Bars compare the two tools within one repository, not across repositories.</figcaption>
+  <figcaption>Our measurement on an {{ $b.machine }}, median of {{ $b.runs }} searches and 3 index builds, with the files in the file cache. The first search builds the index and is slower than ripgrep. Bars compare the two tools within one repository, not across repositories.</figcaption>
 </figure>

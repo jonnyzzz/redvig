@@ -1,0 +1,3 @@
+Find every place in production code that calls a method named `GuaranteedUpdate`, on whatever type. Production code means Go files that do not end in `_test.go`, are not in a directory named `testing`, and are not below `test/` or `vendor/`. The package also has a plain function `storage.GuaranteedUpdate`; calls of that function do not count. Give the line with the name of the method.
+
+Write the answer to the file /out/answer.txt, one item per line, in the form `path:line`, with paths relative to the root of the repository. Put nothing else into that file. Do not change anything in the repository.

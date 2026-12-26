@@ -50,7 +50,7 @@ if [ -e "$site/install.sh.sig" ] || [ -e "$site/install.ps1.sig" ]; then
   "$redvig" verify-script "$site/install.ps1" >/dev/null || fail 'install.ps1.sig does not verify'
 fi
 
-for page in index.html search/index.html languages/index.html pricing/index.html plugin-testing/index.html privacy/index.html; do
+for page in index.html search/index.html benchmarks/index.html ide/index.html languages/index.html pricing/index.html plugin-testing/index.html privacy/index.html; do
   test -s "$site/$page" || fail "missing page $page"
 done
 test "$(cat "$site/CNAME")" = redvig.dev || fail 'CNAME is not redvig.dev'
@@ -62,9 +62,10 @@ grep -q 'https://redvig.dev/' "$site/index.html" || fail 'index.html does not us
 
 # The homepage shows how to install redvig and how to connect an agent.
 for command in 'curl -fsSL https://redvig.dev/install.sh | sh' 'irm https://redvig.dev/install.ps1 | iex' \
-    '~/.redvig/bin/redvig mcp' 'redvig ide install'; do
+    '~/.redvig/bin/redvig mcp'; do
   grep -qF -- "$command" "$site/index.html" || fail "index.html does not show: $command"
 done
+grep -qF 'redvig ide install' "$site/ide/index.html" || fail 'ide/ does not show how to install the plugin'
 test -s "$site/assets/copy.js" || fail 'missing asset copy.js'
 grep -q 'assets/copy.js?v=' "$site/index.html" || fail 'index.html does not load the copy buttons'
 # Both pages with the measurement render it from data/search_benchmark.toml.
@@ -92,6 +93,14 @@ for id in plan-personal plan-team plan-enterprise shared-index; do
 done
 grep -q 'In development' "$site/pricing/index.html" || fail 'pricing/ does not say that the shared index is in development'
 grep -qF 'mailto:poc@redvig.dev' "$site/pricing/index.html" || fail 'pricing/ has no contact address'
+
+# The agent runs: rendered on both pages, with the losses and the way to the data.
+for page in index.html benchmarks/index.html; do
+  grep -q 'Six questions about large repositories' "$site/$page" || fail "$page does not show the agent runs"
+  grep -qi 'no proven' "$site/$page" || fail "$page does not say where there was no gain"
+done
+grep -q 'benchmarks/agent/results' "$site/benchmarks/index.html" || fail 'the benchmarks page does not link its data'
+grep -q 'NaN\|<no value>\|%!' "$site/benchmarks/index.html" "$site/index.html" && fail 'a number is missing on a page'
 
 # Support for the author: on both pages, and in the footer of every page.
 for page in index.html search/index.html pricing/index.html plugin-testing/index.html; do

@@ -1,0 +1,7 @@
+{
+  "repository": "intellij-community",
+  "kind": "subtypes",
+  "language": "Kotlin, Java",
+  "type": "list",
+  "truth": "The parsers of the Kotlin compiler and of javac, and the closure over the names of the supertypes (truth/Kotlin.kt, truth/Types.java, truth/subtypes.py); reviewed by reading."
+}

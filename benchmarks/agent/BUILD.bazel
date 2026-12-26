@@ -1,0 +1,18 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+# The benchmark itself is run by hand (README.md). This keeps the script and the tasks in order, and private
+# addresses out of these files. The names that must stay out are checked by "agentbench.py secrets".
+sh_test(
+    name = "agentbench_test",
+    srcs = ["agentbench_test.sh"],
+    args = ["$(location agentbench_test.py)"],
+    data = glob(["**"], exclude = ["BUILD.bazel"]) + ["//website:data/agent_benchmark.json"],
+    # python3 comes from the host.
+    local = True,
+    env_inherit = ["PATH"],
+    target_compatible_with = select({
+        "@platforms//os:osx": [],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)

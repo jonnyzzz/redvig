@@ -1,0 +1,7 @@
+{
+  "repository": "intellij-community",
+  "kind": "behaviour",
+  "language": "text, Java",
+  "type": "list",
+  "truth": "A text search and one file; reviewed by reading. An index of symbols should not help here."
+}

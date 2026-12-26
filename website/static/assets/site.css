@@ -6,7 +6,7 @@
 .nav nav a { font-size: 14px; font-weight: 700; text-decoration: none; }
 .nav nav a:not(.button):hover { text-decoration: underline; }
 .hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: center; gap: clamp(30px, 5.7vw, 85px); padding-block: clamp(48px, 6.7vw, 97px); }
-.hero h1 { font-size: clamp(56px, 7vw, 107px); line-height: 1.02; letter-spacing: -.03em; }
+.hero h1 { font-size: clamp(48px, 5.4vw, 84px); line-height: 1.04; letter-spacing: -.03em; }
 .hero p { max-width: 510px; margin-top: 32px; color: var(--muted); font-size: clamp(16px, 1.53vw, 22px); line-height: 1.45; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 25px; }
 .underlined { position: relative; display: inline-block; }
@@ -48,7 +48,7 @@
   .nav nav { justify-content: space-between; width: 100%; gap: 10px; }
   .nav nav a { display: inline-flex; align-items: center; min-height: 42px; font-size: 12px; }
   .nav nav .button { gap: 4px; padding-inline: 6px; }
-  .hero h1 { font-size: clamp(44px, 11vw, 66px); }
+  .hero h1 { font-size: clamp(40px, 11vw, 60px); }
   .hero-actions .button { font-size: 14px; }
   .install-layout, .workflow-grid, .evidence { grid-template-columns: 1fr; }
   .workflows { padding-block: 49px 38px; }
@@ -183,3 +183,24 @@ pre { margin: 0; padding: 12px 14px; border-radius: 5px; background: var(--soft)
 .policy a, .install-steps p a { text-decoration: underline; }
 .policy a { color: var(--action); }
 .install-steps p a { color: #FFF; }
+.results { padding-block: 0 48px; }
+.results .figure { color: var(--ink); font-size: clamp(24px, 2.3vw, 32px); font-weight: 700; letter-spacing: -.015em; line-height: 1.15; }
+.results h3 { margin-top: 8px; }
+.results a, .data a { color: var(--action); }
+.scroll { overflow-x: auto; }
+.data { width: 100%; border-collapse: collapse; border-top: 2px solid var(--action); font-size: 15px; font-variant-numeric: tabular-nums; }
+.data th, .data td { padding: 10px 0 10px 16px; border-bottom: 1px solid var(--line); text-align: right; vertical-align: top; font-weight: 400; white-space: nowrap; }
+.data th:first-child { padding-left: 0; text-align: left; white-space: normal; }
+.data thead th { color: var(--muted); font-size: 13px; }
+.data small { display: block; color: var(--muted); font-size: 13px; font-weight: 400; }
+.data th[scope="rowgroup"] { padding-top: 22px; font-weight: 700; }
+.data .less { font-weight: 700; }
+.data + .plan-note, .scroll + .plan-note { margin-top: 12px; }
+.tasks-all { margin: 26px 0 34px; }
+.times:has(th code) tbody th { width: 40%; font-weight: 400; overflow-wrap: anywhere; }
+.times:has(th code) td:last-child { width: 28%; }
+.times .time span, .times .time strong { white-space: nowrap; }
+.times .time { flex-wrap: wrap; row-gap: 0; }
+.data .sum > * { font-weight: 700; }
+.data td small { max-width: 130px; margin-left: auto; white-space: normal; }
+.funding p a { color: #FFF; }

@@ -64,7 +64,7 @@
     <section class="measured wrap" id="shared-index" aria-labelledby="shared-title">
       <div>
         <h2 id="shared-title">1,000 agents, one index.</h2>
-        <p>Each agent in a fresh checkout builds the same index again. We measured {{ $idea.index_s }} seconds for the text index of intellij-community, a repository with {{ $idea.files }} files.</p>
+        <p>Each agent in a fresh checkout builds the same index again. We measured {{ $idea.index_s }} seconds for the text index of intellij-community, a repository with {{ $idea.files }} files. {{ with index (where hugo.Data.agent_benchmark.index.repositories "name" "linux") 0 }}The index of declarations and uses takes longer: {{ .symbols }} seconds for the Linux kernel, on 6 cores.{{ end }}</p>
         <p>A thousand agents spend {{ lang.FormatNumber 0 $all }} seconds of machine time on it. That is {{ div $all 3600 }} hours, for one repository, each time they start fresh.</p>
         <p>This is arithmetic, not a measurement of the server, which is still in development. The agents work side by side, so each one waits {{ $idea.index_s }} seconds, not {{ div $all 3600 }} hours. Loading the shared index takes time too.</p>
       </div>
@@ -90,7 +90,7 @@
         <article><h3>The product</h3><p>Steady work to make redvig the best way to give AI agents real tools.</p></article>
       </div>
     </section>
-    <section class="install-band funding" aria-labelledby="funding-title">
+    <section class="install-band funding" id="funding" aria-labelledby="funding-title">
       <div class="wrap install-layout">
         <div>
           <p class="eyebrow">Funding</p>
@@ -98,7 +98,7 @@
         </div>
         <div>
           <p>The money pays for product development: the shared index server, more languages, and more exact answers in large repositories. It also pays for evals with more agents and models, with the failures published as well as the wins.</p>
-          <p>If you invest in developer tools or AI infrastructure, we’d like to talk.</p>
+          <p>If you invest in developer tools or AI infrastructure, we’d like to talk. If you offer a model, API credits help too: they go straight into <a href="{{ "benchmarks/" | relURL }}#funding">our public tests</a>.</p>
           <a class="button button-primary" href="mailto:poc@redvig.dev?subject=redvig%20funding">Email poc@redvig.dev</a>
         </div>
       </div>

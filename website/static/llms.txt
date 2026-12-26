@@ -4,6 +4,7 @@
 
 - [Install and use redvig as an agent](https://redvig.dev/agents.md): the installer, the commands, and the limits
 - [Search and its measurements](https://redvig.dev/search/)
+- [Benchmarks: a coding agent with and without redvig](https://redvig.dev/benchmarks/)
 - [Languages](https://redvig.dev/languages/)
 - [Privacy](https://redvig.dev/privacy/)
 - [Source](https://github.com/jonnyzzz/redvig)

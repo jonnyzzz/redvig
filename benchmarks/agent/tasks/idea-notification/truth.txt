@@ -1,0 +1,4 @@
+platform/platform-api/resources/messages/IdeBundle.properties:2563
+platform/platform-impl/src/com/intellij/diagnostic/JitWatcher.java:57
+platform/platform-impl/src/com/intellij/diagnostic/JitWatcher.java:62
+platform/platform-impl/src/com/intellij/diagnostic/JitWatcher.java:73

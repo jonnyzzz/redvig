@@ -1,0 +1,34 @@
+{
+  "$schema": "https://app.kilo.ai/config.json",
+  "model": "local/model",
+  "small_model": "local/model",
+  "autoupdate": false,
+  "share": "disabled",
+  "snapshot": false,
+  "provider": {
+    "local": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "local",
+      "options": {
+        "baseURL": "http://model:8000/v1",
+        "apiKey": "none"
+      },
+      "models": {
+        "model": {
+          "name": "model",
+          "tool_call": true,
+          "reasoning": true,
+          "limit": {
+            "context": 1048576,
+            "output": 32000
+          }
+        }
+      }
+    }
+  },
+  "agent": {
+    "code": {
+      "steps": 100
+    }
+  }
+}

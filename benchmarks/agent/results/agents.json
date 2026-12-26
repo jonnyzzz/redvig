@@ -1,0 +1,195 @@
+{
+ "comment": "A first look at two other agents: three questions of trials.json, one run each. redvig 0.9.1 over MCP, macOS, user settings off, index built before. The six runs of Claude Code were repeated after a first attempt, in which our permission settings had refused commands of the shell in the runs without redvig. The answer is compared with the one that all runs of trials.json gave. Codex reports a use of its shell twice, as exec and as command_execution.",
+ "date": "2026-12-26",
+ "agents": {
+  "claude": {
+   "name": "Claude Code 2.1.358",
+   "model": "claude-sonnet-5-6"
+  },
+  "codex": {
+   "name": "Codex 0.180.0",
+   "model": "gpt-6.2-sol, medium effort"
+  }
+ },
+ "runs": [
+  {
+   "agent": "claude",
+   "question": "d-irqs",
+   "variant": "none",
+   "seconds": 12.9,
+   "input_tokens": 42748,
+   "cached_tokens": 31188,
+   "output_tokens": 1462,
+   "tool_calls": {
+    "Grep": 1,
+    "Bash": 1
+   },
+   "items": 28,
+   "same_answer": true
+  },
+  {
+   "agent": "claude",
+   "question": "d-irqs",
+   "variant": "new",
+   "seconds": 8.3,
+   "input_tokens": 32076,
+   "cached_tokens": 22423,
+   "output_tokens": 1013,
+   "tool_calls": {
+    "mcp__redvig__refs": 1
+   },
+   "items": 28,
+   "same_answer": true
+  },
+  {
+   "agent": "claude",
+   "question": "d-listeners",
+   "variant": "none",
+   "seconds": 13.7,
+   "input_tokens": 45012,
+   "cached_tokens": 32698,
+   "output_tokens": 1793,
+   "tool_calls": {
+    "Bash": 2
+   },
+   "items": 10,
+   "same_answer": true
+  },
+  {
+   "agent": "claude",
+   "question": "d-listeners",
+   "variant": "new",
+   "seconds": 7.0,
+   "input_tokens": 30976,
+   "cached_tokens": 14817,
+   "output_tokens": 964,
+   "tool_calls": {
+    "mcp__redvig__refs": 1
+   },
+   "items": 10,
+   "same_answer": true
+  },
+  {
+   "agent": "claude",
+   "question": "d-static",
+   "variant": "none",
+   "seconds": 9.2,
+   "input_tokens": 40704,
+   "cached_tokens": 30454,
+   "output_tokens": 1124,
+   "tool_calls": {
+    "Bash": 2
+   },
+   "items": 19,
+   "same_answer": true
+  },
+  {
+   "agent": "claude",
+   "question": "d-static",
+   "variant": "new",
+   "seconds": 5.7,
+   "input_tokens": 31218,
+   "cached_tokens": 22118,
+   "output_tokens": 686,
+   "tool_calls": {
+    "mcp__redvig__refs": 1
+   },
+   "items": 19,
+   "same_answer": true
+  },
+  {
+   "agent": "codex",
+   "question": "d-irqs",
+   "variant": "none",
+   "seconds": 36.5,
+   "input_tokens": 130754,
+   "cached_tokens": 120913,
+   "output_tokens": 966,
+   "tool_calls": {
+    "command_execution": 10,
+    "exec": 6
+   },
+   "items": 28,
+   "same_answer": true
+  },
+  {
+   "agent": "codex",
+   "question": "d-irqs",
+   "variant": "new",
+   "seconds": 23.6,
+   "input_tokens": 69948,
+   "cached_tokens": 50852,
+   "output_tokens": 547,
+   "tool_calls": {
+    "command_execution": 1,
+    "exec": 3,
+    "refs": 1
+   },
+   "items": 28,
+   "same_answer": true
+  },
+  {
+   "agent": "codex",
+   "question": "d-listeners",
+   "variant": "none",
+   "seconds": 27.7,
+   "input_tokens": 84433,
+   "cached_tokens": 76189,
+   "output_tokens": 825,
+   "tool_calls": {
+    "command_execution": 9,
+    "exec": 4
+   },
+   "items": 10,
+   "same_answer": true
+  },
+  {
+   "agent": "codex",
+   "question": "d-listeners",
+   "variant": "new",
+   "seconds": 22.9,
+   "input_tokens": 77767,
+   "cached_tokens": 67006,
+   "output_tokens": 545,
+   "tool_calls": {
+    "exec": 3,
+    "def": 1,
+    "rg": 2,
+    "refs": 2
+   },
+   "items": 10,
+   "same_answer": true
+  },
+  {
+   "agent": "codex",
+   "question": "d-static",
+   "variant": "none",
+   "seconds": 16.7,
+   "input_tokens": 47782,
+   "cached_tokens": 41473,
+   "output_tokens": 478,
+   "tool_calls": {
+    "command_execution": 3,
+    "exec": 2
+   },
+   "items": 19,
+   "same_answer": true
+  },
+  {
+   "agent": "codex",
+   "question": "d-static",
+   "variant": "new",
+   "seconds": 18.6,
+   "input_tokens": 64959,
+   "cached_tokens": 57342,
+   "output_tokens": 477,
+   "tool_calls": {
+    "exec": 3,
+    "refs": 1,
+    "rg": 1
+   },
+   "items": 19,
+   "same_answer": true
+  }
+ ]
+}

@@ -1,0 +1,7 @@
+{
+  "repository": "linux",
+  "kind": "declaration",
+  "language": "C",
+  "type": "list",
+  "truth": "Macros paste the names of the attribute and its functions together. Reviewed by reading block/blk-sysfs.c."
+}

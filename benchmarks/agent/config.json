@@ -1,0 +1,27 @@
+{
+  "comment": "All that defines a series, apart from the tasks. The address of the model server is never here.",
+  "ubuntu": "ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09",
+  "go": ["1.27.5", "6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb"],
+  "ripgrep": ["16.0.0", "374f1886be881e8e8683d7107278f7af1b6017fda75eb97de71f5783f42b0110"],
+  "kilo": ["7.10.0", "64a427d2ceb4405eec42936a687e8670a3cd78584f2b4816de431cc6d3feaa30"],
+  "redvig": ["0.9.1-g1bbb94117a02", "069d17cd3c08aa5ba846c45b9c9430cca29e06bdfc505d0e82e65fcff361b5ec"],
+  "cpus": 6,
+  "memory": "4g",
+  "seconds": 1800,
+  "steps": 100,
+  "runs": 5,
+  "seed": 75,
+  "repositories": {
+    "linux": {"url": "https://github.com/torvalds/linux.git", "commit": "e6b0eb46651d498776aabd3d00e438187db6f289"},
+    "keycloak": {
+      "url": "https://github.com/keycloak/keycloak.git",
+      "commit": "ce60841c614732531770409d53d214b48e085335",
+      "prepare": "mvn -B -ntp -q -pl common -am install -Dsurefire.failIfNoSpecifiedTests=false -Dtest=ProfileTest"
+    },
+    "kubernetes": {"url": "https://github.com/kubernetes/kubernetes.git", "commit": "ba09f9d4fb2456aba0c32ba9f06bc1a740aa5838"},
+    "intellij-community": {
+      "url": "https://github.com/JetBrains/intellij-community.git",
+      "commit": "356390830f4c1a2fc7c8187322122c30688d0607"
+    }
+  }
+}

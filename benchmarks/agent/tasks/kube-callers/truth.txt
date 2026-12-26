@@ -1,0 +1,12 @@
+pkg/controlplane/reconcilers/lease.go:100
+pkg/registry/apps/deployment/storage/storage.go:255
+pkg/registry/core/namespace/storage/storage.go:184
+pkg/registry/core/pod/storage/storage.go:251
+pkg/registry/core/service/allocator/storage/storage.go:155
+pkg/registry/core/service/allocator/storage/storage.go:197
+staging/src/k8s.io/apiextensions-apiserver/pkg/registry/customresourcedefinition/etcd.go:129
+staging/src/k8s.io/apiserver/pkg/reconcilers/peer_endpoint_lease.go:239
+staging/src/k8s.io/apiserver/pkg/registry/generic/registry/dryrun.go:107
+staging/src/k8s.io/apiserver/pkg/registry/generic/registry/store.go:1187
+staging/src/k8s.io/apiserver/pkg/registry/generic/registry/store.go:782
+staging/src/k8s.io/apiserver/pkg/storage/cacher/delegator.go:316

@@ -1,0 +1,3 @@
+`RealmModel` has a method `getClientScopeById(String id)`. Find every call of this method, method references such as `realm::getClientScopeById` included, in production code: the Java files in directories named `src/main/java`, but nothing below `testsuite/` or `test-framework/`. A call counts also when it is called on a class that implements `RealmModel`. `ClientScopeLookupProvider.getClientScopeById(RealmModel realm, String id)` is another method; its calls do not count. Give the line with the name of the method.
+
+Write the answer to the file /out/answer.txt, one item per line, in the form `path:line`, with paths relative to the root of the repository. Put nothing else into that file. Do not change anything in the repository.

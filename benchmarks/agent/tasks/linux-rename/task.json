@@ -1,0 +1,7 @@
+{
+  "repository": "linux",
+  "kind": "rename",
+  "language": "C",
+  "type": "edit",
+  "truth": "Every whole word in the files of the commit, compared without white space, since the backslashes of a macro may be aligned again."
+}

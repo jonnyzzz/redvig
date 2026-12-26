@@ -1,0 +1,7 @@
+{
+  "repository": "intellij-community",
+  "kind": "declaration",
+  "language": "Kotlin",
+  "type": "list",
+  "truth": "By the types of the receivers and the imports, reviewed by reading."
+}

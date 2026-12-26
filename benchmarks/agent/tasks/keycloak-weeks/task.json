@@ -1,0 +1,7 @@
+{
+  "repository": "keycloak",
+  "kind": "change",
+  "language": "Java",
+  "type": "edit",
+  "truth": "A hidden test of the parser (check.sh)."
+}

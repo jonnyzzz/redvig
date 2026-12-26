@@ -4,9 +4,10 @@
 {{ define "main" }}
     <section class="hero wrap" aria-labelledby="hero-title">
       <div>
-        <h1 id="hero-title">Give your<br class="hero-break"> coding agent<br class="hero-break"> a <span class="underlined">real IDE.</span></h1>
-        <p>Use any coding agent with any model provider or subscription you already have. redvig is built for large repositories: it searches all of the code fast, shows your agent where a name is declared and used, and lets it work in your own JetBrains IDE, for example to rename a class everywhere at once.</p>
-        <p class="hero-next">The IDE part is new, and tested with IntelliJ IDEA on Linux so far. <a href="#workflows">What it does today</a></p>
+        <h1 id="hero-title">Fast code search for AI agents in <span class="underlined">large repositories.</span></h1>
+        <p>redvig gives any coding agent an index of your Git repository. For questions about code, it finds text, declarations, and uses in fewer steps, so you wait less. It works from the command line or over MCP, with the agent and the model you already have.</p>
+        {{- $t := index hugo.Data.agent_benchmark.trials 1 }}{{ $n := index (where $t.variants "id" "new") 0 }}
+        <p class="hero-next">In a small trial with code questions: {{ partial "percent.html" $n.seconds }} time, {{ partial "percent.html" $n.input_tokens }} input tokens. <a href="{{ "benchmarks/" | relURL }}">What we measured</a></p>
         <div class="hero-actions">
           <a class="button button-primary" href="#install">Ask your agent <span aria-hidden="true">↓</span></a>
           <a class="button" href="https://github.com/jonnyzzz/redvig">Open-source core <span aria-hidden="true">↗</span></a>
@@ -51,6 +52,18 @@
         </div>
       </div>
     </section>
+{{- $trial := index hugo.Data.agent_benchmark.trials 1 }}
+{{- $new := index (where $trial.variants "id" "new") 0 }}
+    <section class="measured wrap" id="evidence" aria-labelledby="evidence-title">
+      <div>
+        <h2 id="evidence-title">Less time, fewer tokens.</h2>
+        <p>We gave a coding agent, Kilo with the model Inkling 2 Mini, six questions about large repositories, {{ $trial.each }} times each, with and without redvig. With it, the agent took {{ partial "change.html" $new.seconds | replaceRE " less" "" }} less time and {{ partial "change.html" $new.input_tokens | replaceRE " less" "" }} fewer input tokens, and gave the same answers.</p>
+        <p>This is a small trial, and we also used these questions to improve redvig, so they may flatter it. In an earlier test of 18 mixed tasks, redvig 0.8.1 brought no proven gain. We publish both, and are repeating the 18 tasks with 0.9.1. A first look at Claude Code and Codex, with one run each of three questions, points the same way as the small trial.</p>
+        <p>We are looking for funding or API credits to test redvig with more agents and models, and for funding to keep building it. <a href="{{ "benchmarks/" | relURL }}#funding">Help us test more</a></p>
+        <a href="{{ "benchmarks/" | relURL }}">All experiments, and how to repeat them ↘</a>
+      </div>
+      {{ partial "trial.html" (dict "trial" $trial "variant" "new") }}
+    </section>
     <section class="workflows wrap" id="search" aria-labelledby="search-title">
       <h2 id="search-title">What your agent gets today.</h2>
       <div class="workflow-grid">
@@ -80,47 +93,15 @@
             <li><span>UserCache</span><code>UserCache.java:30</code></li>
             <li><span>UserStorageManager</span><code>UserStorageManager.java:97</code></li>
           </ol>
-          <figcaption>The direct implementations. The answer is shortened: the real one has the full paths and the source lines.</figcaption>
+          <figcaption>Three of the implementations. The real answer has all of them, also the indirect ones, with full paths and source lines.</figcaption>
         </figure>
       </div>
       <p class="ide-status">For {{ delimit hugo.Data.languages.symbols ", " ", and " }}. redvig reads the syntax, not the types: when several declarations share a name, it says so. Uses inside C macros are not found.</p>
       <a class="more" href="{{ "languages/" | relURL }}">All languages, and what works in each ↘</a>
     </section>
-    <section class="workflows ide wrap" id="workflows" aria-labelledby="workflow-title">
-      <h2 id="workflow-title">Your own IDE, open to your agent.</h2>
-      <p class="section-lede">redvig connects your agent to the JetBrains IDE you already use. It does not replace it. The agent asks for a rename, and the IDE does it, on your open project. Under the hood, the agent writes a short Kotlin script, and redvig runs it in the IDE.</p>
-      <div class="ide-layout">
-        <div>
-          <dl class="command-list">
-            <div><dt><code>ide install</code></dt><dd>Put the redvig plugin into your installed IDEs. They load it at their next start.</dd></div>
-            <div><dt><code>ide list</code></dt><dd>Show the running IDEs and their open projects.</dd></div>
-            <div><dt><code>ide guide</code></dt><dd>Print guides with tested code for the agent: refactorings, inspections, tests, the debugger.</dd></div>
-            <div><dt><code>ide screenshot</code></dt><dd>Show the agent a window of the IDE.</dd></div>
-            <div><dt><code>ide download</code></dt><dd>Download an IDE from JetBrains, if you have none.</dd></div>
-            <div><dt><code>ide run</code></dt><dd>Compile Kotlin and run it in the IDE. Agents call it through the <code>ide</code> MCP tool.</dd></div>
-          </dl>
-          <pre><code>redvig ide install
-# Restart the IDE and open a project. Then, in its directory:
-redvig ide run -e 'println("hello " + project.name)'</code></pre>
-          <p>The plugin listens on a local socket, not on a network port, and runs only code that redvig signed. It needs an IDE of version 2026.1 or later. redvig compiles with the Kotlin compiler of an installed IntelliJ IDEA.</p>
-        </div>
-        <figure class="example">
-          <div class="example-head"><span>Rename a Java symbol</span><span>Example workflow</span></div>
-          <div class="sketch"><img src="{{ "assets/rename-sketch.svg" | relURL }}" width="500" height="124" alt=""></div>
-          <ol class="trace">
-            <li><span>Resolve the declaration</span><code>Order.total()</code></li>
-            <li><span>Find its references</span><code>ReferencesSearch</code></li>
-            <li><span>Rename the symbol</span><code>Order.total<span class="changed">Amount</span>()</code></li>
-          </ol>
-          <figcaption>The agent writes this as Kotlin. The IDE updates the references as part of the rename.</figcaption>
-        </figure>
-      </div>
-      <div class="workflow-grid">
-        <article><h3>Find the right symbol</h3><p>Resolve declarations and follow their references across modules using the IDE’s project model.</p></article>
-        <article><h3>Change code structurally</h3><p>Run typed refactors through the IDE. Its inspections are part of the same API.</p></article>
-        <article><h3>Check it by running it</h3><p>Build the project, run its tests, and stop in the debugger to read the values.</p></article>
-      </div>
-      <p class="ide-status"><strong>Tested so far:</strong> IntelliJ IDEA 2026.1 and 2026.3.2 on Linux, with a rename, a build, tests, and a debugger session. The plugin is not yet tested in other JetBrains IDEs, on macOS, or on Windows.</p>
+    <section class="evidence wrap" id="ide" aria-labelledby="ide-title">
+      <h2 id="ide-title">Also: your own IDE.</h2>
+      <div><p>If you use a JetBrains IDE, redvig can connect your agent to it, for example to rename a class everywhere at once.</p><a href="{{ "ide/" | relURL }}">What works today ↘</a></div>
     </section>
     <section class="install-band" id="editions" aria-labelledby="editions-title">
       <div class="wrap install-layout">
@@ -135,12 +116,4 @@ redvig ide run -e 'println("hello " + project.name)'</code></pre>
       </div>
     </section>
     {{ partial "coffee.html" . }}
-    <section class="evidence wrap" id="plugin-testing" aria-labelledby="plugin-testing-title">
-      <h2 id="plugin-testing-title">Building an IntelliJ plugin?</h2>
-      <div><p>We test plugins in a real IDE inside a container, with a real AI agent working through your scenarios. Every run is recorded on video. We can run your tests for you, or help you build the same setup in your own CI.</p><a href="{{ "plugin-testing/" | relURL }}">Plugin testing ↘</a></div>
-    </section>
-    <section class="evidence wrap" id="evidence" aria-labelledby="evidence-title">
-      <h2 id="evidence-title">Built on measured runs.</h2>
-      <div><p>redvig is a new product. Our previous version published runs that compared IDE-backed and shell-only agents on structural search, inspections, and safe rename, failures included. We keep running evals as we build redvig.</p><a href="https://devrig.dev/docs/experiment-findings/">Read the previous version’s findings ↗</a></div>
-    </section>
 {{ end }}
