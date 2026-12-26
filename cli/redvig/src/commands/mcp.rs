@@ -183,11 +183,11 @@ fn list_tools() -> Vec<Value> {
                     "args": {
                         "type": "array",
                         "items": { "type": "string" },
-                        "description": "One per item. No shell quoting, pipes, or globs.",
+                        "description": "One per item",
                     },
                     "cwd": {
                         "type": "string",
-                        "description": "Absolute directory. Default: where the server started.",
+                        "description": "Absolute directory",
                     },
                 },
                 "required": ["args"],
