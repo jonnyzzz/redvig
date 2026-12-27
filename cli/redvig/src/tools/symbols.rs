@@ -94,10 +94,10 @@ const MAX_KNOWN: usize = 5000;
 const MAX_REST: usize = 60;
 
 /// A command that answered, or why it could not.
-type Answer<T> = Result<T, String>;
+pub type Answer<T> = Result<T, String>;
 
 /// The repository of a command, and how its paths are shown.
-struct Repository {
+pub struct Repository {
     root: PathBuf,
     /// The working directory, relative to the root; `None` outside of it.
     cwd: Option<Vec<u8>>,
@@ -105,14 +105,14 @@ struct Repository {
 
 impl Repository {
     /// The repository around a directory, or that directory alone.
-    fn around(cx: &Context, dir: &Path) -> Repository {
+    pub fn around(cx: &Context, dir: &Path) -> Repository {
         let root = git_root(dir).unwrap_or(dir).to_path_buf();
         let cwd = cx.cwd.strip_prefix(&root).ok().map(path_bytes);
         Repository { root, cwd }
     }
 
     /// Shows a path as the other commands accept it: from the working directory.
-    fn show(&self, path: &[u8]) -> Vec<u8> {
+    pub fn show(&self, path: &[u8]) -> Vec<u8> {
         let Some(cwd) = &self.cwd else { return path_bytes(&self.root.join(bytes_path(path))) };
         if cwd.is_empty() {
             return path.to_vec();
@@ -125,7 +125,7 @@ impl Repository {
     }
 
     /// A path argument, relative to the root.
-    fn relative(&self, cx: &Context, arg: &OsString) -> Answer<Vec<u8>> {
+    pub fn relative(&self, cx: &Context, arg: &OsString) -> Answer<Vec<u8>> {
         let path = tree::real_path(&cx.cwd.join(arg)).and_then(|p| std::fs::metadata(&p).map(|_| p));
         let path = path.map_err(|e| format!("{}: {}", arg.to_string_lossy(), reason(&e)))?;
         path.strip_prefix(&self.root).map(path_bytes).map_err(|_| format!("{} is in another repository", arg.to_string_lossy()))
@@ -133,7 +133,7 @@ impl Repository {
 
     /// Asks the symbols. `ask` must not print: a damaged index is built again,
     /// and then it is asked again.
-    fn ask<T>(&self, cx: &Context, io: &Io, ask: impl Fn(&Symbols) -> T) -> Answer<(Symbols, T)> {
+    pub fn ask<T>(&self, cx: &Context, io: &Io, ask: impl Fn(&Symbols) -> T) -> Answer<(Symbols, T)> {
         let cancel = io.out.cancel.clone();
         let stop = move || cancel.cancelled();
         let git = self.root.join(".git").exists();
@@ -158,19 +158,19 @@ impl Repository {
 
 /// The filters on files.
 #[derive(Default)]
-struct Files {
-    paths: Vec<Vec<u8>>,
+pub struct Files {
+    pub paths: Vec<Vec<u8>>,
     package: Option<String>,
     language: Option<&'static str>,
 }
 
 impl Files {
-    fn set_package(&mut self, name: OsString) -> Answer<()> {
+    pub fn set_package(&mut self, name: OsString) -> Answer<()> {
         self.package = Some(text(name)?.trim_end_matches('/').into());
         Ok(())
     }
 
-    fn set_language(&mut self, name: OsString) -> Answer<()> {
+    pub fn set_language(&mut self, name: OsString) -> Answer<()> {
         let name = text(name)?;
         self.language = Some(languages::by_name(&name)?);
         Ok(())
@@ -181,7 +181,7 @@ impl Files {
         !self.paths.is_empty() || self.package.is_some() || self.language.is_some()
     }
 
-    fn keep(&self, symbols: &Symbols, part: usize, file: usize) -> bool {
+    pub fn keep(&self, symbols: &Symbols, part: usize, file: usize) -> bool {
         if !self.narrow() {
             return true;
         }
@@ -257,7 +257,7 @@ impl<'a> Lines<'a> {
         self.line
     }
     /// The lines of a declaration, `8-13` or `8`.
-    fn range(&mut self, text: &[u8], (start, end): (usize, usize)) -> String {
+    pub fn range(&mut self, text: &[u8], (start, end): (usize, usize)) -> String {
         let first = self.at(start);
         let end = end.min(text.len());
         // A `#define` ends with its newline.
@@ -956,7 +956,7 @@ fn arg_name(target: &Target) -> String {
     }
 }
 
-fn value(parser: &mut lexopt::Parser) -> Answer<OsString> {
+pub fn value(parser: &mut lexopt::Parser) -> Answer<OsString> {
     parser.value().map_err(|e| e.to_string())
 }
 

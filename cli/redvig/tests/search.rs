@@ -583,10 +583,10 @@ fn mcp_runs_the_same_commands() {
     let list = request("tools/list", json!({}));
     let instructions = hello["result"]["instructions"].as_str().unwrap();
     // The model reads both with each request.
-    assert!(instructions.len() < 1_500, "{}", instructions.len());
-    assert!(list["result"]["tools"].to_string().len() < 6_500, "{}", list["result"]["tools"].to_string().len());
+    assert!(instructions.len() < 1_600, "{}", instructions.len());
+    assert!(list["result"]["tools"].to_string().len() < 7_200, "{}", list["result"]["tools"].to_string().len());
     let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["rg", "outline", "symbols", "def", "refs", "package", "code", "ide"]);
+    assert_eq!(names, ["rg", "outline", "symbols", "def", "refs", "package", "code", "search", "ide"]);
     for name in names {
         assert!(repo.ok(&[name, "--help"]).contains("Usage:"), "{name}");
         assert!(instructions.contains(name) || name == "ide", "{name}");

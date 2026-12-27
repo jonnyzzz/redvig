@@ -1401,3 +1401,40 @@ imports example.org/app/pkg/plan in 1 file
     fs::remove_file(repo.root.join("go.mod")).unwrap();
     assert!(packages(&["pkg/plan"]).starts_with("pkg/plan: 2 files\npackage pkg/plan: 1 file"));
 }
+
+#[test]
+fn search_finds_code_by_a_description() {
+    let repo = Repo::new("search");
+    repo.write("java/auth/Cleaner.java", "package auth;\nclass Cleaner {\n    /** Deletes sessions of users that have expired. */\n    void removeExpiredSessions() { sessions.removeIf(s -> s.isExpired()); }\n}\n");
+    repo.write("java/auth/test/CleanerTest.java", "package auth;\nclass CleanerTest {\n    void removesExpiredUserSessions() { new Cleaner().removeExpiredSessions(); }\n}\n");
+    let ask = ["search", "remove expired user sessions"];
+    let answer = repo.same(&ask);
+    assert!(answer.starts_with("java/auth/Cleaner.java:1-5\npackage auth;\n"), "{answer}");
+    let words = || fs::read_dir(repo.store()).unwrap().filter(|e| e.as_ref().unwrap().path().extension().is_some_and(|e| e == "words")).count();
+    assert_eq!(words(), 1);
+    assert_eq!(repo.same(&["search", "-l", "-n", "1", ask[1]]), "java/auth/Cleaner.java:1-5\n");
+    assert_eq!(repo.same(&["search", "-l", "-n", "1", ask[1], "java/auth/test"]), "java/auth/test/CleanerTest.java:1-4\n");
+    assert!(repo.same(&["search", "-l", "-t", "c", ask[1]]).lines().all(|l| l.starts_with("c/")));
+    // A name is enough, too.
+    assert!(repo.same(&["search", "-l", "Store"]).starts_with("java/"));
+
+    // A change counts at once, and so do a new file and one that is gone.
+    repo.write("java/auth/Cleaner.java", "package auth;\nclass Cleaner {\n    void paint() {}\n}\n");
+    repo.write("c/lib/purge.c", "/* remove the expired sessions of a user */\nvoid purge(void) {}\n");
+    assert_eq!(repo.same(&["search", "-l", "-n", "1", ask[1]]), "c/lib/purge.c:1-2\n");
+    fs::remove_file(repo.root.join("c/lib/purge.c")).unwrap();
+    assert!(!repo.same(&["search", "-l", ask[1]]).contains("purge"));
+
+    // A damaged file is made again.
+    let file = fs::read_dir(repo.store()).unwrap().map(|e| e.unwrap().path()).find(|p| p.extension().is_some_and(|e| e == "words")).unwrap();
+    fs::write(&file, b"rvwords1 but short").unwrap();
+    repo.same(&ask);
+    assert!(fs::metadata(&file).unwrap().len() > 100);
+
+    let mut server = Server::new(&repo);
+    assert_eq!(server.call(&["search", "-l", "-n", "1", ask[1]]).0.trim_end(), "java/auth/test/CleanerTest.java:1-4");
+    server.end();
+    let russian = repo.run(&["search", "удалить сессии"]);
+    assert_eq!(russian.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&russian.stderr).contains("in English"));
+}

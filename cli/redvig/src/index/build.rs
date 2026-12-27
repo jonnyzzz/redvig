@@ -12,7 +12,7 @@ use rayon::prelude::*;
 
 use super::manifest::{self, BINARY, Data, DirRecord, FileRecord, LINK, LIVE, RACY, SHOWN, SPECIAL, ShardRecord, Stat, order};
 use super::shard::{Builder, CHUNK, SHARD, Trigrams};
-use super::{BASE, Index, SYMBOLS, bytes_path, join, kind, open_regular, path_bytes, rules_in, shard_name, signature, stat};
+use super::{BASE, Index, SYMBOLS, WORDS, bytes_path, join, kind, open_regular, path_bytes, rules_in, shard_name, signature, stat};
 
 /// Larger files are searched on disk.
 const MAX_STORED: u64 = 64 * 1024 * 1024;
@@ -306,6 +306,8 @@ fn share(root: &Path, store: &Path, like: &Index, s: usize, files: &[Found]) -> 
             let _ = fs::hard_link(path, to.with_extension(extension));
         }
     }
+    // The same for the weights; they do not depend on the symbols.
+    let _ = fs::hard_link(like.words_path(s), to.with_extension(WORDS));
     let (_, ends, contents) = keep(like, s);
     Some((ShardRecord { id, end_chunk: 0 }, ends, contents))
 }
@@ -444,7 +446,7 @@ fn sweep(store: &Path, name: &str, shards: &[ShardRecord]) {
     let keep: std::collections::HashSet<PathBuf> = shards.iter().map(|s| bytes_path(shard_name(s.id).as_bytes())).collect();
     for entry in fs::read_dir(store).into_iter().flatten().flatten() {
         let file = PathBuf::from(entry.file_name());
-        let ours = file.extension().is_some_and(|e| e == "shard" || e == "manifest" || e == SYMBOLS || BASE.iter().any(|b| e == *b));
+        let ours = file.extension().is_some_and(|e| e == "shard" || e == "manifest" || e == SYMBOLS || e == WORDS || BASE.iter().any(|b| e == *b));
         if ours && !keep.contains(&file.with_extension("shard")) && file.as_os_str() != name {
             let _ = fs::remove_file(entry.path());
         }

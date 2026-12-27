@@ -83,6 +83,8 @@ generates `THIRD-PARTY-NOTICES.txt` from these files.
 | [rust.cdx.json](rust.cdx.json) | Rust 1.99.1 (pinned via rules_rust 0.75.0), the toolchain that builds the redvig CLI | MIT OR Apache-2.0 | `bundled`, `build-tool` |
 | [rules_rust.cdx.json](rules_rust.cdx.json) | rules_rust 0.75.0 (Bazel rules for Rust) | Apache-2.0 | `build-tool` |
 | [runfiles.cdx.json](runfiles.cdx.json) | runfiles 0.3.0 (runfiles lookup for Rust tests), the CLI integration test's binary resolution | Apache-2.0 | `build-tool` |
+| [shimmer.cdx.json](shimmer.cdx.json) | [shimmer](https://huggingface.co/minishlab/shimmer), the word weights of `redvig search`, embedded in the core in another form | MIT | `bundled` |
+| [semble.cdx.json](semble.cdx.json) | [semble](https://github.com/MinishLab/semble) 0.9.2, whose rules for the order of results are adapted for `redvig search` | MIT | `derived-source` |
 | [mcp-steroid.cdx.json](mcp-steroid.cdx.json) | [JetBrains/mcp-steroid](https://github.com/JetBrains/mcp-steroid) v0.102, our previous version (the Kotlin/MCP core: launcher, PATH and guard logic adapted from `BinLauncher.kt`) | Apache-2.0 | `derived-source` |
 | [hermetic_cc_toolchain.cdx.json](hermetic_cc_toolchain.cdx.json) | hermetic_cc_toolchain 4.3.0 (Bazel C toolchain on Zig), the link of the macOS binary on Linux | MIT | `build-tool` |
 | [zig.cdx.json](zig.cdx.json) | Zig 0.15.2 (only its C compiler and linker), the link of the macOS binary on Linux | MIT | `build-tool` |

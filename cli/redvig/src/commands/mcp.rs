@@ -453,7 +453,7 @@ mod tests {
         let frames: Vec<Value> = out.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
         assert_eq!(frames.len(), 2);
         let tools = frames[0]["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 8);
+        assert_eq!(tools.len(), 9);
         assert!(tools.iter().any(|t| t["name"] == "rg"));
         assert_eq!(frames[1]["result"], serde_json::json!({}));
     }
