@@ -28,9 +28,10 @@ notices describing the modifications made:
 
 redvig contains the word weights of the model shimmer
 (https://huggingface.co/minishlab/shimmer), in another form, and rules for the
-order of search results adapted from semble
-(https://github.com/MinishLab/semble). Both are under the MIT License,
-Copyright (c) 2024-2026 Thomas van Dongen and the MinishLab authors.
+order of search results adapted from semble 0.9.2
+(https://github.com/MinishLab/semble). Both are under the MIT License:
+Copyright (c) 2024 Thomas van Dongen, and
+Copyright (c) 2026 Thomas van Dongen.
 
 The archives of redvig list their other third-party components, with the
 license texts, in THIRD-PARTY-NOTICES.txt.
