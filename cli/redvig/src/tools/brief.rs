@@ -12,6 +12,7 @@ the repository has the word: then the answer is complete, and a search with grep
 - def: where a name is declared, also from a place in a file.
 - symbols: declarations by a part of the name, a glob, or the beginnings of words.
 - outline: the declarations of files with their lines, to read only the part you need.
+- search: when you know no name: the places that best fit a description in English.
 - code: code of a shape, such as `foo($X, null)`, also over several lines.
 - package: the files and the imports of a package.
 These know Java, Kotlin, C, C++, Go, Python, JavaScript, TypeScript, and Rust. For other files, and for text, comments, and \
@@ -61,6 +62,12 @@ Find code by its shape, one call per pattern. White space, line breaks, and comm
 args: [\"foo($X, null)\"], [\"-t\", \"java\", \"catch ($E) { }\", \"PATH\"], [\"if err != nil { return $$$ }\"].
 $NAME is one part of the syntax, and the same name twice is the same code twice; $_ is any one part; $$$ is any number of parts.
 The pattern must be a whole piece of code, with its closing brackets. Also -g GLOB, and -l for file names only.";
+
+pub const SEARCH: &str = "\
+Find code by what it does, when you do not know a name: the 5 places that fit a description best, with their lines.
+args: [\"remove expired user sessions\"], [\"-n\", \"10\", \"-t\", \"java\", \"retry a request after a timeout\", \"PATH\"].
+Write the description in English, whatever language the user writes: other languages are not understood.
+It is a choice, never all places: once you know a name, use refs or def.";
 
 pub const IDE: &str = "\
 Work in a JetBrains IDE that runs on this machine: refactorings, inspections, builds, tests, and the debugger, with its project model.

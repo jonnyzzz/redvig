@@ -1,6 +1,7 @@
 mod cancel;
 mod commands;
 mod contain;
+mod describe;
 mod home;
 mod ide;
 mod index;

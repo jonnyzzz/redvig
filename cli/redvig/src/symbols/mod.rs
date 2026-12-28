@@ -299,6 +299,14 @@ impl Symbols {
 }
 
 impl Part {
+    /// The index and the shard that it is from.
+    pub fn shard(&self) -> Option<(&Arc<Index>, usize)> {
+        match &self.source {
+            Source::Index { index, shard, .. } => Some((index, *shard)),
+            Source::Disk(_) => None,
+        }
+    }
+
     /// The path of a file, relative to the root.
     pub fn path(&self, file: usize) -> Vec<u8> {
         match &self.source {

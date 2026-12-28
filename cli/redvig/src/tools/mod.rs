@@ -4,6 +4,7 @@
 
 pub mod brief;
 mod code;
+mod describe;
 mod engine;
 mod find;
 mod names;
@@ -14,6 +15,7 @@ mod symbols;
 mod tree;
 mod view;
 
+pub use rest::is_test;
 pub use tree::real_path;
 
 use std::collections::HashMap;
@@ -58,13 +60,14 @@ pub const TOOLS: &[Tool] = &[
     Tool { name: "refs", summary: "find the uses of a name", help: symbols::REFS_HELP, brief: Some(brief::REFS), run: symbols::refs },
     Tool { name: "package", summary: "list packages, or the files and imports of one", help: symbols::PACKAGE_HELP, brief: Some(brief::PACKAGE), run: symbols::package },
     Tool { name: "code", summary: "find code by its shape, with placeholders", help: code::HELP, brief: Some(brief::CODE), run: code::code },
+    Tool { name: "search", summary: "find code by a description in English", help: describe::HELP, brief: Some(brief::SEARCH), run: describe::search },
     Tool { name: "index", summary: "build, show, or delete the index of a repository", help: INDEX_HELP, brief: None, run: index_command },
     Tool { name: "ide", summary: "run Kotlin inside a running JetBrains IDE", help: ide::HELP, brief: Some(brief::IDE), run: ide::ide },
 ];
 
 /// Whether an exit code is a failure: for a search, 1 means that nothing matched.
 pub fn failed(name: &str, code: i32) -> bool {
-    code > 1 || (code == 1 && !matches!(name, "rg" | "grep" | "symbols" | "def" | "refs" | "package" | "code"))
+    code > 1 || (code == 1 && !matches!(name, "rg" | "grep" | "symbols" | "def" | "refs" | "package" | "code" | "search"))
 }
 
 pub fn tool(name: &str) -> Option<&'static Tool> {

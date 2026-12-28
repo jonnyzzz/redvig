@@ -10,10 +10,12 @@ use serde_json::Value;
 const SHIPPED: [&str; 3] = ["bundled", "downloaded", "derived-source"];
 
 /// Components that no file of the build names with a version. Their versions are checked by hand.
-const BY_HAND: [(&str, &str, bool); 7] = [
+const BY_HAND: [(&str, &str, bool); 9] = [
     ("musl", "linked into the Linux binaries by toolchains_musl", true),
     ("llvm", "linked into the binaries by the Rust toolchain", true),
     ("mcp-steroid", "adapted in our code", true),
+    ("shimmer", "the word weights of `redvig search`, embedded in the core", true),
+    ("semble", "the rules for the order of `redvig search`, adapted in our code", true),
     ("kotlin", "the compiler of rules_kotlin", false),
     ("zulu-jdk", "the JDK of rules_java", false),
     ("zig", "the linker of hermetic_cc_toolchain for the macOS core", false),

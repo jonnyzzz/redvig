@@ -38,6 +38,8 @@ const MAX_CHANGED_BYTES: u64 = 16 * 1024 * 1024;
 
 /// The extension of the files that hold symbols, and the lock for writing them.
 const SYMBOLS: &str = "symbols";
+/// The extension of the files with the weights for `redvig search`.
+const WORDS: &str = "words";
 /// An older table of symbols, and which of its files a new shard still has: see `build::leave_base`.
 const BASE: [&str; 2] = ["base", "same"];
 const SYMBOLS_LOCK: &str = "symbols.lock";
@@ -480,6 +482,11 @@ impl Index {
     /// The file with the symbols of a shard.
     pub fn symbols_path(&self, shard: usize) -> PathBuf {
         self.shard_path(shard).with_extension(SYMBOLS)
+    }
+
+    /// The file with the weights of a shard, for the search by description.
+    pub fn words_path(&self, shard: usize) -> PathBuf {
+        self.shard_path(shard).with_extension(WORDS)
     }
 
     /// An older table and the numbers of the files in it, for a shard without symbols.
