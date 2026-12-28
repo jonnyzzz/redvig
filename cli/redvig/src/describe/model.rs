@@ -11,7 +11,7 @@ use std::sync::LazyLock;
 static DATA: &[u8] = include_bytes!("../../model/shimmer.bin");
 
 /// The most weights that are kept for a piece of text.
-pub const KEPT: usize = 64;
+pub const KEPT: usize = 128;
 /// Weights are stored in steps of `MOST / 15`.
 const MOST: f32 = 1.2;
 const K1: f32 = 0.2;

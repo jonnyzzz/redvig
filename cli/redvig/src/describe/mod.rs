@@ -18,7 +18,7 @@ use rayon::prelude::*;
 
 use crate::index::new_id;
 use crate::symbols::{Part, Stop, Symbols};
-use model::{Encoder, MODEL};
+use model::{Encoder, MODEL, value};
 use table::{Piece, Table, posting};
 
 /// About the length of a piece, in bytes. One line is never cut.
@@ -55,7 +55,34 @@ fn stem(path: &[u8]) -> &[u8] {
     name.iter().rposition(|b| *b == b'.').filter(|i| *i > 0).map_or(name, |i| &name[..i])
 }
 
-type Weighed = Vec<(usize, usize, Vec<(u16, u8)>)>;
+/// The words of a text for BM25: the parts of each name, and a name of several parts as a whole.
+fn terms(text: &[u8], mut found: impl FnMut(String)) {
+    for name in String::from_utf8_lossy(text).split(|c: char| !c.is_alphanumeric() && c != '_').filter(|w| !w.is_empty()) {
+        let all = parts(name);
+        if all.len() > 1 {
+            found(name.to_lowercase());
+        }
+        all.into_iter().filter(|w| w.len() > 1).for_each(&mut found);
+    }
+}
+
+/// The weight of BM25 for each word, from 0 to 15, without how rare the word is. It depends on this piece alone, so that
+/// worktrees can share it: the usual length of a piece is fixed.
+fn weigh_terms(words: &mut [u32], mut found: impl FnMut(u32, u8)) {
+    words.sort_unstable();
+    let long = 1.2 * (0.25 + 0.75 * words.len() as f32 / PIECE_WORDS);
+    for same in words.chunk_by(|a, b| a == b) {
+        let n = same.len() as f32;
+        found(same[0], (n / (n + long) * 15.0).round().clamp(1.0, 15.0) as u8);
+    }
+}
+
+type Weighed = Vec<(usize, usize, Vec<(u32, u8)>)>;
+
+const PIECE_WORDS: f32 = 100.0;
+
+/// The most names of a piece that count once more.
+const NAMES: usize = 8;
 
 /// Weighs all files of a part. `None` when it was stopped.
 fn build(part: &Part, stop: Stop) -> Option<Vec<u8>> {
@@ -71,13 +98,27 @@ fn build(part: &Part, stop: Stop) -> Option<Vec<u8>> {
         encoder.tokens(stem(&path), &mut around);
         around = around.repeat(3);
         path.rsplit(|b| *b == b'/').skip(1).take(3).for_each(|dir| encoder.tokens(dir, &mut around));
-        let mut tokens = Vec::new();
+        let mut around_terms = Vec::new();
+        (0..3).for_each(|_| terms(stem(&path), |w| around_terms.push(table::term(&w))));
+        path.rsplit(|b| *b == b'/').skip(1).take(3).for_each(|dir| terms(dir, |w| around_terms.push(table::term(&w))));
+        let mut names: Vec<(usize, &[u8])> = part.table.file(file).decls.map(|d| part.table.decl(d)).map(|d| (d.name_start, part.table.name(d.name as usize))).collect();
+        names.sort_by_key(|n| n.0);
+        let (mut tokens, mut words) = (Vec::new(), Vec::new());
         let mut weigh = |(start, end): (usize, usize)| {
             tokens.clear();
             encoder.tokens(&text[start..end], &mut tokens);
             tokens.extend_from_slice(&around);
+            // The names that are declared here count once more, or that of the declaration that goes on here.
+            let here = names.partition_point(|n| n.0 < start)..names.partition_point(|n| n.0 < end);
+            let here = if here.is_empty() { here.start.saturating_sub(1)..here.start } else { here.start..here.end.min(here.start + NAMES) };
+            let more: Vec<String> = names[here].iter().flat_map(|n| parts(&String::from_utf8_lossy(n.1))).collect();
+            encoder.tokens(more.join(" ").as_bytes(), &mut tokens);
             let mut found = Vec::new();
-            encoder.weigh(&tokens, |t, w| found.push((t, w)));
+            encoder.weigh(&tokens, |t, w| found.push((u32::from(t), w)));
+            words.clear();
+            words.extend_from_slice(&around_terms);
+            terms(&text[start..end], |w| words.push(table::term(&w)));
+            weigh_terms(&mut words, |t, w| found.push((t, w)));
             (start, end, found)
         };
         pieces(text).into_iter().map(&mut weigh).collect()
@@ -124,10 +165,32 @@ fn open(part: &Part, stop: Stop) -> io::Result<Table> {
 /// The best pieces for a description, the best one first. `keep` decides about files.
 pub fn find(symbols: &Symbols, query: &str, most: usize, keep: impl Fn(usize, usize) -> bool + Sync, stop: Stop) -> io::Result<Vec<Hit>> {
     let tables = symbols.parts.par_iter().with_max_len(1).map(|p| open(p, stop)).collect::<io::Result<Vec<_>>>()?;
-    let wanted = MODEL.query(query);
+    // Two searches: by the model, which knows related words, and by the words themselves with BM25.
+    let related = MODEL.query(query).into_iter().map(|(t, weight)| (u32::from(t), std::array::from_fn(|w| value(w as u8) * weight))).collect();
+    let mut words = Vec::new();
+    terms(query.as_bytes(), |w| if !STOP_WORDS.contains(&&w[..]) && !words.contains(&w) { words.push(w) });
+    let pieces = tables.iter().map(|t| t.pieces).sum::<usize>() as f32;
+    let same = words.iter().map(|w| {
+        let term = table::term(w);
+        let with = tables.iter().map(|t| t.count(term)).sum::<usize>() as f32;
+        let rare = (1.0 + (pieces - with + 0.5) / (with + 0.5)).ln();
+        (term, std::array::from_fn(|w| w as f32 / 15.0 * rare))
+    }).collect();
+    // The place in the order counts, not the score itself: those of two searches are not comparable.
+    let mut scores: HashMap<(usize, usize), f32> = HashMap::new();
+    for wanted in [related, same] {
+        for (n, at) in best(symbols, &tables, wanted, &keep).into_iter().enumerate() {
+            *scores.entry(at).or_default() += 1.0 / (61.0 + n as f32);
+        }
+    }
+    Ok(Ranking { symbols, tables: &tables, scores, paths: HashMap::new() }.order(query, most, keep))
+}
+
+/// The best pieces for some tokens, each with what its weights in a piece are worth.
+fn best(symbols: &Symbols, tables: &[Table], wanted: Vec<(u32, [f32; 16])>, keep: &(impl Fn(usize, usize) -> bool + Sync)) -> Vec<(usize, usize)> {
     let best = |(p, table): (usize, &Table)| {
         let mut scores = vec![0f32; table.pieces];
-        wanted.iter().for_each(|(token, weight)| table.score(*token, *weight, &mut scores));
+        wanted.iter().for_each(|(token, values)| table.score(*token, *values, &mut scores));
         let mut found: Vec<(f32, usize, usize)> = Vec::new();
         let mut last = (usize::MAX, false);
         for (i, score) in scores.iter().enumerate().filter(|s| *s.1 > 0.0) {
@@ -151,8 +214,7 @@ pub fn find(symbols: &Symbols, query: &str, most: usize, keep: impl Fn(usize, us
         (symbols.parts[f.1].path(piece.file as usize), piece.start, f)
     }).collect();
     named.sort_unstable_by(|a, b| b.2.0.total_cmp(&a.2.0).then_with(|| (&a.0, a.1).cmp(&(&b.0, b.1))));
-    let found: Vec<_> = named.into_iter().take(CANDIDATES).map(|n| n.2).collect();
-    Ok(Ranking::new(symbols, &tables, &found).order(query, most, keep))
+    named.into_iter().take(CANDIDATES).map(|n| (n.2.1, n.2.2)).collect()
 }
 
 /// Keeps the best candidates, and all that are as good as the last of them.
@@ -164,7 +226,8 @@ fn cut(found: &mut Vec<(f32, usize, usize)>) {
 }
 
 const STOP_WORDS: &[&str] = &[
-    "and", "are", "does", "for", "from", "has", "have", "how", "not", "the", "was", "what", "when", "where", "which", "who", "why", "with",
+    "an", "and", "are", "as", "at", "be", "by", "do", "does", "for", "from", "has", "have", "how", "if", "in", "is", "it", "not", "of", "on", "or",
+    "the", "to", "was", "what", "when", "where", "which", "who", "why", "with",
 ];
 
 /// The words of a name, in lower case: `getHTTPResponse` is get, http, response.
@@ -208,12 +271,6 @@ struct Ranking<'a> {
 }
 
 impl<'a> Ranking<'a> {
-    /// The place in the order counts, not the score itself: those of two queries are not comparable.
-    fn new(symbols: &'a Symbols, tables: &'a [Table], found: &[(f32, usize, usize)]) -> Self {
-        let scores = found.iter().enumerate().map(|(n, (_, p, i))| ((*p, *i), 1.0 / (61.0 + n as f32))).collect();
-        Ranking { symbols, tables, scores, paths: HashMap::new() }
-    }
-
     fn file(&self, (part, piece): (usize, usize)) -> (usize, usize) {
         (part, self.tables[part].piece(piece).file as usize)
     }
