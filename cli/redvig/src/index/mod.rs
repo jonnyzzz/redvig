@@ -146,6 +146,32 @@ pub struct Index {
     pub symbols: Mutex<HashMap<usize, Arc<Table>>>,
 }
 
+/// One file as the index has it, opened without the rest.
+pub struct Stored {
+    shard: Shard,
+    at: (u64, u64),
+    /// The file with the symbols of its shard, and its number there.
+    pub symbols: PathBuf,
+    pub number: usize,
+}
+
+impl Stored {
+    /// `None` too when the index is being replaced. Nothing is compared with the disk: compare the contents.
+    pub fn open(home: &Path, root: &Path, path: &[u8]) -> Option<Stored> {
+        let store = store_dir(home, root);
+        let manifest = Manifest::open(&store.join(fs::read_to_string(store.join("current")).ok()?)).ok()?;
+        let file = manifest.find_file(path).filter(|f| manifest.flags(*f) & (manifest::LINK | manifest::LIVE | manifest::BINARY) == 0)?;
+        let of = manifest.shard_of(file);
+        let shard = store.join(shard_name(manifest.shard(of).id));
+        let number = file.checked_sub(manifest.shard_files(of).start)?;
+        Some(Stored { at: manifest.stored(file), symbols: shard.with_extension(SYMBOLS), number, shard: Shard::open(&shard).ok()? })
+    }
+
+    pub fn content(&self) -> &[u8] {
+        self.shard.content(self.at.0, self.at.1)
+    }
+}
+
 /// How the disk differs from the index.
 #[derive(Default)]
 pub struct Changes {
@@ -356,9 +382,9 @@ fn signature(root: &Path, rules: &[Vec<u8>]) -> u64 {
     u64::from_le_bytes(hash.finalize()[..8].try_into().unwrap_or_default())
 }
 
-/// With fewer files than this, macOS knows the state of all of them, and asking is quick.
+/// The journal answers in about 15 ms, whatever the size. To ask for the state of each file is as quick up to this size.
 #[cfg(target_os = "macos")]
-const JOURNAL_FILES: usize = 150_000;
+const JOURNAL_FILES: usize = 50_000;
 /// Reading a million events takes about 0.1 s.
 #[cfg(target_os = "macos")]
 const JOURNAL_STEP: u64 = 100_000;
@@ -443,25 +469,10 @@ impl Index {
         }
     }
 
-    /// The shard of a file.
-    fn shard_of(&self, file: usize) -> usize {
-        let m = &self.manifest;
-        let find = |len: usize, end: &dyn Fn(usize) -> usize, x: usize| {
-            let (mut lo, mut hi) = (0, len);
-            while lo < hi {
-                let mid = (lo + hi) / 2;
-                if end(mid) <= x { lo = mid + 1 } else { hi = mid }
-            }
-            lo
-        };
-        let chunk = find(m.chunks, &|c| m.chunk_end(c), file);
-        find(m.shards, &|s| m.shard(s).end_chunk as usize, chunk)
-    }
-
     /// The stored contents of a file.
     pub fn content(&self, file: usize) -> &[u8] {
         let (offset, len) = self.manifest.stored(file);
-        self.shards.get(self.shard_of(file)).map_or(&[], |s| s.content(offset, len))
+        self.shards.get(self.manifest.shard_of(file)).map_or(&[], |s| s.content(offset, len))
     }
 
     fn shard_path(&self, shard: usize) -> PathBuf {

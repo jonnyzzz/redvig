@@ -159,6 +159,38 @@ pub fn built(index: &Index) -> Vec<Table> {
     (0..index.manifest.shards).filter_map(|s| Table::open(&index.symbols_path(s)).ok()).collect()
 }
 
+/// The declarations of a file from the index, when that has these very contents: `text` need not be parsed again. The
+/// beginning of a declaration is that of its name here, since a table does not have its annotations.
+pub fn stored(home: &Path, root: &Path, path: &[u8], text: &[u8]) -> Option<(usize, Parsed)> {
+    let file = index::Stored::open(home, root, path).filter(|f| f.content() == text)?;
+    let table = Table::open(&file.symbols).ok().filter(|t| file.number < t.files())?;
+    let record = table.file(file.number);
+    let language = record.language.filter(|_| record.flags & table::LEFT_OUT == 0)?;
+    let first = record.decls.start;
+    let decls = record.decls.clone().map(|i| {
+        let d = table.decl(i);
+        // The table has the type instead of the declaration around it. A method of Go has none around it.
+        if d.owner.is_some() && LANGUAGES[language].name != "go" {
+            return None;
+        }
+        let name = d.name_start..d.name_start + table.name(d.name as usize).len();
+        let parent = match d.parent {
+            Some(p) => p.checked_sub(first)? as u32,
+            None => table::NONE,
+        };
+        let fits = name.end <= text.len() && d.end <= text.len() && d.signature.0 <= d.signature.1 && d.signature.1 <= text.len();
+        fits.then(|| extract::Decl { range: name.start..d.end, name, kind: d.kind, flags: d.flags, parent, owner: None, signature: d.signature.0..d.signature.1 })
+    });
+    let decls = decls.collect::<Option<Vec<_>>>()?;
+    let package = match table.package(&record) {
+        // Only its text counts, and it is in the file.
+        Some(p) => Some(text.windows(p.len().max(1)).position(|w| w == p).map(|i| i..i + p.len())?),
+        None => None,
+    };
+    let parsed = Parsed { package, decls, partial: record.flags & table::PARTIAL != 0, ..Parsed::default() };
+    (!table.damaged()).then_some((language, parsed))
+}
+
 /// Reads files from the disk into a part of their own. One that is gone by now
 /// is left out.
 fn disk_part(root: &Path, paths: Vec<(Vec<u8>, u64)>, stop: Stop) -> io::Result<Option<Part>> {

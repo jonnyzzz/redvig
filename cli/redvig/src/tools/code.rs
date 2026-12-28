@@ -22,6 +22,7 @@ use crate::symbols::shape::{Code, Shape};
 
 pub const HELP: &str = "\
 Usage: code [OPTIONS] PATTERN [PATH...]
+Use one call for each pattern.
 Code of this shape, in the source files of the working directory or below PATH:
   PATH:LINE: SOURCE LINES
 White space, line breaks, and comments do not matter. A placeholder is in capital letters:
@@ -71,7 +72,11 @@ pub fn code(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, Strin
     if free.is_empty() {
         return Err("a pattern is required; see --help".into());
     }
-    let shape = Shape::new(&text(free.remove(0))?)?;
+    let pattern = text(free.remove(0))?;
+    if let Some(path) = free.iter().find(|p| !cx.cwd.join(p).exists()) {
+        return Err(format!("{} is not a path; use one call for each pattern", path.to_string_lossy()));
+    }
+    let shape = Shape::new(&pattern)?;
     // A word of the pattern is a whole word, or part of a longer one such as `a.b` in a string.
     let pattern = |w: &String| engine::Pattern { patterns: vec![w.clone()], fixed: true, ..Default::default() };
     let patterns: Vec<_> = shape.words().iter().map(pattern).collect();

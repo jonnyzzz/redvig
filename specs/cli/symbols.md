@@ -7,14 +7,18 @@ Rust, C++, and Kotlin. `-t` takes the names of `rg -t` too: `ts` is `.ts` and `.
 | Command | Answer |
 |---|---|
 | `outline FILE[:LINE,...]...` | The package and the declarations of files, nested, with their lines. With lines, only the declarations around them. With more than 100 in all, those that have nothing inside are printed as lines and name, several to a line; `--full` prints all signatures. No declaration is left out. Several files are each under their name; one that cannot be read does not hide the others, and the exit code is 2 |
-| `symbols [-i] [-k KIND] [-p PACKAGE] [-t LANGUAGE] PATTERN [PATH...]` | Declarations whose name matches |
-| `def NAME \| FILE:LINE:COL \| FILE:LINE` | Where a name is declared, the best candidate first |
-| `refs [-k KIND] [--no-tests] [-p PACKAGE] [-t LANGUAGE] NAME \| FILE:LINE:COL \| FILE:LINE [PATH...]` | Uses of a name, or of all names that match a pattern, with the declaration around each, and its lines when it has several |
-| `package [-t LANGUAGE] [NAME]` | All packages, those that match a pattern, or the files of one and what they import |
+| `symbols [-in] [-k KIND] [-p PACKAGE] [-t LANGUAGE] PATTERN [PATH...]` | Declarations whose name matches |
+| `def [-g GLOB] NAME... \| FILE:LINE:COL \| FILE:LINE [PATH...]` | Where a name is declared, the best candidate first |
+| `refs [-n] [-k KIND] [-g GLOB] [--no-tests] [-p PACKAGE] [-t LANGUAGE] NAME... \| FILE:LINE:COL \| FILE:LINE [PATH...]` | Uses of a name, or of all names that match a pattern, with the declaration around each, and its lines when it has several |
+| `package [-t LANGUAGE] [NAME [DIR]]` | All packages, those that match a pattern, or the files of one and what they import |
 
 The [rules of the search commands](search.md#rules) hold here too: the CLI and the MCP tools give the same
 text, the index never changes an answer, an unknown option is an error, and the order is fixed. The exit code is
 0, 1 when nothing was found (not an error over MCP), or 2.
+
+With several names, `def` and `refs` answer each in order. An existing file or directory after the first name
+limits all the answers. Any other argument with a `/` or `*` is an error, not a name. Exit code 0 means at least one name gave a result. `symbols` and `refs` always show line
+numbers, so `-n` changes nothing. In `symbols`, use `-k interface` for the kind and `-t java` for the language.
 
 ## What an answer means
 
@@ -75,6 +79,8 @@ In C++, a name has its namespaces, also in a definition outside of its class: `a
 
 ## Packages
 
+`package NAME DIR` counts only the files below DIR and shows only their imports.
+
 `package NAME` and `-p PACKAGE` take each name that a package has:
 
 | Language | Names |
@@ -90,6 +96,9 @@ In C++, a name has its namespaces, also in a definition outside of its class: `a
   name of Go. When several packages declare it, as with `package v1`, they are listed. When NAME has no files itself, the
   packages below it are listed.
 - Tests in `package shop_test` are a package of their own, `example.org/shop_test`. The directory has both.
+- `outline` reads the file, and takes its declarations from the index when that has the same contents, byte for byte.
+  Nothing else is compared with the disk, so it is as fast in any repository. An edited file, one that the index does
+  not have, and `FILE:LINE` are parsed: 7 to 140 ms, most of it to compile the query of the language.
 - `outline` begins with the package: `package scheduler (k8s.io/kubernetes/pkg/scheduler)`. It has no such line where
   the directory is the only name.
 - A Rust file is a module of its own. The crate is the name in `[lib]`, or else in `[package]`, with `_` for `-`. Each file in
@@ -108,7 +117,9 @@ In C++, a name has its namespaces, also in a definition outside of its class: `a
 | `--glob` | `*` and `?` in one part of a name, `**` over dots | the whole name; with a dot in the glob, the whole qualified name. `a.**.B` is also `a.B` |
 | `--camel` (`symbols`, `refs`) | the beginnings of words | from the start of the name: `UsProv` is `UserProvider` and `UserStorageProvider`, `wUP` is `wake_up_process`. A capital begins a word; other letters match in either case |
 
-There is no short `-g`: in `rg` that is a filter for files. Brackets and braces in a glob are an error. A use has
+In `refs` and `def`, `-g GLOB` is a filter for files, as in `rg`: relative to the working directory, repeatable, and with
+`!` it leaves files out. `--glob` after the name is the same, since agents write it so; before the name, `refs --glob`
+is the pattern of this table. An answer that a glob made empty says how many uses the whole repository has. Brackets and braces in a glob are an error. A use has
 no package that the syntax shows, so `refs` takes no pattern for qualified names. In C, the qualified name of a
 field has its struct, and no directory; use `-p` for that.
 
@@ -123,6 +134,10 @@ So for one name, `refs` accounts for each line that `rg -w NAME` finds, and its 
 - After the uses come the other lines with the word, each with what is around it: `macro`, `code` (such as a local
   variable), `not parsed`, `string`, `comment`, or `text` (a file of no known language). Lines with a declaration are only counted, by
   their declarations.
+- With `-k`, the first line counts uses of other kinds left out, in the order of the kinds in the help.
+  The count covers the paths, package and language asked for. Tests excluded by `--no-tests` count only as tests.
+  For a pattern the count covers all matching names. For a single name the count of other lines follows even
+  when there are none, whenever the search for them ran.
 - With `-k`, only `macro`, `code`, and `not parsed` are shown, since the others cannot be a use. All are counted.
 - At most 60 of them are shown. Of more than 300, only their number. With more than 5,000 uses, or with `-p` or `-t`, `refs` does
   not look for them, and does not say that the answer is complete.
@@ -288,7 +303,7 @@ Release build, Apple M-series with 18 cores, other work running; medians of 11 r
 | `symbols --qualified`, or a glob with a dot | 15–27 ms | 0.3 s |
 | `refs NAME` | 14 ms | 53 ms; 106 ms for 212,622 uses |
 | `package`, `package NAME` | 13 ms, 13 ms | 62 ms, 58 ms |
-| `outline` | 10 ms | 30 ms |
+| `outline` of an unchanged file, any language | 3–4 ms | 3–4 ms |
 | for comparison: `rg -l NAME` | 16 ms | 69 ms |
 | `symbols` after the edit of one file | 24 ms | 89 ms |
 | `symbols` after a renewal for 300 new files | 0.24 s | 0.24 s |

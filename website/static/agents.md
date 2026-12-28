@@ -76,7 +76,7 @@ It installs into `~/.redvig` without administrator rights, and adds a link or a 
 `~/.redvig/bin/redvig mcp` is a stdio MCP server with the commands of the table. Adding it changes the configuration of your user, so ask.
 
 - `claude mcp add --scope user redvig -- ~/.redvig/bin/redvig mcp`
-- `codex mcp add redvig -- ~/.redvig/bin/redvig mcp`
+- Codex: call the command in the shell instead. In our tests that was faster than MCP.
 
 `redvig ide guide` explains the work with a running JetBrains IDE.
 

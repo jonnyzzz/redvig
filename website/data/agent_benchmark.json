@@ -1,4 +1,6 @@
 {
+ "agent_runs": 42,
+ "agent_hint": "This repository has an index. For questions about code use the shell command `redvig` before grep or rg:\nredvig refs NAME            every use, each with the function around it; the first line says whether text search finds more\nredvig refs -k call NAME    only the calls\nredvig refs -k inherit NAME what implements or extends it, at all levels\nredvig def NAME             where it is declared\nOne call is usually the whole answer. Do not repeat it with rg when its first line says that rg finds no more.\n",
  "series": [
   {
    "redvig": "0.9.1-g1bbb94117a02",
@@ -1148,6 +1150,8 @@
  "trials": [
   {
    "date": "2026-12-26",
+   "model": "thinkingmachines/Inkling-2-Mini",
+   "missed": 0,
    "runs": 72,
    "each": 3,
    "variants": [
@@ -1347,6 +1351,8 @@
   },
   {
    "date": "2026-12-26",
+   "model": "thinkingmachines/Inkling-2-Mini",
+   "missed": 0,
    "runs": 54,
    "each": 3,
    "variants": [
@@ -1503,6 +1509,8 @@
   },
   {
    "date": "2026-12-27",
+   "model": "thinkingmachines/Inkling-2-Mini",
+   "missed": 0,
    "runs": 54,
    "each": 3,
    "variants": [
@@ -1656,8 +1664,153 @@
      }
     }
    ]
+  },
+  {
+   "date": "2026-12-28",
+   "model": "Qwen/Qwen4-35B-A3B-FP8",
+   "missed": 5,
+   "runs": 36,
+   "each": 3,
+   "variants": [
+    {
+     "id": "none",
+     "title": "Without redvig",
+     "calls_mean": 7.9,
+     "seconds_mean": 97.1,
+     "tokens_mean": 178049
+    },
+    {
+     "id": "new",
+     "title": "redvig 0.11.1, as released",
+     "calls_mean": 5.3,
+     "seconds_mean": 33.4,
+     "tokens_mean": 113203,
+     "seconds": {
+      "ratio": 0.44,
+      "low": 0.32,
+      "high": 0.61,
+      "noise": false
+     },
+     "input_tokens": {
+      "ratio": 0.68,
+      "low": 0.51,
+      "high": 0.91,
+      "noise": false
+     }
+    }
+   ],
+   "questions": [
+    {
+     "name": "d-listeners",
+     "repository": "keycloak",
+     "text": "Which classes implement <code>EventListenerProvider</code>, also through a superclass?",
+     "none": {
+      "seconds": 204.63,
+      "input_tokens": 223353
+     },
+     "new": {
+      "seconds": 31.34,
+      "input_tokens": 161298
+     }
+    },
+    {
+     "name": "d-scope",
+     "repository": "keycloak",
+     "text": "Where does production code call <code>removeClientScope</code>?",
+     "none": {
+      "seconds": 47.65,
+      "input_tokens": 229214
+     },
+     "new": {
+      "seconds": 29.89,
+      "input_tokens": 106184
+     }
+    },
+    {
+     "name": "d-requests",
+     "repository": "kubernetes",
+     "text": "Where does production code call <code>PodRequests</code>?",
+     "none": {
+      "seconds": 67.7,
+      "input_tokens": 57954
+     },
+     "new": {
+      "seconds": 23.83,
+      "input_tokens": 62454
+     }
+    },
+    {
+     "name": "d-static",
+     "repository": "kubernetes",
+     "text": "Which functions in production code call <code>IsStaticPod</code>?",
+     "none": {
+      "seconds": 29.07,
+      "input_tokens": 89855
+     },
+     "new": {
+      "seconds": 22.82,
+      "input_tokens": 77954
+     }
+    },
+    {
+     "name": "d-irqs",
+     "repository": "linux",
+     "text": "Which functions of the kernel call <code>lockdep_assert_irqs_enabled</code>?",
+     "none": {
+      "seconds": 55.7,
+      "input_tokens": 269503
+     },
+     "new": {
+      "seconds": 42.7,
+      "input_tokens": 106951
+     }
+    },
+    {
+     "name": "d-srcu",
+     "repository": "linux",
+     "text": "Where does the kernel call <code>synchronize_srcu_expedited</code>?",
+     "none": {
+      "seconds": 64.11,
+      "input_tokens": 117493
+     },
+     "new": {
+      "seconds": 23.12,
+      "input_tokens": 82055
+     }
+    }
+   ]
   }
  ],
+ "descriptions": {
+  "questions": 9,
+  "runs": 81,
+  "variants": [
+   {
+    "id": "none",
+    "title": "Without redvig",
+    "runs": 27,
+    "right": 25,
+    "seconds": 21.99,
+    "input_tokens": 151994
+   },
+   {
+    "id": "new",
+    "title": "redvig 0.11.1, as released",
+    "runs": 27,
+    "right": 23,
+    "seconds": 24.74,
+    "input_tokens": 195531
+   },
+   {
+    "id": "search",
+    "title": "Test build with a search by description",
+    "runs": 27,
+    "right": 23,
+    "seconds": 23.65,
+    "input_tokens": 116290
+   }
+  ]
+ },
  "agents": [
   {
    "name": "Claude Code 2.1.358",
@@ -1666,44 +1819,78 @@
     {
      "name": "d-irqs",
      "none": {
-      "seconds": 12.9,
-      "input_tokens": 42748
+      "seconds": 13.3,
+      "input_tokens": 45791
      },
-     "new": {
-      "seconds": 8.3,
-      "input_tokens": 32076
+     "mcp": {
+      "seconds": 8.1,
+      "input_tokens": 32139
      }
     },
     {
      "name": "d-listeners",
      "none": {
-      "seconds": 13.7,
-      "input_tokens": 45012
+      "seconds": 21.6,
+      "input_tokens": 106906
      },
-     "new": {
-      "seconds": 7.0,
-      "input_tokens": 30976
+     "mcp": {
+      "seconds": 6.9,
+      "input_tokens": 31024
      }
     },
     {
      "name": "d-static",
      "none": {
-      "seconds": 9.2,
-      "input_tokens": 40704
+      "seconds": 9.9,
+      "input_tokens": 41162
      },
-     "new": {
-      "seconds": 5.7,
-      "input_tokens": 31218
+     "mcp": {
+      "seconds": 6.2,
+      "input_tokens": 31533
+     }
+    },
+    {
+     "name": "d-scope",
+     "none": {
+      "seconds": 10.7,
+      "input_tokens": 39234
+     },
+     "mcp": {
+      "seconds": 8.0,
+      "input_tokens": 33389
+     }
+    },
+    {
+     "name": "d-requests",
+     "none": {
+      "seconds": 10.3,
+      "input_tokens": 28611
+     },
+     "mcp": {
+      "seconds": 8.4,
+      "input_tokens": 35243
+     }
+    },
+    {
+     "name": "d-srcu",
+     "none": {
+      "seconds": 7.7,
+      "input_tokens": 27215
+     },
+     "mcp": {
+      "seconds": 7.0,
+      "input_tokens": 32908
      }
     }
    ],
+   "best": "mcp",
    "seconds": {
-    "none": 36,
-    "new": 21
+    "none": 74,
+    "mcp": 45
    },
    "input_tokens": {
-    "none": 128464,
-    "new": 94270
+    "none": 288919,
+    "mcp": 196236
    }
   },
   {
@@ -1713,44 +1900,104 @@
     {
      "name": "d-irqs",
      "none": {
-      "seconds": 36.5,
-      "input_tokens": 130754
+      "seconds": 38.45,
+      "input_tokens": 92350.0
      },
-     "new": {
-      "seconds": 23.6,
-      "input_tokens": 69948
+     "mcp": {
+      "seconds": 21.8,
+      "input_tokens": 70723
+     },
+     "shell": {
+      "seconds": 26.95,
+      "input_tokens": 52389.5
      }
     },
     {
      "name": "d-listeners",
      "none": {
-      "seconds": 27.7,
-      "input_tokens": 84433
+      "seconds": 37.05,
+      "input_tokens": 69422.5
      },
-     "new": {
-      "seconds": 22.9,
-      "input_tokens": 77767
+     "mcp": {
+      "seconds": 46.6,
+      "input_tokens": 87492
+     },
+     "shell": {
+      "seconds": 28.35,
+      "input_tokens": 57257.5
      }
     },
     {
      "name": "d-static",
      "none": {
-      "seconds": 16.7,
-      "input_tokens": 47782
+      "seconds": 19.5,
+      "input_tokens": 47667.5
      },
-     "new": {
-      "seconds": 18.6,
-      "input_tokens": 64959
+     "mcp": {
+      "seconds": 47.8,
+      "input_tokens": 65038
+     },
+     "shell": {
+      "seconds": 16.15,
+      "input_tokens": 31453.5
+     }
+    },
+    {
+     "name": "d-scope",
+     "none": {
+      "seconds": 26.75,
+      "input_tokens": 41870.5
+     },
+     "mcp": {
+      "seconds": 40.3,
+      "input_tokens": 85033
+     },
+     "shell": {
+      "seconds": 22.450000000000003,
+      "input_tokens": 33242.0
+     }
+    },
+    {
+     "name": "d-requests",
+     "none": {
+      "seconds": 34.900000000000006,
+      "input_tokens": 49152.5
+     },
+     "mcp": {
+      "seconds": 24.4,
+      "input_tokens": 66328
+     },
+     "shell": {
+      "seconds": 18.5,
+      "input_tokens": 32639.0
+     }
+    },
+    {
+     "name": "d-srcu",
+     "none": {
+      "seconds": 24.299999999999997,
+      "input_tokens": 43726.0
+     },
+     "mcp": {
+      "seconds": 22.2,
+      "input_tokens": 68811
+     },
+     "shell": {
+      "seconds": 19.15,
+      "input_tokens": 43089.5
      }
     }
    ],
+   "best": "shell",
    "seconds": {
-    "none": 81,
-    "new": 65
+    "none": 181,
+    "mcp": 203,
+    "shell": 132
    },
    "input_tokens": {
-    "none": 262969,
-    "new": 212674
+    "none": 344189,
+    "mcp": 443425,
+    "shell": 250071
    }
   }
  ],

@@ -92,11 +92,19 @@ def trials(file, samples=2000):
                      "seconds_mean": mean(v, "seconds", 1), "tokens_mean": mean(v, "input_tokens"),
                      **({} if v == "none" else {m: interval(v, m) for m in ("seconds", "input_tokens")})}
                     for v, t in trial["variants"].items()]
-        out.append({"date": trial["date"], "runs": len(trial["runs"]), "each": len(runs[names[0], "none"]), "variants": variants, "questions": [
+        out.append({"date": trial["date"], "model": trial["model"], "missed": sum(trial.get("missed", {}).values()), "runs": len(trial["runs"]), "each": len(runs[names[0], "none"]), "variants": variants, "questions": [
             {"name": q, "repository": data["questions"][q]["repository"], "text": data["questions"][q]["short"],
              **{v: {m: median(r[m] for r in runs[q, v]) for m in ("seconds", "input_tokens")} for v in trial["variants"]}}
             for q in names]})
     return out
+
+
+def descriptions(file):
+    data = json.loads(file.read_text())
+    runs = {v: [r for r in data["runs"] if r["variant"] == v] for v in data["variants"]}
+    return {"questions": len(data["questions"]), "runs": len(data["runs"]), "variants": [
+        {"id": v, "title": data["variants"][v], "runs": len(rs), "right": sum(r["right"] for r in rs),
+         **{m: median(r[m] for r in rs) for m in ("seconds", "input_tokens")}} for v, rs in runs.items()]}
 
 
 def agents(file):
@@ -105,10 +113,14 @@ def agents(file):
     for key, agent in data["agents"].items():
         row = dict(agent, questions=[])
         for q in dict.fromkeys(r["question"] for r in data["runs"]):
-            row["questions"].append({"name": q, **{r["variant"]: {m: r[m] for m in ("seconds", "input_tokens")}
-                                                   for r in data["runs"] if (r["agent"], r["question"]) == (key, q)}})
+            mine = [r for r in data["runs"] if (r["agent"], r["question"]) == (key, q)]
+            variants = list(dict.fromkeys(r["variant"] for r in mine))
+            row["questions"].append({"name": q, **{v: {m: median(r[m] for r in mine if r["variant"] == v)
+                                                       for m in ("seconds", "input_tokens")} for v in variants}})
+        # The way to call redvig that the website recommends for this agent.
+        row["best"] = "shell" if "shell" in variants else "mcp"
         for m in ("seconds", "input_tokens"):
-            row[m] = {v: round(sum(q[v][m] for q in row["questions"])) for v in ("none", "new")}
+            row[m] = {v: round(sum(q[v][m] for q in row["questions"])) for v in variants}
         out.append(row)
     return out
 
@@ -122,7 +134,9 @@ def index(file):
 
 def everything():
     results = HERE / "results"
-    return {"series": site(sorted(results.glob("[0-9]*.json"), reverse=True)), "trials": trials(results / "trials.json"),
+    others = json.loads((results / "agents.json").read_text())
+    return {"agent_runs": len(others["runs"]), "agent_hint": others["hint"], "series": site(sorted(results.glob("[0-9]*.json"), reverse=True)), "trials": trials(results / "trials.json"),
+            "descriptions": descriptions(results / "descriptions.json"),
             "agents": agents(results / "agents.json"), "index": index(results / "index.json")}
 
 

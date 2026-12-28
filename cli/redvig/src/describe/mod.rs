@@ -178,7 +178,10 @@ pub fn find(symbols: &Symbols, query: &str, most: usize, keep: impl Fn(usize, us
     }).collect();
     // The place in the order counts, not the score itself: those of two searches are not comparable.
     let mut scores: HashMap<(usize, usize), f32> = HashMap::new();
-    for wanted in [related, same] {
+    // For the experiment only.
+    let only = std::env::var("REDVIG_SEARCH_BY").unwrap_or_default();
+    let orders = [("model", related), ("words", same)].into_iter().filter(|o: &(&str, Vec<_>)| only.is_empty() || only == o.0);
+    for (_, wanted) in orders {
         for (n, at) in best(symbols, &tables, wanted, &keep).into_iter().enumerate() {
             *scores.entry(at).or_default() += 1.0 / (61.0 + n as f32);
         }

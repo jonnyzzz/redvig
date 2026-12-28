@@ -220,10 +220,12 @@ impl Drop for Mark {
     }
 }
 
-/// All that changed below `root` since a moment, and until this call. `root` and `store` are real paths.
+/// All that changed below `root` since a moment, and until this call. `root` is a real path.
 pub fn since(root: &Path, store: &Path, then: &Moment) -> Option<Vec<Event>> {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let api = api()?;
+    // The journal has the real path of the mark, also when the home directory is behind a link.
+    let store = &fs::canonicalize(store).ok()?;
     let mark = store.join(format!("mark-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     let state = Box::new(State {
         root: root.as_os_str().as_bytes().to_vec(),

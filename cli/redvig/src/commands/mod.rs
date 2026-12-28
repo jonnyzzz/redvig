@@ -36,9 +36,9 @@ Search and view (redvig COMMAND --help lists the options; rg and those from outl
   redvig wc FILE            count lines, words, and bytes
   redvig outline FILE...    list the declarations of source files
   redvig symbols REGEX      find declarations by name
-  redvig def NAME           find where a name is declared; also: def FILE:LINE:COL
-  redvig refs NAME          find the uses of a name
-  redvig package [NAME]     list packages, or the files and imports of one
+  redvig def NAME...        find declarations; also: def FILE:LINE:COL
+  redvig refs NAME...       find uses of one or more names
+  redvig package [NAME [DIR]] list packages, or the files and imports of one
   redvig code 'f($X, 1)'    find code by its shape, with placeholders
   redvig index [status]     build, show, or delete the index of a repository
 

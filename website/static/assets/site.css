@@ -211,7 +211,7 @@ pre { margin: 0; padding: 12px 14px; border-radius: 5px; background: var(--soft)
 .cases > input:nth-of-type(1):checked ~ .case-tabs label:nth-of-type(1), .cases > input:nth-of-type(2):checked ~ .case-tabs label:nth-of-type(2), .cases > input:nth-of-type(3):checked ~ .case-tabs label:nth-of-type(3), .cases > input:nth-of-type(4):checked ~ .case-tabs label:nth-of-type(4) { color: var(--ink); border-bottom-color: var(--action); background: #FFFDF9; }
 .cases > input:nth-of-type(1):focus-visible ~ .case-tabs label:nth-of-type(1), .cases > input:nth-of-type(2):focus-visible ~ .case-tabs label:nth-of-type(2), .cases > input:nth-of-type(3):focus-visible ~ .case-tabs label:nth-of-type(3), .cases > input:nth-of-type(4):focus-visible ~ .case-tabs label:nth-of-type(4) { outline: 2px solid var(--action); outline-offset: -3px; }
 .case { display: none; }
-#case-callers:checked ~ .case:nth-of-type(2), #case-implementations:checked ~ .case:nth-of-type(3), #case-small-model:checked ~ .case:nth-of-type(4), #case-text:checked ~ .case:nth-of-type(5) { display: block; }
+#case-callers:checked ~ .case:nth-of-type(2), #case-implementations:checked ~ .case:nth-of-type(3), #case-calls:checked ~ .case:nth-of-type(4), #case-text:checked ~ .case:nth-of-type(5) { display: block; }
 .case p { max-width: none; margin-top: 0; font-size: 14px; line-height: 1.4; }
 .case .case-question { padding: 16px 16px 12px; color: var(--ink); font-size: 17px; font-weight: 700; }
 .case-sides { display: grid; grid-template-columns: 1fr 1fr; border-block: 1px solid var(--line); }

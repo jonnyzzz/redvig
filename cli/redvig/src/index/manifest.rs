@@ -232,6 +232,27 @@ impl Manifest {
         self.u32(self.file_at(self.files) + self.shards * SHARD + i * 4) as usize
     }
 
+    /// The shard of a file.
+    pub fn shard_of(&self, file: usize) -> usize {
+        let find = |len: usize, end: &dyn Fn(usize) -> usize, x: usize| {
+            let (mut lo, mut hi) = (0, len);
+            while lo < hi {
+                let mid = (lo + hi) / 2;
+                if end(mid) <= x { lo = mid + 1 } else { hi = mid }
+            }
+            lo
+        };
+        let chunk = find(self.chunks, &|c| self.chunk_end(c), file);
+        find(self.shards, &|s| self.shard(s).end_chunk as usize, chunk)
+    }
+
+    /// The files of a shard.
+    pub fn shard_files(&self, s: usize) -> std::ops::Range<usize> {
+        let first_file = |chunk: usize| if chunk == 0 { 0 } else { self.chunk_end(chunk - 1) };
+        let first = if s == 0 { 0 } else { self.shard(s - 1).end_chunk as usize };
+        first_file(first)..first_file(self.shard(s).end_chunk as usize)
+    }
+
     /// The first file at or after a path.
     pub fn lower_bound(&self, path: &[u8]) -> usize {
         let mut buf = Vec::new();

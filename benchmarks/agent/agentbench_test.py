@@ -33,7 +33,8 @@ class AgentBench(unittest.TestCase):
         for case in cases:
             runs = load("trials.json")["trials"][2]["runs"] if case["source"] == "trial" else [
                 r for r in load("agents.json")["runs"] if r["agent"] == case["source"]]
-            for side, variant in (("without", "none"), ("with", "new")):
+            # Codex was fastest with the command in its shell, Claude Code ran only over MCP.
+            for side, variant in (("without", "none"), ("with", {"trial": "new", "claude": "mcp", "codex": "shell"}[case["source"]])):
                 mine = [r for r in runs if (r["question"], r["variant"]) == (case["key"], variant)]
                 # Codex reports a use of its shell twice, as exec and as command_execution.
                 steps = median(sum(n for k, n in r["tool_calls"].items() if k != "exec") for r in mine)

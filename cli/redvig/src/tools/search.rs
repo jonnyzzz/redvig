@@ -31,6 +31,7 @@ Output:   -n line numbers  -N none  -H/-I with/without file name  --column  -b
           --vimgrep  --heading  --trim  -M NUM  --max-columns-preview  -0
 Files:    -g GLOB  --iglob GLOB  -t TYPE  -T TYPE  --type-add DEF  --type-list
           -d NUM max depth  -. hidden  --no-ignore  -u/-uu/-uuu  -a text
+--include GLOB is -g GLOB, --exclude GLOB is -g !GLOB. Both can be repeated.
 -g and -t narrow the search; they do not bring back ignored files.
 .git is searched only with --no-ignore and --hidden together (-uu).
 ";
@@ -268,8 +269,12 @@ pub fn rg(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String>
             Long("max-columns-preview") => o.preview = true,
             Short('0') | Long("null") => o.null = true,
             Short('a') | Long("text") => o.text = true,
-            Short('g') | Long("glob") => {
+            Short('g') | Long("glob") | Long("include") => {
                 globs.add(&text(p.value().map_err(e)?)?).map_err(|e| e.to_string())?;
+            }
+            Long("exclude") => {
+                let glob = text(p.value().map_err(e)?)?;
+                globs.add(&format!("!{glob}")).map_err(|e| e.to_string())?;
             }
             Long("iglob") => {
                 let glob = text(p.value().map_err(e)?)?;

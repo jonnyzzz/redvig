@@ -1,5 +1,5 @@
 {
- "comment": "Three trials of texts and tool lists on six questions that are not in the benchmark. The answers were compared with each other, not with a truth. other_form: runs that named the same functions with their type, such as Kubelet.SyncPod for SyncPod.",
+ "comment": "Four trials of texts and tool lists on six questions that are not in the benchmark. The answers were compared with each other, not with a truth. other_form: runs that named the same functions with their type, such as Kubelet.SyncPod for SyncPod. missed: how many of the items that all other runs named are not in an answer; the runs that are not listed named all.",
  "questions": {
   "d-listeners": {
    "repository": "keycloak",
@@ -1093,7 +1093,8 @@
    "other_form": [
     "d-static full 2",
     "d-static few 1"
-   ]
+   ],
+   "model": "thinkingmachines/Inkling-2-Mini"
   },
   {
    "date": "2026-12-26",
@@ -1886,7 +1887,8 @@
     "d-scope": 1,
     "d-srcu": 1,
     "d-static": 1
-   }
+   },
+   "model": "thinkingmachines/Inkling-2-Mini"
   },
   {
    "date": "2026-12-27",
@@ -2683,6 +2685,541 @@
    },
    "other_form": [
     "d-static new 1"
+   ],
+   "model": "thinkingmachines/Inkling-2-Mini"
+  },
+  {
+   "date": "2026-12-28",
+   "model": "Qwen/Qwen4-35B-A3B-FP8",
+   "variants": {
+    "none": "Without redvig",
+    "new": "redvig 0.11.1, as released"
+   },
+   "missed": {
+    "d-irqs none 1": 4,
+    "d-irqs none 2": 1
+   },
+   "other_form": [
+    "d-static new 1"
+   ],
+   "runs": [
+    {
+     "question": "d-listeners",
+     "variant": "none",
+     "run": 1,
+     "items": 10,
+     "seconds": 57.68,
+     "turns": 6,
+     "input_tokens": 129616,
+     "output_tokens": 2851,
+     "tool_calls": {
+      "bash": 2,
+      "grep": 5
+     }
+    },
+    {
+     "question": "d-listeners",
+     "variant": "none",
+     "run": 2,
+     "items": 10,
+     "seconds": 342.11,
+     "turns": 21,
+     "input_tokens": 645506,
+     "output_tokens": 16096,
+     "tool_calls": {
+      "bash": 20,
+      "edit": 2,
+      "grep": 1,
+      "read": 5,
+      "write": 1
+     }
+    },
+    {
+     "question": "d-listeners",
+     "variant": "none",
+     "run": 3,
+     "items": 10,
+     "seconds": 204.63,
+     "turns": 9,
+     "input_tokens": 223353,
+     "output_tokens": 8954,
+     "tool_calls": {
+      "bash": 9,
+      "grep": 1,
+      "write": 1
+     }
+    },
+    {
+     "question": "d-listeners",
+     "variant": "new",
+     "run": 1,
+     "items": 10,
+     "seconds": 31.34,
+     "turns": 8,
+     "input_tokens": 163808,
+     "output_tokens": 1385,
+     "tool_calls": {
+      "bash": 3,
+      "redvig_refs": 12,
+      "redvig_symbols": 1,
+      "write": 1
+     }
+    },
+    {
+     "question": "d-listeners",
+     "variant": "new",
+     "run": 2,
+     "items": 10,
+     "seconds": 20.11,
+     "turns": 3,
+     "input_tokens": 59180,
+     "output_tokens": 839,
+     "tool_calls": {
+      "bash": 1,
+      "redvig_refs": 1
+     }
+    },
+    {
+     "question": "d-listeners",
+     "variant": "new",
+     "run": 3,
+     "items": 10,
+     "seconds": 32.81,
+     "turns": 7,
+     "input_tokens": 161298,
+     "output_tokens": 1388,
+     "tool_calls": {
+      "redvig_code": 2,
+      "redvig_refs": 11,
+      "redvig_rg": 1,
+      "write": 1
+     }
+    },
+    {
+     "question": "d-scope",
+     "variant": "none",
+     "run": 1,
+     "items": 17,
+     "seconds": 47.65,
+     "turns": 6,
+     "input_tokens": 123661,
+     "output_tokens": 2326,
+     "tool_calls": {
+      "bash": 5
+     }
+    },
+    {
+     "question": "d-scope",
+     "variant": "none",
+     "run": 2,
+     "items": 17,
+     "seconds": 35.37,
+     "turns": 11,
+     "input_tokens": 229214,
+     "output_tokens": 1594,
+     "tool_calls": {
+      "bash": 9,
+      "read": 1
+     }
+    },
+    {
+     "question": "d-scope",
+     "variant": "none",
+     "run": 3,
+     "items": 17,
+     "seconds": 396.12,
+     "turns": 9,
+     "input_tokens": 304869,
+     "output_tokens": 22630,
+     "tool_calls": {
+      "bash": 5,
+      "grep": 1,
+      "read": 5,
+      "write": 1
+     }
+    },
+    {
+     "question": "d-scope",
+     "variant": "new",
+     "run": 1,
+     "items": 17,
+     "seconds": 47.53,
+     "turns": 6,
+     "input_tokens": 126712,
+     "output_tokens": 2110,
+     "tool_calls": {
+      "bash": 4,
+      "redvig_code": 1
+     }
+    },
+    {
+     "question": "d-scope",
+     "variant": "new",
+     "run": 2,
+     "items": 17,
+     "seconds": 25.93,
+     "turns": 3,
+     "input_tokens": 62674,
+     "output_tokens": 1181,
+     "tool_calls": {
+      "bash": 1,
+      "redvig_refs": 1
+     }
+    },
+    {
+     "question": "d-scope",
+     "variant": "new",
+     "run": 3,
+     "items": 17,
+     "seconds": 29.89,
+     "turns": 5,
+     "input_tokens": 106184,
+     "output_tokens": 1374,
+     "tool_calls": {
+      "bash": 2,
+      "redvig_refs": 1,
+      "write": 1
+     }
+    },
+    {
+     "question": "d-requests",
+     "variant": "none",
+     "run": 1,
+     "items": 33,
+     "seconds": 75.97,
+     "turns": 5,
+     "input_tokens": 106650,
+     "output_tokens": 3609,
+     "tool_calls": {
+      "bash": 4
+     }
+    },
+    {
+     "question": "d-requests",
+     "variant": "none",
+     "run": 2,
+     "items": 33,
+     "seconds": 67.7,
+     "turns": 3,
+     "input_tokens": 57954,
+     "output_tokens": 3983,
+     "tool_calls": {
+      "bash": 2
+     }
+    },
+    {
+     "question": "d-requests",
+     "variant": "none",
+     "run": 3,
+     "items": 33,
+     "seconds": 34.62,
+     "turns": 3,
+     "input_tokens": 54491,
+     "output_tokens": 1686,
+     "tool_calls": {
+      "bash": 1,
+      "grep": 1
+     }
+    },
+    {
+     "question": "d-requests",
+     "variant": "new",
+     "run": 1,
+     "items": 33,
+     "seconds": 61.39,
+     "turns": 12,
+     "input_tokens": 286142,
+     "output_tokens": 2643,
+     "tool_calls": {
+      "bash": 10,
+      "redvig_refs": 1
+     }
+    },
+    {
+     "question": "d-requests",
+     "variant": "new",
+     "run": 2,
+     "items": 33,
+     "seconds": 23.83,
+     "turns": 3,
+     "input_tokens": 59976,
+     "output_tokens": 1025,
+     "tool_calls": {
+      "bash": 1,
+      "redvig_refs": 1
+     }
+    },
+    {
+     "question": "d-requests",
+     "variant": "new",
+     "run": 3,
+     "items": 33,
+     "seconds": 22.33,
+     "turns": 3,
+     "input_tokens": 62454,
+     "output_tokens": 1131,
+     "tool_calls": {
+      "bash": 1,
+      "redvig_refs": 1
+     }
+    },
+    {
+     "question": "d-static",
+     "variant": "none",
+     "run": 1,
+     "items": 19,
+     "seconds": 39.21,
+     "turns": 5,
+     "input_tokens": 89855,
+     "output_tokens": 1877,
+     "tool_calls": {
+      "bash": 3,
+      "grep": 1
+     }
+    },
+    {
+     "question": "d-static",
+     "variant": "none",
+     "run": 2,
+     "items": 19,
+     "seconds": 26.22,
+     "turns": 6,
+     "input_tokens": 109645,
+     "output_tokens": 1056,
+     "tool_calls": {
+      "bash": 4,
+      "grep": 1
+     }
+    },
+    {
+     "question": "d-static",
+     "variant": "none",
+     "run": 3,
+     "items": 19,
+     "seconds": 29.07,
+     "turns": 5,
+     "input_tokens": 88283,
+     "output_tokens": 1178,
+     "tool_calls": {
+      "bash": 3,
+      "grep": 1
+     }
+    },
+    {
+     "question": "d-static",
+     "variant": "new",
+     "run": 1,
+     "items": 19,
+     "seconds": 22.82,
+     "turns": 3,
+     "input_tokens": 58143,
+     "output_tokens": 1074,
+     "tool_calls": {
+      "redvig_refs": 1,
+      "write": 1
+     }
+    },
+    {
+     "question": "d-static",
+     "variant": "new",
+     "run": 2,
+     "items": 19,
+     "seconds": 21.93,
+     "turns": 4,
+     "input_tokens": 77954,
+     "output_tokens": 928,
+     "tool_calls": {
+      "bash": 1,
+      "redvig_refs": 1,
+      "write": 1
+     }
+    },
+    {
+     "question": "d-static",
+     "variant": "new",
+     "run": 3,
+     "items": 19,
+     "seconds": 51.14,
+     "turns": 8,
+     "input_tokens": 163174,
+     "output_tokens": 2638,
+     "tool_calls": {
+      "bash": 7
+     }
+    },
+    {
+     "question": "d-irqs",
+     "variant": "none",
+     "run": 1,
+     "items": 24,
+     "seconds": 55.7,
+     "turns": 13,
+     "input_tokens": 269503,
+     "output_tokens": 2820,
+     "tool_calls": {
+      "bash": 12
+     }
+    },
+    {
+     "question": "d-irqs",
+     "variant": "none",
+     "run": 2,
+     "items": 27,
+     "seconds": 44.96,
+     "turns": 5,
+     "input_tokens": 94868,
+     "output_tokens": 2170,
+     "tool_calls": {
+      "bash": 4
+     }
+    },
+    {
+     "question": "d-irqs",
+     "variant": "none",
+     "run": 3,
+     "items": 28,
+     "seconds": 101.68,
+     "turns": 14,
+     "input_tokens": 309146,
+     "output_tokens": 4829,
+     "tool_calls": {
+      "bash": 11,
+      "grep": 1,
+      "read": 1
+     }
+    },
+    {
+     "question": "d-irqs",
+     "variant": "new",
+     "run": 1,
+     "items": 28,
+     "seconds": 85.02,
+     "turns": 11,
+     "input_tokens": 258614,
+     "output_tokens": 4324,
+     "tool_calls": {
+      "bash": 6,
+      "redvig_code": 1,
+      "redvig_outline": 2,
+      "write": 1
+     }
+    },
+    {
+     "question": "d-irqs",
+     "variant": "new",
+     "run": 2,
+     "items": 28,
+     "seconds": 42.7,
+     "turns": 5,
+     "input_tokens": 106951,
+     "output_tokens": 2017,
+     "tool_calls": {
+      "bash": 1,
+      "read": 2,
+      "redvig_refs": 1
+     }
+    },
+    {
+     "question": "d-irqs",
+     "variant": "new",
+     "run": 3,
+     "items": 28,
+     "seconds": 17.24,
+     "turns": 3,
+     "input_tokens": 60212,
+     "output_tokens": 761,
+     "tool_calls": {
+      "bash": 1,
+      "redvig_refs": 1
+     }
+    },
+    {
+     "question": "d-srcu",
+     "variant": "none",
+     "run": 1,
+     "items": 17,
+     "seconds": 71.3,
+     "turns": 7,
+     "input_tokens": 148441,
+     "output_tokens": 3618,
+     "tool_calls": {
+      "bash": 3,
+      "grep": 2,
+      "read": 2
+     }
+    },
+    {
+     "question": "d-srcu",
+     "variant": "none",
+     "run": 2,
+     "items": 17,
+     "seconds": 64.11,
+     "turns": 6,
+     "input_tokens": 117493,
+     "output_tokens": 3281,
+     "tool_calls": {
+      "bash": 5,
+      "read": 1
+     }
+    },
+    {
+     "question": "d-srcu",
+     "variant": "none",
+     "run": 3,
+     "items": 17,
+     "seconds": 53.67,
+     "turns": 5,
+     "input_tokens": 102329,
+     "output_tokens": 2644,
+     "tool_calls": {
+      "bash": 4,
+      "read": 1
+     }
+    },
+    {
+     "question": "d-srcu",
+     "variant": "new",
+     "run": 1,
+     "items": 17,
+     "seconds": 26.08,
+     "turns": 4,
+     "input_tokens": 82055,
+     "output_tokens": 1033,
+     "tool_calls": {
+      "bash": 1,
+      "redvig_refs": 1,
+      "write": 1
+     }
+    },
+    {
+     "question": "d-srcu",
+     "variant": "new",
+     "run": 2,
+     "items": 17,
+     "seconds": 23.12,
+     "turns": 4,
+     "input_tokens": 82639,
+     "output_tokens": 910,
+     "tool_calls": {
+      "bash": 1,
+      "redvig_refs": 1,
+      "redvig_rg": 1
+     }
+    },
+    {
+     "question": "d-srcu",
+     "variant": "new",
+     "run": 3,
+     "items": 17,
+     "seconds": 15.52,
+     "turns": 3,
+     "input_tokens": 59492,
+     "output_tokens": 629,
+     "tool_calls": {
+      "bash": 1,
+      "redvig_refs": 1
+     }
+    }
    ]
   }
  ]

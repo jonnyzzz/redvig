@@ -30,7 +30,7 @@ pub fn instructions() -> String {
 
 pub const RG: &str = "\
 Search text in files with the options and the output of ripgrep, from an index: fast in large repositories.
-args: [\"-n\", \"-t\", \"java\", \"some regex\", \"src\"]. No PCRE2. For the uses of a name in code, refs is more exact.";
+args: [\"-n\", \"-t\", \"java\", \"some regex\", \"src\"]. No PCRE2. --include GLOB is -g GLOB, --exclude GLOB is -g !GLOB.";
 
 pub const OUTLINE: &str = "\
 List the declarations of source files, nested, with their lines and signatures. Shorter than reading a large file.
@@ -39,26 +39,26 @@ args: [\"FILE\", ...], or [\"FILE:120,340\", ...] for only the functions and typ
 pub const SYMBOLS: &str = "\
 Find declarations by name in the whole repository, or below PATH. Prints the place, kind, qualified name, and signature.
 args: [\"REGEX\"], [\"--glob\", \"*Provider\"], [\"--camel\", \"UsProv\"] for UserProvider, [\"-k\", \"class,interface\", \"REGEX\", \"PATH\"].
-Also -p PACKAGE, -t LANGUAGE, -i, and --qualified.";
+Use -k for kinds and -t for languages. Also -p PACKAGE, -i, --qualified. Line numbers always included (-n).";
 
 pub const DEF: &str = "\
-Find where a name is declared, in the whole repository.
-args: [\"NAME\"], [\"Type.member\"], or [\"FILE:LINE:COL\"] for the name at that place, by its imports and package.
+Find where a name is declared, in the whole repository or below PATH.
+args: [\"NAME\", ...], [\"Type.member\"], or [\"FILE:LINE:COL\"] for the name at that place, by its imports and package.
 Names are matched, not types: there can be more than one candidate, the most likely first.";
 
 pub const REFS: &str = "\
 Find every use of a name in the whole repository, or below PATH: each with its kind and the declaration that it is in, with its lines.
 Then the other lines with the word: in macros, comments, strings, and documentation. So it needs no grep after it.
-args: [\"NAME\"], [\"FILE:LINE:COL\"], [\"-k\", \"call\", \"NAME\", \"PATH\"]. Kinds: call, type, inherit (implementations and subclasses, direct or not), import, other, path.
-Also --no-tests, -p PACKAGE, -t LANGUAGE, and -e REGEX, --glob, or --camel for many names.
+args: [\"NAME\", ...], [\"FILE:LINE:COL\"], [\"-k\", \"call\", \"NAME\", \"PATH\"]. Kinds: call, type, inherit (implementations and subclasses, direct or not), import, other, path.
+With -k, the first line counts the uses of other kinds. Also --no-tests, -p PACKAGE, -t LANGUAGE, -g GLOB for files, and -e REGEX, --glob, or --camel for many names.
 Names are matched, not types: another declaration of the same name has its uses here too.";
 
 pub const PACKAGE: &str = "\
 Without a name, list all packages. With one, the files of the package and what they import.
-args: [\"org.keycloak.models\"], [\"--glob\", \"org.keycloak.**\"], or a directory, a Go import path, or a Rust module.";
+args: [\"NAME\", \"DIR\"], [\"org.keycloak.models\"], [\"--glob\", \"org.keycloak.**\"], or a directory, a Go import path, or a Rust module.";
 
 pub const CODE: &str = "\
-Find code by its shape. White space, line breaks, and comments do not matter.
+Find code by its shape, one call per pattern. White space, line breaks, and comments do not matter.
 args: [\"foo($X, null)\"], [\"-t\", \"java\", \"catch ($E) { }\", \"PATH\"], [\"if err != nil { return $$$ }\"].
 $NAME is one part of the syntax, and the same name twice is the same code twice; $_ is any one part; $$$ is any number of parts.
 The pattern must be a whole piece of code, with its closing brackets. Also -g GLOB, and -l for file names only.";

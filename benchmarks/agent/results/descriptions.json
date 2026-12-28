@@ -1,0 +1,1533 @@
+{
+ "comment": "Nine questions that describe one function in words. right: the answer has the function; it can have others too. Kilo, three runs each. search: a test build with a search by description, not released.",
+ "date": "2026-12-28",
+ "model": "Qwen/Qwen4-35B-A3B-FP8",
+ "variants": {
+  "none": "Without redvig",
+  "new": "redvig 0.11.1, as released",
+  "search": "Test build with a search by description"
+ },
+ "questions": {
+  "s-tsc": {
+   "repository": "linux",
+   "prompt": "Find the function of the kernel that stores the adjustment of the timestamp counter of each CPU and reconciles mismatches within a package.",
+   "answer": "arch/x86/kernel/tsc_sync.c:tsc_store_and_check_tsc_adjust"
+  },
+  "s-pru": {
+   "repository": "linux",
+   "prompt": "Find the function of a driver that copies memory in aligned four-byte words, realigns an unaligned source, and rejects a misaligned destination or size.",
+   "answer": "drivers/remoteproc/pru_rproc.c:pru_rproc_memcpy"
+  },
+  "s-tc": {
+   "repository": "linux",
+   "prompt": "Find the function of the kernel that enables static branches to skip the wrappers of traffic control when several built-in classifiers or actions exist.",
+   "answer": "include/net/tc_wrapper.h:tc_wrapper_init"
+  },
+  "s-subpath": {
+   "repository": "kubernetes",
+   "prompt": "Find the function that tears down the bind mounts of the volumes of each container of a pod and removes their directories.",
+   "answer": "pkg/volume/util/subpath/subpath_linux.go:doCleanSubPaths"
+  },
+  "s-restarts": {
+   "repository": "kubernetes",
+   "prompt": "Find the function that computes the highest restart counts of the regular containers and the sidecar init containers of a pod.",
+   "answer": "staging/src/k8s.io/kubectl/pkg/util/podutils/podutils.go:maxContainerRestarts"
+  },
+  "s-expiry": {
+   "repository": "kubernetes",
+   "prompt": "Find the function that checks the stored expiration time of a bootstrap token and reports the remaining time or that it has expired.",
+   "answer": "staging/src/k8s.io/cluster-bootstrap/util/secrets/secrets.go:GetExpiration"
+  },
+  "s-groups": {
+   "repository": "keycloak",
+   "prompt": "Find the method that determines the preferred key exchange groups from a generated TLS client hello.",
+   "answer": "quarkus/runtime/src/main/java/org/keycloak/quarkus/runtime/tls/HybridKeyExchange.java:getOfferedGroups"
+  },
+  "s-failures": {
+   "repository": "keycloak",
+   "prompt": "Find the method that refreshes cached login failures so that they match the latest brute-force policy of the realm.",
+   "answer": "model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/remote/RemoteUserLoginFailureProvider.java:updateWithLatestRealmSettings"
+  },
+  "s-os": {
+   "repository": "keycloak",
+   "prompt": "Find the method that detects and normalizes the operating system and the architecture, and rejects platforms that are not supported.",
+   "answer": "integration/client-cli/admin-cli/src/main/java/org/keycloak/client/cli/util/OsUtil.java:determineOSAndArch"
+  }
+ },
+ "runs": [
+  {
+   "question": "s-tsc",
+   "variant": "none",
+   "run": 1,
+   "items": 1,
+   "seconds": 20.75,
+   "turns": 5,
+   "input_tokens": 95135,
+   "output_tokens": 782,
+   "tool_calls": {
+    "bash": 3,
+    "read": 1,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-tsc",
+   "variant": "none",
+   "run": 2,
+   "items": 1,
+   "seconds": 21.82,
+   "turns": 4,
+   "input_tokens": 76008,
+   "output_tokens": 880,
+   "tool_calls": {
+    "bash": 1,
+    "grep": 2,
+    "read": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-tsc",
+   "variant": "none",
+   "run": 3,
+   "items": 1,
+   "seconds": 105.18,
+   "turns": 13,
+   "input_tokens": 314015,
+   "output_tokens": 4203,
+   "tool_calls": {
+    "bash": 4,
+    "glob": 1,
+    "grep": 10,
+    "read": 2
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-tsc",
+   "variant": "new",
+   "run": 1,
+   "items": 1,
+   "seconds": 18.96,
+   "turns": 3,
+   "input_tokens": 60912,
+   "output_tokens": 622,
+   "tool_calls": {
+    "grep": 1,
+    "redvig_rg": 1,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-tsc",
+   "variant": "new",
+   "run": 2,
+   "items": 1,
+   "seconds": 15.95,
+   "turns": 3,
+   "input_tokens": 61884,
+   "output_tokens": 550,
+   "tool_calls": {
+    "grep": 2,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-tsc",
+   "variant": "new",
+   "run": 3,
+   "items": 1,
+   "seconds": 20.14,
+   "turns": 4,
+   "input_tokens": 84434,
+   "output_tokens": 757,
+   "tool_calls": {
+    "bash": 1,
+    "grep": 1,
+    "read": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-tsc",
+   "variant": "search",
+   "run": 1,
+   "items": 1,
+   "seconds": 21.48,
+   "turns": 4,
+   "input_tokens": 158640,
+   "output_tokens": 447,
+   "tool_calls": {
+    "bash": 1,
+    "read": 1,
+    "redvig_rg": 1,
+    "redvig_search": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-tsc",
+   "variant": "search",
+   "run": 2,
+   "items": 1,
+   "seconds": 19.18,
+   "turns": 4,
+   "input_tokens": 83756,
+   "output_tokens": 695,
+   "tool_calls": {
+    "grep": 1,
+    "redvig_outline": 1,
+    "redvig_search": 1,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-tsc",
+   "variant": "search",
+   "run": 3,
+   "items": 1,
+   "seconds": 15.05,
+   "turns": 4,
+   "input_tokens": 81884,
+   "output_tokens": 496,
+   "tool_calls": {
+    "bash": 1,
+    "redvig_def": 1,
+    "redvig_rg": 1,
+    "redvig_search": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-pru",
+   "variant": "none",
+   "run": 1,
+   "items": 0,
+   "seconds": 506.3,
+   "turns": 100,
+   "input_tokens": 6467533,
+   "output_tokens": 25695,
+   "tool_calls": {
+    "bash": 117,
+    "grep": 11,
+    "read": 3
+   },
+   "right": false,
+   "timeout": false
+  },
+  {
+   "question": "s-pru",
+   "variant": "none",
+   "run": 2,
+   "items": 1,
+   "seconds": 819.17,
+   "turns": 90,
+   "input_tokens": 8609370,
+   "output_tokens": 34932,
+   "tool_calls": {
+    "bash": 17,
+    "glob": 2,
+    "grep": 64,
+    "read": 41,
+    "task": 1,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-pru",
+   "variant": "none",
+   "run": 3,
+   "items": 1,
+   "seconds": 267.86,
+   "turns": 72,
+   "input_tokens": 3532638,
+   "output_tokens": 9287,
+   "tool_calls": {
+    "bash": 52,
+    "grep": 13,
+    "read": 12,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-pru",
+   "variant": "new",
+   "run": 1,
+   "items": 0,
+   "seconds": 700.72,
+   "turns": 100,
+   "input_tokens": 4939935,
+   "output_tokens": 20157,
+   "tool_calls": {
+    "bash": 88,
+    "read": 1,
+    "redvig_code": 17,
+    "redvig_outline": 1,
+    "redvig_rg": 6,
+    "redvig_symbols": 1
+   },
+   "right": false,
+   "timeout": false
+  },
+  {
+   "question": "s-pru",
+   "variant": "new",
+   "run": 2,
+   "items": 1,
+   "seconds": 413.38,
+   "turns": 28,
+   "input_tokens": 2873520,
+   "output_tokens": 6093,
+   "tool_calls": {
+    "bash": 1,
+    "read": 2,
+    "redvig_code": 9,
+    "redvig_rg": 16,
+    "redvig_symbols": 8
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-pru",
+   "variant": "new",
+   "run": 3,
+   "items": 1,
+   "seconds": 85.7,
+   "turns": 17,
+   "input_tokens": 509326,
+   "output_tokens": 3331,
+   "tool_calls": {
+    "bash": 1,
+    "read": 6,
+    "redvig_code": 9,
+    "redvig_rg": 7,
+    "redvig_symbols": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-pru",
+   "variant": "search",
+   "run": 1,
+   "items": 1,
+   "seconds": 362.46,
+   "turns": 40,
+   "input_tokens": 2111878,
+   "output_tokens": 10890,
+   "tool_calls": {
+    "bash": 17,
+    "grep": 2,
+    "read": 15,
+    "redvig_code": 3,
+    "redvig_search": 5,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-pru",
+   "variant": "search",
+   "run": 2,
+   "items": 1,
+   "seconds": 656.97,
+   "turns": 63,
+   "input_tokens": 4885889,
+   "output_tokens": 20386,
+   "tool_calls": {
+    "bash": 44,
+    "read": 2,
+    "redvig_code": 10,
+    "redvig_rg": 3,
+    "redvig_search": 10,
+    "redvig_symbols": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-pru",
+   "variant": "search",
+   "run": 3,
+   "items": 1,
+   "seconds": 316.16,
+   "turns": 35,
+   "input_tokens": 1926944,
+   "output_tokens": 5237,
+   "tool_calls": {
+    "bash": 18,
+    "read": 8,
+    "redvig_code": 10,
+    "redvig_outline": 1,
+    "redvig_rg": 5,
+    "redvig_search": 4,
+    "redvig_symbols": 1,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-tc",
+   "variant": "none",
+   "run": 1,
+   "items": 1,
+   "seconds": 21.81,
+   "turns": 8,
+   "input_tokens": 151996,
+   "output_tokens": 696,
+   "tool_calls": {
+    "bash": 2,
+    "grep": 3,
+    "read": 3
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-tc",
+   "variant": "none",
+   "run": 2,
+   "items": 1,
+   "seconds": 40.67,
+   "turns": 9,
+   "input_tokens": 188943,
+   "output_tokens": 1776,
+   "tool_calls": {
+    "bash": 13
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-tc",
+   "variant": "none",
+   "run": 3,
+   "items": 1,
+   "seconds": 22.77,
+   "turns": 8,
+   "input_tokens": 151994,
+   "output_tokens": 795,
+   "tool_calls": {
+    "bash": 5,
+    "grep": 2,
+    "read": 2
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-tc",
+   "variant": "new",
+   "run": 1,
+   "items": 1,
+   "seconds": 80.09,
+   "turns": 23,
+   "input_tokens": 541147,
+   "output_tokens": 2794,
+   "tool_calls": {
+    "bash": 10,
+    "read": 3,
+    "redvig_code": 1,
+    "redvig_rg": 9,
+    "redvig_symbols": 1,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-tc",
+   "variant": "new",
+   "run": 2,
+   "items": 1,
+   "seconds": 24.0,
+   "turns": 5,
+   "input_tokens": 113192,
+   "output_tokens": 920,
+   "tool_calls": {
+    "bash": 1,
+    "grep": 2,
+    "read": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-tc",
+   "variant": "new",
+   "run": 3,
+   "items": 1,
+   "seconds": 20.26,
+   "turns": 6,
+   "input_tokens": 122684,
+   "output_tokens": 721,
+   "tool_calls": {
+    "bash": 1,
+    "grep": 4,
+    "read": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-tc",
+   "variant": "search",
+   "run": 1,
+   "items": 1,
+   "seconds": 11.34,
+   "turns": 4,
+   "input_tokens": 88519,
+   "output_tokens": 307,
+   "tool_calls": {
+    "bash": 1,
+    "grep": 2,
+    "read": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-tc",
+   "variant": "search",
+   "run": 2,
+   "items": 1,
+   "seconds": 26.14,
+   "turns": 7,
+   "input_tokens": 152019,
+   "output_tokens": 949,
+   "tool_calls": {
+    "bash": 1,
+    "grep": 6,
+    "read": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-tc",
+   "variant": "search",
+   "run": 3,
+   "items": 1,
+   "seconds": 69.35,
+   "turns": 12,
+   "input_tokens": 299724,
+   "output_tokens": 2724,
+   "tool_calls": {
+    "bash": 6,
+    "read": 3,
+    "redvig_refs": 1,
+    "redvig_rg": 1,
+    "redvig_search": 1,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-subpath",
+   "variant": "none",
+   "run": 1,
+   "items": 1,
+   "seconds": 107.48,
+   "turns": 25,
+   "input_tokens": 611833,
+   "output_tokens": 4445,
+   "tool_calls": {
+    "bash": 12,
+    "grep": 10,
+    "read": 4,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-subpath",
+   "variant": "none",
+   "run": 2,
+   "items": 1,
+   "seconds": 190.41,
+   "turns": 20,
+   "input_tokens": 590823,
+   "output_tokens": 8281,
+   "tool_calls": {
+    "bash": 8,
+    "grep": 10,
+    "read": 3
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-subpath",
+   "variant": "none",
+   "run": 3,
+   "items": 1,
+   "seconds": 120.43,
+   "turns": 56,
+   "input_tokens": 2108538,
+   "output_tokens": 5077,
+   "tool_calls": {
+    "grep": 43,
+    "read": 14,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-subpath",
+   "variant": "new",
+   "run": 1,
+   "items": 1,
+   "seconds": 103.76,
+   "turns": 12,
+   "input_tokens": 356992,
+   "output_tokens": 4300,
+   "tool_calls": {
+    "bash": 2,
+    "read": 5,
+    "redvig_outline": 1,
+    "redvig_rg": 7,
+    "redvig_symbols": 2
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-subpath",
+   "variant": "new",
+   "run": 2,
+   "items": 1,
+   "seconds": 100.07,
+   "turns": 14,
+   "input_tokens": 368250,
+   "output_tokens": 4297,
+   "tool_calls": {
+    "bash": 11,
+    "read": 3,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-subpath",
+   "variant": "new",
+   "run": 3,
+   "items": 1,
+   "seconds": 550.56,
+   "turns": 39,
+   "input_tokens": 2804501,
+   "output_tokens": 25101,
+   "tool_calls": {
+    "bash": 41,
+    "read": 6,
+    "redvig_ide": 1,
+    "redvig_symbols": 3,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-subpath",
+   "variant": "search",
+   "run": 1,
+   "items": 1,
+   "seconds": 146.44,
+   "turns": 13,
+   "input_tokens": 434228,
+   "output_tokens": 6363,
+   "tool_calls": {
+    "bash": 1,
+    "read": 7,
+    "redvig_code": 1,
+    "redvig_outline": 1,
+    "redvig_refs": 1,
+    "redvig_rg": 5,
+    "redvig_search": 3
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-subpath",
+   "variant": "search",
+   "run": 2,
+   "items": 1,
+   "seconds": 343.45,
+   "turns": 20,
+   "input_tokens": 732192,
+   "output_tokens": 16629,
+   "tool_calls": {
+    "bash": 4,
+    "grep": 5,
+    "read": 2,
+    "redvig_outline": 1,
+    "redvig_refs": 1,
+    "redvig_rg": 7,
+    "redvig_search": 2
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-subpath",
+   "variant": "search",
+   "run": 3,
+   "items": 0,
+   "seconds": 1800.07,
+   "turns": 58,
+   "input_tokens": 4310132,
+   "output_tokens": 149401,
+   "tool_calls": {
+    "bash": 1,
+    "grep": 1,
+    "read": 10,
+    "redvig_code": 6,
+    "redvig_outline": 9,
+    "redvig_package": 1,
+    "redvig_refs": 4,
+    "redvig_rg": 12,
+    "redvig_search": 17,
+    "redvig_symbols": 4
+   },
+   "right": false,
+   "timeout": true
+  },
+  {
+   "question": "s-restarts",
+   "variant": "none",
+   "run": 1,
+   "items": 2,
+   "seconds": 16.93,
+   "turns": 5,
+   "input_tokens": 90924,
+   "output_tokens": 585,
+   "tool_calls": {
+    "bash": 1,
+    "grep": 3,
+    "read": 2
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-restarts",
+   "variant": "none",
+   "run": 2,
+   "items": 2,
+   "seconds": 13.98,
+   "turns": 4,
+   "input_tokens": 70736,
+   "output_tokens": 524,
+   "tool_calls": {
+    "bash": 1,
+    "grep": 2,
+    "read": 2
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-restarts",
+   "variant": "none",
+   "run": 3,
+   "items": 1,
+   "seconds": 12.18,
+   "turns": 3,
+   "input_tokens": 61793,
+   "output_tokens": 417,
+   "tool_calls": {
+    "bash": 1,
+    "grep": 2
+   },
+   "right": false,
+   "timeout": false
+  },
+  {
+   "question": "s-restarts",
+   "variant": "new",
+   "run": 1,
+   "items": 2,
+   "seconds": 28.76,
+   "turns": 8,
+   "input_tokens": 173863,
+   "output_tokens": 924,
+   "tool_calls": {
+    "read": 3,
+    "redvig_code": 3,
+    "redvig_rg": 5,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-restarts",
+   "variant": "new",
+   "run": 2,
+   "items": 1,
+   "seconds": 95.79,
+   "turns": 30,
+   "input_tokens": 858976,
+   "output_tokens": 3599,
+   "tool_calls": {
+    "bash": 1,
+    "read": 2,
+    "redvig_code": 9,
+    "redvig_outline": 2,
+    "redvig_rg": 24,
+    "redvig_symbols": 3
+   },
+   "right": false,
+   "timeout": false
+  },
+  {
+   "question": "s-restarts",
+   "variant": "new",
+   "run": 3,
+   "items": 2,
+   "seconds": 60.14,
+   "turns": 14,
+   "input_tokens": 354610,
+   "output_tokens": 2256,
+   "tool_calls": {
+    "read": 1,
+    "redvig_code": 4,
+    "redvig_rg": 13,
+    "redvig_symbols": 2,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-restarts",
+   "variant": "search",
+   "run": 1,
+   "items": 2,
+   "seconds": 23.65,
+   "turns": 8,
+   "input_tokens": 166163,
+   "output_tokens": 825,
+   "tool_calls": {
+    "bash": 2,
+    "read": 3,
+    "redvig_rg": 1,
+    "redvig_search": 1,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-restarts",
+   "variant": "search",
+   "run": 2,
+   "items": 1,
+   "seconds": 23.98,
+   "turns": 5,
+   "input_tokens": 99650,
+   "output_tokens": 890,
+   "tool_calls": {
+    "read": 2,
+    "redvig_def": 1,
+    "redvig_search": 1,
+    "write": 1
+   },
+   "right": false,
+   "timeout": false
+  },
+  {
+   "question": "s-restarts",
+   "variant": "search",
+   "run": 3,
+   "items": 2,
+   "seconds": 24.03,
+   "turns": 5,
+   "input_tokens": 116290,
+   "output_tokens": 949,
+   "tool_calls": {
+    "bash": 1,
+    "read": 2,
+    "redvig_rg": 2,
+    "redvig_search": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-expiry",
+   "variant": "none",
+   "run": 1,
+   "items": 1,
+   "seconds": 56.94,
+   "turns": 15,
+   "input_tokens": 413120,
+   "output_tokens": 2144,
+   "tool_calls": {
+    "grep": 10,
+    "read": 4,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-expiry",
+   "variant": "none",
+   "run": 2,
+   "items": 1,
+   "seconds": 13.83,
+   "turns": 5,
+   "input_tokens": 83142,
+   "output_tokens": 482,
+   "tool_calls": {
+    "grep": 4,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-expiry",
+   "variant": "none",
+   "run": 3,
+   "items": 1,
+   "seconds": 16.34,
+   "turns": 6,
+   "input_tokens": 106740,
+   "output_tokens": 582,
+   "tool_calls": {
+    "bash": 5,
+    "read": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-expiry",
+   "variant": "new",
+   "run": 1,
+   "items": 1,
+   "seconds": 17.2,
+   "turns": 6,
+   "input_tokens": 160865,
+   "output_tokens": 507,
+   "tool_calls": {
+    "redvig_code": 3,
+    "redvig_def": 1,
+    "redvig_rg": 2,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-expiry",
+   "variant": "new",
+   "run": 2,
+   "items": 1,
+   "seconds": 15.45,
+   "turns": 4,
+   "input_tokens": 81582,
+   "output_tokens": 547,
+   "tool_calls": {
+    "bash": 1,
+    "glob": 1,
+    "grep": 1,
+    "read": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-expiry",
+   "variant": "new",
+   "run": 3,
+   "items": 1,
+   "seconds": 22.87,
+   "turns": 10,
+   "input_tokens": 195531,
+   "output_tokens": 796,
+   "tool_calls": {
+    "bash": 1,
+    "read": 1,
+    "redvig_code": 1,
+    "redvig_def": 1,
+    "redvig_outline": 1,
+    "redvig_rg": 4
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-expiry",
+   "variant": "search",
+   "run": 1,
+   "items": 1,
+   "seconds": 11.44,
+   "turns": 4,
+   "input_tokens": 80378,
+   "output_tokens": 356,
+   "tool_calls": {
+    "read": 1,
+    "redvig_rg": 1,
+    "redvig_search": 1,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-expiry",
+   "variant": "search",
+   "run": 2,
+   "items": 1,
+   "seconds": 11.99,
+   "turns": 4,
+   "input_tokens": 78122,
+   "output_tokens": 408,
+   "tool_calls": {
+    "bash": 1,
+    "redvig_def": 1,
+    "redvig_rg": 1,
+    "redvig_search": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-expiry",
+   "variant": "search",
+   "run": 3,
+   "items": 1,
+   "seconds": 14.23,
+   "turns": 3,
+   "input_tokens": 84389,
+   "output_tokens": 435,
+   "tool_calls": {
+    "bash": 1,
+    "redvig_rg": 1,
+    "redvig_search": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-groups",
+   "variant": "none",
+   "run": 1,
+   "items": 1,
+   "seconds": 15.73,
+   "turns": 4,
+   "input_tokens": 76047,
+   "output_tokens": 540,
+   "tool_calls": {
+    "bash": 1,
+    "grep": 1,
+    "read": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-groups",
+   "variant": "none",
+   "run": 2,
+   "items": 1,
+   "seconds": 15.36,
+   "turns": 5,
+   "input_tokens": 92491,
+   "output_tokens": 576,
+   "tool_calls": {
+    "grep": 1,
+    "read": 2,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-groups",
+   "variant": "none",
+   "run": 3,
+   "items": 1,
+   "seconds": 29.18,
+   "turns": 4,
+   "input_tokens": 76255,
+   "output_tokens": 1136,
+   "tool_calls": {
+    "bash": 1,
+    "grep": 2,
+    "read": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-groups",
+   "variant": "new",
+   "run": 1,
+   "items": 1,
+   "seconds": 13.95,
+   "turns": 5,
+   "input_tokens": 100163,
+   "output_tokens": 476,
+   "tool_calls": {
+    "read": 1,
+    "redvig_outline": 1,
+    "redvig_rg": 1,
+    "redvig_symbols": 1,
+    "write": 1
+   },
+   "right": false,
+   "timeout": false
+  },
+  {
+   "question": "s-groups",
+   "variant": "new",
+   "run": 2,
+   "items": 1,
+   "seconds": 14.55,
+   "turns": 4,
+   "input_tokens": 85794,
+   "output_tokens": 519,
+   "tool_calls": {
+    "bash": 1,
+    "read": 1,
+    "redvig_rg": 1,
+    "redvig_symbols": 1
+   },
+   "right": false,
+   "timeout": false
+  },
+  {
+   "question": "s-groups",
+   "variant": "new",
+   "run": 3,
+   "items": 1,
+   "seconds": 16.81,
+   "turns": 6,
+   "input_tokens": 121814,
+   "output_tokens": 622,
+   "tool_calls": {
+    "read": 1,
+    "redvig_outline": 1,
+    "redvig_rg": 3,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-groups",
+   "variant": "search",
+   "run": 1,
+   "items": 1,
+   "seconds": 16.83,
+   "turns": 5,
+   "input_tokens": 103947,
+   "output_tokens": 617,
+   "tool_calls": {
+    "read": 1,
+    "redvig_outline": 1,
+    "redvig_search": 1,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-groups",
+   "variant": "search",
+   "run": 2,
+   "items": 1,
+   "seconds": 19.87,
+   "turns": 5,
+   "input_tokens": 104334,
+   "output_tokens": 814,
+   "tool_calls": {
+    "read": 1,
+    "redvig_outline": 1,
+    "redvig_search": 1,
+    "write": 1
+   },
+   "right": false,
+   "timeout": false
+  },
+  {
+   "question": "s-groups",
+   "variant": "search",
+   "run": 3,
+   "items": 1,
+   "seconds": 13.37,
+   "turns": 5,
+   "input_tokens": 104301,
+   "output_tokens": 472,
+   "tool_calls": {
+    "bash": 1,
+    "read": 1,
+    "redvig_outline": 1,
+    "redvig_search": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-failures",
+   "variant": "none",
+   "run": 1,
+   "items": 1,
+   "seconds": 30.63,
+   "turns": 8,
+   "input_tokens": 200915,
+   "output_tokens": 1242,
+   "tool_calls": {
+    "grep": 5,
+    "read": 5,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-failures",
+   "variant": "none",
+   "run": 2,
+   "items": 3,
+   "seconds": 21.99,
+   "turns": 9,
+   "input_tokens": 200236,
+   "output_tokens": 868,
+   "tool_calls": {
+    "bash": 1,
+    "grep": 5,
+    "read": 6
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-failures",
+   "variant": "none",
+   "run": 3,
+   "items": 1,
+   "seconds": 34.92,
+   "turns": 8,
+   "input_tokens": 174022,
+   "output_tokens": 1432,
+   "tool_calls": {
+    "bash": 10
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-failures",
+   "variant": "new",
+   "run": 1,
+   "items": 2,
+   "seconds": 24.74,
+   "turns": 11,
+   "input_tokens": 231594,
+   "output_tokens": 959,
+   "tool_calls": {
+    "bash": 5,
+    "redvig_code": 1,
+    "redvig_outline": 1,
+    "redvig_rg": 4,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-failures",
+   "variant": "new",
+   "run": 2,
+   "items": 3,
+   "seconds": 78.9,
+   "turns": 14,
+   "input_tokens": 427005,
+   "output_tokens": 3235,
+   "tool_calls": {
+    "bash": 3,
+    "read": 1,
+    "redvig_code": 2,
+    "redvig_def": 1,
+    "redvig_outline": 2,
+    "redvig_refs": 1,
+    "redvig_rg": 8
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-failures",
+   "variant": "new",
+   "run": 3,
+   "items": 1,
+   "seconds": 67.97,
+   "turns": 11,
+   "input_tokens": 305267,
+   "output_tokens": 2847,
+   "tool_calls": {
+    "bash": 2,
+    "read": 1,
+    "redvig_code": 2,
+    "redvig_outline": 1,
+    "redvig_refs": 2,
+    "redvig_rg": 3,
+    "redvig_symbols": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-failures",
+   "variant": "search",
+   "run": 1,
+   "items": 1,
+   "seconds": 36.57,
+   "turns": 13,
+   "input_tokens": 285109,
+   "output_tokens": 1422,
+   "tool_calls": {
+    "bash": 1,
+    "glob": 1,
+    "read": 5,
+    "redvig_code": 2,
+    "redvig_def": 1,
+    "redvig_refs": 1,
+    "redvig_search": 1,
+    "redvig_symbols": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-failures",
+   "variant": "search",
+   "run": 2,
+   "items": 3,
+   "seconds": 42.54,
+   "turns": 13,
+   "input_tokens": 298980,
+   "output_tokens": 1732,
+   "tool_calls": {
+    "bash": 1,
+    "read": 4,
+    "redvig_code": 5,
+    "redvig_refs": 1,
+    "redvig_rg": 1,
+    "redvig_search": 1,
+    "redvig_symbols": 2
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-failures",
+   "variant": "search",
+   "run": 3,
+   "items": 1,
+   "seconds": 37.04,
+   "turns": 12,
+   "input_tokens": 264425,
+   "output_tokens": 1479,
+   "tool_calls": {
+    "bash": 1,
+    "read": 3,
+    "redvig_code": 1,
+    "redvig_refs": 1,
+    "redvig_rg": 2,
+    "redvig_search": 2,
+    "write": 1
+   },
+   "right": false,
+   "timeout": false
+  },
+  {
+   "question": "s-os",
+   "variant": "none",
+   "run": 1,
+   "items": 1,
+   "seconds": 12.73,
+   "turns": 4,
+   "input_tokens": 72073,
+   "output_tokens": 388,
+   "tool_calls": {
+    "bash": 1,
+    "grep": 2,
+    "read": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-os",
+   "variant": "none",
+   "run": 2,
+   "items": 1,
+   "seconds": 17.81,
+   "turns": 5,
+   "input_tokens": 92717,
+   "output_tokens": 685,
+   "tool_calls": {
+    "bash": 6
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-os",
+   "variant": "none",
+   "run": 3,
+   "items": 1,
+   "seconds": 10.15,
+   "turns": 4,
+   "input_tokens": 74519,
+   "output_tokens": 303,
+   "tool_calls": {
+    "grep": 2,
+    "read": 1,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-os",
+   "variant": "new",
+   "run": 1,
+   "items": 1,
+   "seconds": 32.28,
+   "turns": 9,
+   "input_tokens": 196712,
+   "output_tokens": 1158,
+   "tool_calls": {
+    "bash": 5,
+    "grep": 1,
+    "read": 2,
+    "redvig_code": 2,
+    "redvig_rg": 2,
+    "redvig_symbols": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-os",
+   "variant": "new",
+   "run": 2,
+   "items": 1,
+   "seconds": 22.22,
+   "turns": 7,
+   "input_tokens": 139500,
+   "output_tokens": 848,
+   "tool_calls": {
+    "grep": 1,
+    "read": 1,
+    "redvig_code": 2,
+    "redvig_rg": 4,
+    "redvig_symbols": 1,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-os",
+   "variant": "new",
+   "run": 3,
+   "items": 1,
+   "seconds": 11.24,
+   "turns": 4,
+   "input_tokens": 78393,
+   "output_tokens": 406,
+   "tool_calls": {
+    "bash": 1,
+    "read": 1,
+    "redvig_code": 1,
+    "redvig_rg": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-os",
+   "variant": "search",
+   "run": 1,
+   "items": 1,
+   "seconds": 14.76,
+   "turns": 4,
+   "input_tokens": 81488,
+   "output_tokens": 534,
+   "tool_calls": {
+    "bash": 1,
+    "read": 1,
+    "redvig_search": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-os",
+   "variant": "search",
+   "run": 2,
+   "items": 1,
+   "seconds": 16.04,
+   "turns": 5,
+   "input_tokens": 103333,
+   "output_tokens": 531,
+   "tool_calls": {
+    "bash": 1,
+    "read": 1,
+    "redvig_rg": 1,
+    "redvig_search": 1
+   },
+   "right": true,
+   "timeout": false
+  },
+  {
+   "question": "s-os",
+   "variant": "search",
+   "run": 3,
+   "items": 1,
+   "seconds": 8.24,
+   "turns": 4,
+   "input_tokens": 81131,
+   "output_tokens": 205,
+   "tool_calls": {
+    "read": 1,
+    "redvig_search": 1,
+    "write": 1
+   },
+   "right": true,
+   "timeout": false
+  }
+ ]
+}

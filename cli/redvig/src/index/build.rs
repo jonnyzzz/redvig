@@ -355,10 +355,7 @@ fn stored(content: &[u8]) -> (usize, u32) {
 
 /// The files of an old shard.
 pub fn shard_files(old: &Index, s: usize) -> std::ops::Range<usize> {
-    let m = &old.manifest;
-    let first_file = |chunk: usize| if chunk == 0 { 0 } else { m.chunk_end(chunk - 1) };
-    let first = if s == 0 { 0 } else { m.shard(s - 1).end_chunk as usize };
-    first_file(first)..first_file(m.shard(s).end_chunk as usize)
+    old.manifest.shard_files(s)
 }
 
 type Written = (ShardRecord, Vec<u32>, Vec<(u32, u64, u64)>);

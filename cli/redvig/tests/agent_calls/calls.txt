@@ -43,26 +43,26 @@ exit 1
 
 # One kind of use, with the option on either side of the name.
 $ refs EventListener -k inherit
-2 uses of the name EventListener; 1 declaration has it; besides other kinds of uses, 2 other lines have the word (1 string, 1 comment), and rg -w EventListener finds no more
+2 uses of the name EventListener; 1 declaration has it; 5 uses of other kinds left out (3 type, 2 import); 2 other lines have the word (1 string, 1 comment), and rg -w EventListener finds no more
 events/src/main/java/org/acme/events/mail/MailListener.java:7: inherit in MailListener (7-29): public class MailListener implements EventListener {
 events/src/main/kotlin/org/acme/events/log/LogListener.kt:6: inherit in LogListener (6-10): class LogListener(private val prefix: String) : EventListener {
 
 $ refs -k inherit EventListener
-2 uses of the name EventListener; 1 declaration has it; besides other kinds of uses, 2 other lines have the word (1 string, 1 comment), and rg -w EventListener finds no more
+2 uses of the name EventListener; 1 declaration has it; 5 uses of other kinds left out (3 type, 2 import); 2 other lines have the word (1 string, 1 comment), and rg -w EventListener finds no more
 events/src/main/java/org/acme/events/mail/MailListener.java:7: inherit in MailListener (7-29): public class MailListener implements EventListener {
 events/src/main/kotlin/org/acme/events/log/LogListener.kt:6: inherit in LogListener (6-10): class LogListener(private val prefix: String) : EventListener {
 
 $ refs -k call lock_take
-1 use of the name lock_take; 2 declarations have it, and the syntax does not tell which one is used; besides other kinds of uses, 1 other line has the word (1 comment), and rg -w lock_take finds no more
+1 use of the name lock_take; 2 declarations have it, and the syntax does not tell which one is used; 1 use of another kind left out (1 other); 1 other line has the word (1 comment), and rg -w lock_take finds no more
 kernel/queue.c:7: call in queue_add (5-9): lock_take(&queue_lock);
 
 $ refs PodRequests -k call
-2 uses of the name PodRequests; 1 declaration has it
+2 uses of the name PodRequests; 1 declaration has it; rg -w PodRequests finds no other line
 pkg/pods/pods.go:36: call in manager.Total (33-39): total += PodRequests(pod)
 pkg/pods/pods_test.go:10: call in TestTotal (5-13): if m.Total() != 2 || PodRequests(&Pod{Requests: 3}) != 3 {
 
 $ refs -k type Event events/src/main
-3 uses of the name Event; 2 declarations have it, and the syntax does not tell which one is used
+3 uses of the name Event; 2 declarations have it, and the syntax does not tell which one is used; 2 uses of other kinds left out (2 import); rg -w Event finds no other line
 events/src/main/java/org/acme/events/EventListener.java:5: type in EventListener.onEvent: void onEvent(Event event);
 events/src/main/java/org/acme/events/mail/MailListener.java:15: type in MailListener.onEvent (15-17): public void onEvent(Event event) {
 events/src/main/kotlin/org/acme/events/log/LogListener.kt:7: type in LogListener.onEvent (7-9): override fun onEvent(event: Event) {
@@ -259,3 +259,128 @@ kernel/queue.c:7: lock_take(&queue_lock);
 
 $ code -t go 'm.Add($$$)' .
 ./pkg/pods/pods_test.go:7: if err := m.Add(&Pod{Name: "a", Requests: 2}); err != nil {
+
+$ refs queue_add -k call
+1 use of the name queue_add; 1 declaration has it; 1 use of another kind left out (1 other); rg -w queue_add finds no other line
+kernel/queue.c:23: call in queue_run (21-26): queue_add(1);
+
+$ refs -k call PodRequests --no-tests
+1 use of the name PodRequests; 1 declaration has it; 1 in tests left out; rg -w PodRequests finds no other line
+pkg/pods/pods.go:36: call in manager.Total (33-39): total += PodRequests(pod)
+
+$ refs lock_take queue_add kernel/queue.c
+2 uses of the name lock_take; 2 declarations have it, and the syntax does not tell which one is used; rg -w lock_take finds no other line
+kernel/queue.c:7: call in queue_add (5-9): lock_take(&queue_lock);
+kernel/queue.c:18: other in ops (16-19): .enter = lock_take,
+2 uses of the name queue_add; 1 declaration has it; rg -w queue_add finds no other line
+kernel/queue.c:17: other in ops (16-19): .add = queue_add,
+kernel/queue.c:23: call in queue_run (21-26): queue_add(1);
+
+$ refs onEvent -n
+1 use of the name onEvent; 3 declarations have it, and the syntax does not tell which one is used; rg -w onEvent finds no other line
+events/src/test/java/org/acme/events/MailListenerTest.java:8: call in MailListenerTest.sends (6-9): listener.onEvent(new Event("login"));
+
+$ def lock_take PodRequests
+2 candidates by the name lock_take
+kernel/lock.c:4: function lock_take: void lock_take(struct lock *l)
+kernel/lock.h:10: function lock_take: void lock_take(struct lock *l);
+1 candidate by the name PodRequests
+pkg/pods/pods.go:41: function PodRequests: func PodRequests(pod *Pod) int
+
+$ symbols EventListener -n
+events/src/main/java/org/acme/events/EventListener.java:4: interface org.acme.events.EventListener: public interface EventListener
+events/src/main/java/org/acme/events/EventListenerFactory.java:3: interface org.acme.events.EventListenerFactory: public interface EventListenerFactory
+
+$ symbols EventListener -t interface
+symbols: use -k interface for declarations and -t for languages
+exit 2
+
+$ package org.acme.events events/src/test
+org.acme.events: 1 file
+events/src/test/java/org/acme/events/MailListenerTest.java: 2 declarations
+imports org.acme.events.mail in 1 file
+
+$ rg -l EventListener --include=*.java
+events/src/main/java/org/acme/events/EventListener.java
+events/src/main/java/org/acme/events/EventListenerFactory.java
+events/src/main/java/org/acme/events/mail/MailListener.java
+events/src/test/java/org/acme/events/MailListenerTest.java
+
+$ rg -l EventListener --include '*.kt' --include '*.java' --exclude '*Test.java'
+events/src/main/java/org/acme/events/EventListener.java
+events/src/main/java/org/acme/events/EventListenerFactory.java
+events/src/main/java/org/acme/events/mail/MailListener.java
+events/src/main/kotlin/org/acme/events/log/LogListener.kt
+
+$ rg -l EventListener --exclude=*.java
+events/src/main/kotlin/org/acme/events/log/LogListener.kt
+
+$ rg -rn lock_take kernel/queue.c
+	n(&queue_lock);
+	.enter = n,
+
+$ code 'lock_take($X)' 'lock_drop($X)'
+code: lock_drop($X) is not a path; use one call for each pattern
+exit 2
+
+$ refs -k call lock_take --no-tests
+1 use of the name lock_take; 2 declarations have it, and the syntax does not tell which one is used; 1 use of another kind left out (1 other); 1 other line has the word (1 comment), and rg -w lock_take finds no more
+kernel/queue.c:7: call in queue_add (5-9): lock_take(&queue_lock);
+
+$ refs -k inherit EventListener --no-tests
+2 uses of the name EventListener; 1 declaration has it; 1 in tests left out; 4 uses of other kinds left out (2 type, 2 import); 2 other lines have the word (1 string, 1 comment), and rg -w EventListener finds no more
+events/src/main/java/org/acme/events/mail/MailListener.java:7: inherit in MailListener (7-29): public class MailListener implements EventListener {
+events/src/main/kotlin/org/acme/events/log/LogListener.kt:6: inherit in LogListener (6-10): class LogListener(private val prefix: String) : EventListener {
+
+$ refs -k call -e '^(queue_add|lock_take)$'
+2 uses of 2 names that match ^(queue_add|lock_take)$; the syntax does not tell which declaration of a name is used; 2 uses of other kinds left out (2 other)
+kernel/queue.c:7: call lock_take in queue_add (5-9): lock_take(&queue_lock);
+kernel/queue.c:23: call queue_add in queue_run (21-26): queue_add(1);
+
+$ def lock_take kernel/lock.c
+1 candidate by the name lock_take
+kernel/lock.c:4: function lock_take: void lock_take(struct lock *l)
+
+$ refs -k other onEvent
+refs: no use of onEvent with this path, -g, -k, -p, -t, or --no-tests; the whole repository has 1; 1 use of another kind left out (1 call); rg -w onEvent finds no other line
+exit 1
+
+$ rg EventListener --include=*.java
+events/src/main/java/org/acme/events/EventListener.java:/** Gets each event. An EventListener must not block. */
+events/src/main/java/org/acme/events/EventListener.java:public interface EventListener {
+events/src/main/java/org/acme/events/EventListenerFactory.java:public interface EventListenerFactory {
+events/src/main/java/org/acme/events/EventListenerFactory.java:    EventListener create(String id);
+events/src/main/java/org/acme/events/mail/MailListener.java:import org.acme.events.EventListener;
+events/src/main/java/org/acme/events/mail/MailListener.java:import org.acme.events.EventListenerFactory;
+events/src/main/java/org/acme/events/mail/MailListener.java:public class MailListener implements EventListener {
+events/src/main/java/org/acme/events/mail/MailListener.java:        System.out.println("EventListener sends " + text + " to " + address);
+events/src/main/java/org/acme/events/mail/MailListener.java:    public static class Factory implements EventListenerFactory {
+events/src/main/java/org/acme/events/mail/MailListener.java:        public EventListener create(String id) {
+events/src/test/java/org/acme/events/MailListenerTest.java:        EventListener listener = new MailListener("a@example.com");
+
+$ refs Missing onEvent
+1 use of the name onEvent; 3 declarations have it, and the syntax does not tell which one is used; rg -w onEvent finds no other line
+events/src/test/java/org/acme/events/MailListenerTest.java:8: call in MailListenerTest.sends (6-9): listener.onEvent(new Event("login"));
+refs: no use of Missing in REPO
+
+$ def Missing queue_add
+1 candidate by the name queue_add
+kernel/queue.c:5: function queue_add: static void queue_add(int item)
+def: no declaration of Missing in REPO
+
+# A glob after the name is for files, as in rg.
+$ refs -k call PodRequests -g '!*_test.go'
+1 use of the name PodRequests; 1 declaration has it; rg -w PodRequests finds no other line
+pkg/pods/pods.go:36: call in manager.Total (33-39): total += PodRequests(pod)
+
+$ refs EventListener -k inherit --glob '*.kt'
+1 use of the name EventListener; 1 declaration has it; 1 use of another kind left out (1 import); rg -w EventListener finds no other line
+events/src/main/kotlin/org/acme/events/log/LogListener.kt:6: inherit in LogListener (6-10): class LogListener(private val prefix: String) : EventListener {
+
+$ def lock_take -g '*.h'
+1 candidate by the name lock_take
+kernel/lock.h:10: function lock_take: void lock_take(struct lock *l);
+
+$ refs lock_take kernel/lokc.c
+refs: kernel/lokc.c: No such file or directory
+exit 2

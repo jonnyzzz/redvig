@@ -3,12 +3,12 @@
 [[cases]]
 id = "callers"
 label = "Find callers"
-question = "Who calls <code>lockdep_<wbr>assert_<wbr>irqs_<wbr>enabled</code> in the Linux kernel?"
-source = "codex"
+question = "Which functions of the Linux kernel call <code>lockdep_<wbr>assert_<wbr>irqs_<wbr>enabled</code>?"
+source = "trial"
 key = "d-irqs"
-without = { steps = 10, seconds = 36.5, tokens = 131, commands = ["cat Documentation/…/coding-assistants.rst", "rg -n -w lockdep_assert_irqs_enabled …", "python3 - <<'PY' … print the code around …"], more = 7 }
-with = { steps = 2, seconds = 23.6, tokens = 70, commands = ["cat Documentation/…/coding-assistants.rst", "redvig refs lockdep_assert_irqs_enabled"] }
-note = "The same 28 functions. One of the 2 steps read a kernel guide. Codex 0.180.0 with gpt-6.2-sol, one run each."
+without = { steps = 27, seconds = 196.61, tokens = 1158 }
+with = { steps = 10, seconds = 105.55, tokens = 248 }
+note = "The same 28 functions in every run. Kilo with the open-weights model Inkling 2 Mini, median of 3 runs each."
 
 [[cases]]
 id = "implementations"
@@ -16,16 +16,16 @@ label = "Find implementations"
 question = "Which classes of Keycloak implement <code>EventListener<wbr>Provider</code>, also through a superclass?"
 source = "claude"
 key = "d-listeners"
-without = { steps = 2, seconds = 13.7, tokens = 45, commands = ["git grep -lw EventListenerProvider … | xargs grep …", "cat > h.py … a parser for Java … python3 h.py"] }
-with = { steps = 1, seconds = 7.0, tokens = 31, commands = ["redvig refs -k inherit EventListenerProvider"] }
-note = "The same 10 classes, and no script to write. Claude Code 2.1.358 with Sonnet 5.6, one run each."
+without = { steps = 5, seconds = 21.6, tokens = 107, commands = ["git grep -lw EventListenerProvider …", "git grep -nE '(implements|extends|…", "Grep (extends|implements)…"], more = 2 }
+with = { steps = 1, seconds = 6.9, tokens = 31, commands = ["redvig refs -k inherit EventListenerProvider"] }
+note = "The same 10 classes. Claude Code 2.1.358 with Sonnet 5.6, one run each."
 
 [[cases]]
-id = "small-model"
-label = "With a small model"
-question = "Which functions of the Linux kernel call <code>lockdep_<wbr>assert_<wbr>irqs_<wbr>enabled</code>?"
-source = "trial"
-key = "d-irqs"
-without = { steps = 27, seconds = 196.61, tokens = 1158 }
-with = { steps = 10, seconds = 105.55, tokens = 248 }
-note = "The same 28 functions in every run. Kilo with the open-weights model Inkling 2 Mini, median of 3 runs each."
+id = "calls"
+label = "Find calls"
+question = "Where does production code of Kubernetes call <code>PodRequests</code>?"
+source = "codex"
+key = "d-requests"
+without = { steps = 3, seconds = 34.9, tokens = 49, commands = ["rg -n '\\bPodRequests\\b' -g '*.go' …", "git status --short", "rg -n -o '\\.PodRequests\\(' -g '*.go' …"] }
+with = { steps = 1, seconds = 18.5, tokens = 33, commands = ["redvig refs -k call PodRequests"] }
+note = "The same 33 calls. Codex 0.180.0 with gpt-6.2-sol, two runs each."

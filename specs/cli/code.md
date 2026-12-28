@@ -10,6 +10,8 @@ redvig code 'if err != nil { return $$$ }' pkg/kubelet
 redvig code '$A.equals($A)'
 ```
 
+Use one call for each pattern. Each argument after the pattern must be a path that exists.
+
 | In a pattern | Stands for |
 |---|---|
 | `$NAME` | one node of the syntax: a name, a call, a block. The same name twice is the same code twice |

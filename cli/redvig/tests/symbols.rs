@@ -592,7 +592,7 @@ java/shop/store/Store.java:2: type in Store.open: public interface Store { Store
         assert_eq!(o.status.code(), Some(1), "{args:?}");
         String::from_utf8(o.stderr).unwrap()
     };
-    let hidden = "refs: no use of audit with this path, -k, -p, -t, or --no-tests; the whole repository has 1";
+    let hidden = "refs: no use of audit with this path, -g, -k, -p, -t, or --no-tests; the whole repository has 1";
     assert!(nothing(&["refs", "-k", "inherit", "audit"]).contains(hidden));
     assert!(nothing(&["refs", "Item", "c"]).contains("the whole repository has 3"));
     assert!(nothing(&["refs", "absent", "java"]).contains("refs: no use of absent in "));
@@ -1437,4 +1437,105 @@ fn search_finds_code_by_a_description() {
     let russian = repo.run(&["search", "удалить сессии"]);
     assert_eq!(russian.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&russian.stderr).contains("in English"));
+}
+
+#[test]
+fn refs_counts_each_use_once_in_the_files_asked_for() {
+    let repo = Repo::new("kinds");
+    repo.write("src/q.c", "void work_one(void) {}\nvoid work_two(void) {}\nvoid run(void) { work_one(); work_two(); }\nvoid (*first)(void) = work_one;\nvoid (*second)(void) = work_two;\n// work_one\n");
+    repo.write("src/q_test.c", "void test(void) { work_one(); }\n");
+    repo.write("elsewhere/q.c", "void (*outside)(void) = work_one;\n");
+    let answer = repo.same(&["refs", "work_one", "-k", "call", "--no-tests", "src"]);
+    assert!(answer.contains("1 in tests left out; 1 use of another kind left out (1 other); 1 other line has the word (1 comment)"), "{answer}");
+    assert_eq!(answer.lines().count(), 2);
+    for pattern in [&["-e", "^work_(one|two)$"][..], &["--camel", "w"]] {
+        let out = repo.same(&[&["refs", "-k", "call", "--no-tests"], pattern, &["src"]].concat());
+        assert!(out.starts_with("2 uses of 2 names") && out.contains("2 uses of other kinds left out (2 other)"), "{out}");
+        assert_eq!(out.lines().count(), 3);
+    }
+    let all = repo.same(&["refs", "work_two", "-k", "call,other"]);
+    assert!(all.contains("finds no other line") && !all.contains("left out"), "{all}");
+    let none = repo.run(&["refs", "work_two", "-k", "type"]);
+    assert_eq!(none.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&none.stderr).contains("(1 call, 1 other)"));
+}
+
+#[test]
+fn several_names_share_the_paths_and_any_answer_counts() {
+    let repo = Repo::new("several");
+    repo.write("src/one.py", "def alpha(): pass\ndef beta(): pass\nalpha()\nbeta()\n");
+    repo.write("other.py", "def alpha(): pass\nalpha()\n");
+    repo.write("beta", "");
+    for command in ["refs", "def"] {
+        let one = repo.same(&[command, "alpha", "src"]);
+        let two = repo.same(&[command, "beta", "src"]);
+        assert!(!one.is_empty() && !two.is_empty() && !one.contains("other.py"));
+        assert_eq!(repo.same(&[command, "beta", "alpha", "src"]), format!("{two}{one}"));
+        let mixed = repo.run(&[command, "Absent", "alpha", "src"]);
+        assert!(mixed.status.success());
+        assert_eq!(mixed.stdout, one.as_bytes());
+        assert!(String::from_utf8_lossy(&mixed.stderr).contains("Absent"));
+        assert_eq!(repo.run(&[command, "Absent", "Missing"]).status.code(), Some(1));
+        assert_eq!(repo.run(&[command, "alpha", "beta"]).status.code(), Some(1));
+        for glob in [["-g", "src/**"], ["-g", "!other.py"], ["--glob", "one.*"]] {
+            assert_eq!(repo.same(&[&[command, "alpha"], &glob[..]].concat()), one, "{command} {glob:?}");
+        }
+        assert_eq!(repo.same(&[command, "-g", "!other.py", "alpha"]), one);
+        let none = repo.run(&[command, "alpha", "-g", "*.java"]);
+        assert_eq!(none.status.code(), Some(1));
+        let mistake = repo.run(&[command, "alpha", "scr/one.py"]);
+        assert_eq!((mistake.status.code(), mistake.stdout.len()), (Some(2), 0));
+    }
+    let none = repo.run(&["refs", "alpha", "-g", "*.java"]);
+    assert!(String::from_utf8_lossy(&none.stderr).contains("the whole repository has 2"));
+    assert!(repo.same(&["refs", "--glob", "a?pha"]).starts_with("2 uses of 1 name"));
+    assert_eq!(repo.same(&["refs", "alpha", "-n"]), repo.same(&["refs", "alpha"]));
+    assert_eq!(repo.same(&["symbols", "alpha", "-n"]), repo.same(&["symbols", "alpha"]));
+}
+
+#[test]
+fn options_point_to_the_right_call() {
+    let repo = Repo::new("agent-options");
+    for kind in ["interface", "class", "method", "function", "field"] {
+        let wrong = repo.run(&["symbols", "Shop", "-t", kind]);
+        assert_eq!(wrong.status.code(), Some(2));
+        let hint = String::from_utf8(wrong.stderr).unwrap();
+        assert!(hint.contains(&format!("-k {kind}")) && hint.lines().count() == 1, "{hint}");
+    }
+    let wrong = repo.run(&["code", "a($X)", "b($X)"]);
+    assert_eq!(wrong.status.code(), Some(2));
+    let hint = String::from_utf8(wrong.stderr).unwrap();
+    assert!(hint.contains("one call for each pattern") && hint.lines().count() == 1, "{hint}");
+    repo.write("main/One.java", "package shared; class One {}\n");
+    repo.write("test/Two.java", "package shared; import some.Thing; class Two {}\n");
+    assert_eq!(repo.same(&["package", "shared", "main"]), "shared: 1 file\nmain/One.java: 1 declaration\n");
+}
+
+#[test]
+fn outline_from_the_index_is_that_of_the_file() {
+    let repo = Repo::new("outline-stored");
+    let files = [
+        ("a.go", "package shop\n\ntype Till struct {\n\tsum int\n}\n\nfunc (t *Till) Ring(n int) {\n\tt.sum += n\n}\n"),
+        ("b.cpp", "namespace acme {\nclass Till { void ring(); int sum; };\nvoid Till::ring() { sum = 1; }\n}\nvoid acme::Till::ring() {}\n"),
+        ("C.java", "package org.acme;\n\n@Deprecated\nclass C {\n  @Override\n  public String toString() {\n    return \"\";\n  }\n}\n"),
+        ("d.kt", "package org.acme\n\nclass D(val x: Int) {\n  fun twice() = x * 2\n}\n"),
+        ("broken.c", "int one(void) { return 1; }\nint two(void) { if ( }\n"),
+    ];
+    for (name, text) in files {
+        repo.write(name, text);
+    }
+    let cold: Vec<String> = files.iter().map(|(name, _)| repo.same(&["outline", name])).collect();
+    // Builds the symbols.
+    repo.same(&["refs", "ring"]);
+    for ((name, text), cold) in files.iter().zip(&cold) {
+        assert_eq!(&repo.same(&["outline", name]), cold, "{name}");
+        // An edit counts at once, also one that keeps the size, and so does its end.
+        repo.write(name, &text.replace("ill", "oll").replace("twice", "thrice").replace("one", "uno").replace("toString", "hashCode"));
+        let edited = repo.same(&["outline", name]);
+        assert_ne!(&edited, cold, "{name}");
+        repo.write(name, text);
+        assert_eq!(&repo.same(&["outline", name]), cold, "{name}");
+    }
+    assert!(cold[1].contains("ring") && cold[0].contains("Ring"));
+    assert!(repo.same(&["outline", "C.java:3"]).contains("class C"));
 }
