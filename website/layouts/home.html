@@ -9,7 +9,7 @@
 {{- $series := index hugo.Data.agent_benchmark.series 0 }}
 {{- $release := index (split $series.redvig "-") 0 }}
 {{- $speed := hugo.Data.speed }}
-{{- $large := index $speed.search 3 }}
+{{- $large := index (where $speed.search "repository" "intellij-community") 0 }}
     <section class="hero wrap" aria-labelledby="hero-title">
       <div>
         <h1 id="hero-title">Faster coding agents in <span class="underlined">large repositories.</span></h1>
@@ -28,7 +28,7 @@
           <div><dt>{{ partial "percent.html" $new.seconds }} time</dt><dd>and {{ partial "percent.html" $new.input_tokens }} input tokens, for an agent on six questions such as “who calls this?”</dd></div>
           <div><dt>{{ partial "percent.html" $series.all.seconds }} time</dt><dd>for an agent on {{ len $series.tasks }} mixed tasks, with renames and edits: our stricter test.</dd></div>
         </dl>
-        <p class="hero-next in-short-note">With the index built. The first two show where redvig helps most, and we used the six questions to improve it. Search: redvig {{ $speed.version }} on a Mac. Agent: Kilo, for the six questions with Qwen4 and redvig {{ $speed.version }}, for the 18 tasks with Inkling 2 Mini and redvig 0.9.1. <a href="{{ "benchmarks/" | relURL }}">All benchmarks, and their limits</a></p>
+        <p class="hero-next in-short-note">With the index built. The first two show where redvig helps most, and we used the six questions to improve it. Search: redvig {{ $speed.version }} on a Mac. Agent: Kilo, for the six questions with Qwen4 and redvig {{ $speed.agent }}, for the 18 tasks with Inkling 2 Mini and redvig 0.9.1. <a href="{{ "benchmarks/" | relURL }}">All benchmarks, and their limits</a></p>
       </div>
     </section>
     <section class="measured wrap has-case" id="example" aria-labelledby="example-title">
@@ -54,15 +54,15 @@
       </div>
       <figure class="example times">
         <div class="example-head"><span>Find a name in the whole repository</span><span>redvig {{ $speed.version }}, ripgrep {{ $speed.ripgrep }}</span></div>
-        <table aria-label="Time to find a name with grep, with ripgrep, and with redvig">
-          <thead><tr><th scope="col">Repository</th><th scope="col">grep -r</th><th scope="col">ripgrep</th><th scope="col">redvig</th></tr></thead>
+        <table aria-label="Time to find a name with ripgrep and with redvig">
+          <thead><tr><th scope="col">Repository</th><th scope="col">ripgrep</th><th scope="col">redvig</th><th scope="col">Faster</th></tr></thead>
           <tbody>
-            {{- range $speed.search }}
-            <tr><th scope="row">{{ .repository }} <small>{{ lang.FormatNumber 0 .files }} files</small></th><td>{{ with .grep_ms }}{{ lang.FormatNumber 0 . }} ms{{ else }}not measured{{ end }}</td><td>{{ lang.FormatNumber 0 .rg_ms }} ms</td><td><strong>{{ .redvig_ms }} ms</strong></td></tr>
+            {{- range sort $speed.search "files" "desc" }}
+            <tr><th scope="row">{{ .repository }} <small>{{ lang.FormatNumber 0 .files }} files</small></th><td>{{ lang.FormatNumber 0 .rg_ms }} ms</td><td><strong>{{ .redvig_ms }} ms</strong></td><td>{{ div (float .rg_ms) .redvig_ms | math.Round }}×</td></tr>
             {{- end }}
           </tbody>
         </table>
-        <figcaption>On a Mac, with the index built and the files in memory. Medians over {{ $speed.names }} names of at least eight letters from random source files, {{ $speed.names_large }} in the last repository. The <code>grep</code> of macOS ran for three of them, against <code>redvig grep</code>, whose median was within 2 ms of the one shown. Each pair gave the same lines. <a href="{{ "search/" | relURL }}">Where redvig gains less</a></figcaption>
+        <figcaption>On a Mac, with the index built and the files in memory. Medians over {{ $speed.names }} names of at least eight letters from random source files, {{ $speed.names_large }} in repositories with more than 150,000 files. Each pair gave the same lines. {{ with index (where $speed.search "repository" "Linux") 0 }}The <code>grep -r</code> of macOS took {{ div (float .grep_ms) 1000 | printf "%.0f" }} s in Linux, for three of the names.{{ end }} <a href="{{ "search/" | relURL }}">Where redvig gains less</a></figcaption>
       </figure>
     </section>
     <section class="install-band" id="install" aria-labelledby="install-title">
@@ -106,7 +106,7 @@
         <h2 id="evidence-title">The agent finishes sooner.</h2>
         <p>We gave a coding agent, Kilo with the open-weights model Qwen4 35B-A3B, six questions about large repositories, {{ $trial.each }} times each, with and without redvig. With it, the agent took {{ partial "change.html" $new.seconds | replaceRE " less" "" }} less time and {{ partial "change.html" $new.input_tokens | replaceRE " less" "" }} fewer input tokens, and every answer was complete. Without it, two of {{ div $trial.runs 2 }} answers missed functions.</p>
         {{- $claude := index hugo.Data.agent_benchmark.agents 0 }}{{ $codex := index hugo.Data.agent_benchmark.agents 1 }}
-        <p>A first look at other agents, the same six questions with redvig {{ hugo.Data.speed.version }}: <strong>Claude Code</strong> took {{ $claude.seconds.mcp }} s instead of {{ $claude.seconds.none }} s for all six, and <strong>Codex</strong>, with redvig in its shell, {{ $codex.seconds.shell }} s instead of {{ $codex.seconds.none }} s. All answers were the same. One or two runs each. <a href="{{ "benchmarks/" | relURL }}#agents">The runs</a></p>
+        <p>A first look at other agents, the same six questions with redvig {{ hugo.Data.speed.agent }}: <strong>Claude Code</strong> took {{ $claude.seconds.mcp }} s instead of {{ $claude.seconds.none }} s for all six, and <strong>Codex</strong>, with redvig in its shell, {{ $codex.seconds.shell }} s instead of {{ $codex.seconds.none }} s. All answers were the same. One or two runs each. <a href="{{ "benchmarks/" | relURL }}#agents">The runs</a></p>
         <p>These trials are small, and we also used the questions to improve redvig, so they may flatter it. With an older redvig and another model, the gain was smaller: {{ partial "percent.html" (index (where $before.variants "id" "new") 0).seconds }} time. When the question describes a function in words, we saw no clear gain. The stricter test has 18 mixed tasks: {{ partial "percent.html" $series.all.seconds }} time, and no clear difference in input tokens. We publish all of it.</p>
         <a href="{{ "benchmarks/" | relURL }}">All experiments, and how to repeat them ↘</a>
       </div>
