@@ -1,6 +1,6 @@
 # The languages on /languages/, the homepage, and the pricing page.
 # `symbols` must be the languages of the symbol index (cli/redvig/src/symbols/languages.rs); the rest is searched as text.
-symbols = ["Java", "Kotlin", "C", "C++", "Go", "Python", "JavaScript", "TypeScript", "Rust"]
+symbols = ["Java", "Kotlin", "C", "C++", "Go", "Python", "JavaScript", "TypeScript", "Rust", "C#"]
 planned = ["COBOL"]
 
 [[groups]]

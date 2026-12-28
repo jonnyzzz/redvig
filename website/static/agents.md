@@ -67,7 +67,7 @@ It installs into `~/.redvig` without administrator rights, and adds a link or a 
 
 ## Limits
 
-- `refs`, `def`, `symbols`, `outline`, and `code` know Java, Kotlin, C, C++, Go, Python, JavaScript, TypeScript, and Rust. `rg` works in every language.
+- `refs`, `def`, `symbols`, `outline`, and `code` know Java, Kotlin, C, C++, Go, Python, JavaScript, TypeScript, Rust, and C#. `rg` works in every language.
 - Files that `.gitignore` leaves out are skipped. `rg --no-ignore` searches them.
 - `refs` takes `addUser`, not `UserProvider.addUser`. `def` takes both, but does not look into supertypes.
 
