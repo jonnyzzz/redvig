@@ -1,0 +1,207 @@
+== .gitignore
+/build/
+== events/src/main/java/org/acme/events/EventListener.java
+package org.acme.events;
+
+/** Gets each event. An EventListener must not block. */
+public interface EventListener {
+    void onEvent(Event event);
+
+    default void close() {
+    }
+}
+== events/src/main/java/org/acme/events/Event.java
+package org.acme.events;
+
+public class Event {
+    private final String type;
+
+    public Event(String type) {
+        this.type = type;
+    }
+
+    public String getType() {
+        return type;
+    }
+}
+== events/src/main/java/org/acme/events/EventListenerFactory.java
+package org.acme.events;
+
+public interface EventListenerFactory {
+    EventListener create(String id);
+}
+== events/src/main/java/org/acme/events/mail/MailListener.java
+package org.acme.events.mail;
+
+import org.acme.events.Event;
+import org.acme.events.EventListener;
+import org.acme.events.EventListenerFactory;
+
+public class MailListener implements EventListener {
+    private final String address;
+
+    public MailListener(String address) {
+        this.address = address;
+    }
+
+    @Override
+    public void onEvent(Event event) {
+        send(event.getType());
+    }
+
+    private void send(String text) {
+        System.out.println("EventListener sends " + text + " to " + address);
+    }
+
+    public static class Factory implements EventListenerFactory {
+        @Override
+        public EventListener create(String id) {
+            return new MailListener(id);
+        }
+    }
+}
+== events/src/main/kotlin/org/acme/events/log/LogListener.kt
+package org.acme.events.log
+
+import org.acme.events.Event
+import org.acme.events.EventListener
+
+class LogListener(private val prefix: String) : EventListener {
+    override fun onEvent(event: Event) {
+        println(prefix.withSpace() + event.type)
+    }
+}
+
+fun String.withSpace(): String = "$this "
+== events/src/test/java/org/acme/events/MailListenerTest.java
+package org.acme.events;
+
+import org.acme.events.mail.MailListener;
+
+class MailListenerTest {
+    void sends() {
+        EventListener listener = new MailListener("a@example.com");
+        listener.onEvent(new Event("login"));
+    }
+}
+== build/Generated.java
+class Generated implements EventListener { }
+== kernel/lock.h
+#ifndef LOCK_H
+#define LOCK_H
+
+struct lock {
+	int owner;
+};
+
+#define LOCK_FREE 0
+
+void lock_take(struct lock *l);
+void lock_drop(struct lock *l);
+
+static inline int lock_is_free(const struct lock *l)
+{
+	return l->owner == LOCK_FREE;
+}
+
+#endif
+== kernel/lock.c
+#include "lock.h"
+
+/* lock_take() waits until the lock is free. */
+void lock_take(struct lock *l)
+{
+	while (!lock_is_free(l))
+		;
+	l->owner = 1;
+}
+
+void lock_drop(struct lock *l)
+{
+	l->owner = LOCK_FREE;
+}
+== kernel/queue.c
+#include "lock.h"
+
+static struct lock queue_lock;
+
+static void queue_add(int item)
+{
+	lock_take(&queue_lock);
+	lock_drop(&queue_lock);
+}
+
+struct queue_ops {
+	void (*add)(int item);
+	void (*enter)(struct lock *l);
+};
+
+static const struct queue_ops ops = {
+	.add = queue_add,
+	.enter = lock_take,
+};
+
+int queue_run(void)
+{
+	queue_add(1);
+	ops.enter(&queue_lock);
+	return 0;
+}
+== pkg/pods/pods.go
+package pods
+
+import "errors"
+
+// Pod is a group of containers.
+type Pod struct {
+	Name     string
+	Requests int
+}
+
+// Manager keeps the pods.
+type Manager interface {
+	Add(pod *Pod) error
+	Total() int
+}
+
+type manager struct {
+	pods []*Pod
+}
+
+func NewManager() Manager {
+	return &manager{}
+}
+
+func (m *manager) Add(pod *Pod) error {
+	if pod.Name == "" {
+		return errors.New("no name")
+	}
+	m.pods = append(m.pods, pod)
+	return nil
+}
+
+func (m *manager) Total() int {
+	total := 0
+	for _, pod := range m.pods {
+		total += PodRequests(pod)
+	}
+	return total
+}
+
+func PodRequests(pod *Pod) int {
+	return pod.Requests
+}
+== pkg/pods/pods_test.go
+package pods
+
+import "testing"
+
+func TestTotal(t *testing.T) {
+	m := NewManager()
+	if err := m.Add(&Pod{Name: "a", Requests: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if m.Total() != 2 || PodRequests(&Pod{Requests: 3}) != 3 {
+		t.Fatal("wrong total")
+	}
+}

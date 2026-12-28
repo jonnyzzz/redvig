@@ -1,0 +1,261 @@
+# The most frequent question: who uses this name?
+$ refs EventListener
+7 uses of the name EventListener; 1 declaration has it; 2 other lines have the word (1 string, 1 comment), and rg -w EventListener finds no more
+events/src/main/java/org/acme/events/EventListenerFactory.java:4: type in EventListenerFactory.create: EventListener create(String id);
+events/src/main/java/org/acme/events/mail/MailListener.java:4: import: import org.acme.events.EventListener;
+events/src/main/java/org/acme/events/mail/MailListener.java:7: inherit in MailListener (7-29): public class MailListener implements EventListener {
+events/src/main/java/org/acme/events/mail/MailListener.java:25: type in MailListener.Factory.create (25-27): public EventListener create(String id) {
+events/src/main/kotlin/org/acme/events/log/LogListener.kt:4: import: import org.acme.events.EventListener
+events/src/main/kotlin/org/acme/events/log/LogListener.kt:6: inherit in LogListener (6-10): class LogListener(private val prefix: String) : EventListener {
+events/src/test/java/org/acme/events/MailListenerTest.java:7: type in MailListenerTest.sends (6-9): EventListener listener = new MailListener("a@example.com");
+events/src/main/java/org/acme/events/mail/MailListener.java:20: string: System.out.println("EventListener sends " + text + " to " + address);
+events/src/main/java/org/acme/events/EventListener.java:3: comment: /** Gets each event. An EventListener must not block. */
+
+$ refs lock_take
+2 uses of the name lock_take; 2 declarations have it, and the syntax does not tell which one is used; 1 other line has the word (1 comment), and rg -w lock_take finds no more
+kernel/queue.c:7: call in queue_add (5-9): lock_take(&queue_lock);
+kernel/queue.c:18: other in ops (16-19): .enter = lock_take,
+kernel/lock.c:3: comment: /* lock_take() waits until the lock is free. */
+
+$ refs PodRequests
+2 uses of the name PodRequests; 1 declaration has it; rg -w PodRequests finds no other line
+pkg/pods/pods.go:36: call in manager.Total (33-39): total += PodRequests(pod)
+pkg/pods/pods_test.go:10: call in TestTotal (5-13): if m.Total() != 2 || PodRequests(&Pod{Requests: 3}) != 3 {
+
+$ refs onEvent
+1 use of the name onEvent; 3 declarations have it, and the syntax does not tell which one is used; rg -w onEvent finds no other line
+events/src/test/java/org/acme/events/MailListenerTest.java:8: call in MailListenerTest.sends (6-9): listener.onEvent(new Event("login"));
+
+$ refs EventListener --no-tests
+6 uses of the name EventListener; 1 declaration has it; 1 in tests left out; 2 other lines have the word (1 string, 1 comment), and rg -w EventListener finds no more
+events/src/main/java/org/acme/events/EventListenerFactory.java:4: type in EventListenerFactory.create: EventListener create(String id);
+events/src/main/java/org/acme/events/mail/MailListener.java:4: import: import org.acme.events.EventListener;
+events/src/main/java/org/acme/events/mail/MailListener.java:7: inherit in MailListener (7-29): public class MailListener implements EventListener {
+events/src/main/java/org/acme/events/mail/MailListener.java:25: type in MailListener.Factory.create (25-27): public EventListener create(String id) {
+events/src/main/kotlin/org/acme/events/log/LogListener.kt:4: import: import org.acme.events.EventListener
+events/src/main/kotlin/org/acme/events/log/LogListener.kt:6: inherit in LogListener (6-10): class LogListener(private val prefix: String) : EventListener {
+events/src/main/java/org/acme/events/mail/MailListener.java:20: string: System.out.println("EventListener sends " + text + " to " + address);
+events/src/main/java/org/acme/events/EventListener.java:3: comment: /** Gets each event. An EventListener must not block. */
+
+$ refs Absent
+refs: no use of Absent in REPO
+exit 1
+
+# One kind of use, with the option on either side of the name.
+$ refs EventListener -k inherit
+2 uses of the name EventListener; 1 declaration has it; besides other kinds of uses, 2 other lines have the word (1 string, 1 comment), and rg -w EventListener finds no more
+events/src/main/java/org/acme/events/mail/MailListener.java:7: inherit in MailListener (7-29): public class MailListener implements EventListener {
+events/src/main/kotlin/org/acme/events/log/LogListener.kt:6: inherit in LogListener (6-10): class LogListener(private val prefix: String) : EventListener {
+
+$ refs -k inherit EventListener
+2 uses of the name EventListener; 1 declaration has it; besides other kinds of uses, 2 other lines have the word (1 string, 1 comment), and rg -w EventListener finds no more
+events/src/main/java/org/acme/events/mail/MailListener.java:7: inherit in MailListener (7-29): public class MailListener implements EventListener {
+events/src/main/kotlin/org/acme/events/log/LogListener.kt:6: inherit in LogListener (6-10): class LogListener(private val prefix: String) : EventListener {
+
+$ refs -k call lock_take
+1 use of the name lock_take; 2 declarations have it, and the syntax does not tell which one is used; besides other kinds of uses, 1 other line has the word (1 comment), and rg -w lock_take finds no more
+kernel/queue.c:7: call in queue_add (5-9): lock_take(&queue_lock);
+
+$ refs PodRequests -k call
+2 uses of the name PodRequests; 1 declaration has it
+pkg/pods/pods.go:36: call in manager.Total (33-39): total += PodRequests(pod)
+pkg/pods/pods_test.go:10: call in TestTotal (5-13): if m.Total() != 2 || PodRequests(&Pod{Requests: 3}) != 3 {
+
+$ refs -k type Event events/src/main
+3 uses of the name Event; 2 declarations have it, and the syntax does not tell which one is used
+events/src/main/java/org/acme/events/EventListener.java:5: type in EventListener.onEvent: void onEvent(Event event);
+events/src/main/java/org/acme/events/mail/MailListener.java:15: type in MailListener.onEvent (15-17): public void onEvent(Event event) {
+events/src/main/kotlin/org/acme/events/log/LogListener.kt:7: type in LogListener.onEvent (7-9): override fun onEvent(event: Event) {
+
+$ refs lock_take kernel/queue.c
+2 uses of the name lock_take; 2 declarations have it, and the syntax does not tell which one is used; rg -w lock_take finds no other line
+kernel/queue.c:7: call in queue_add (5-9): lock_take(&queue_lock);
+kernel/queue.c:18: other in ops (16-19): .enter = lock_take,
+
+# What a file declares.
+$ outline events/src/main/java/org/acme/events/mail/MailListener.java
+package org.acme.events.mail
+7-29: public class MailListener implements EventListener
+8:   private final String address;
+10-12:   public MailListener(String address)
+15-17:   public void onEvent(Event event)
+19-21:   private void send(String text)
+23-28:   public static class Factory implements EventListenerFactory
+25-27:     public EventListener create(String id)
+
+$ outline kernel/queue.c
+3: static struct lock queue_lock;
+5-9: static void queue_add(int item)
+11-14: struct queue_ops
+12:   void (*add)(int item);
+13:   void (*enter)(struct lock *l);
+16-19: static const struct queue_ops ops =
+21-26: int queue_run(void)
+
+$ outline pkg/pods/pods.go
+package pods
+6-9: Pod struct
+7:   Name string
+8:   Requests int
+12-15: Manager interface
+13:   Add(pod *Pod) error
+14:   Total() int
+17-19: manager struct
+18:   pods []*Pod
+21-23: func NewManager() Manager
+25-31: func (m *manager) Add(pod *Pod) error
+33-39: func (m *manager) Total() int
+41-43: func PodRequests(pod *Pod) int
+
+$ outline events/src/main/kotlin/org/acme/events/log/LogListener.kt
+package org.acme.events.log
+6-10: class LogListener(private val prefix: String) : EventListener
+6:   private val prefix: String
+7-9:   override fun onEvent(event: Event)
+12: fun String.withSpace(): String
+
+$ outline kernel/lock.c kernel/lock.h
+kernel/lock.c:
+4-9: void lock_take(struct lock *l)
+11-14: void lock_drop(struct lock *l)
+kernel/lock.h:
+2: #define LOCK_H
+4-6: struct lock
+5:   int owner;
+8: #define LOCK_FREE 0
+10: void lock_take(struct lock *l);
+11: void lock_drop(struct lock *l);
+13-16: static inline int lock_is_free(const struct lock *l)
+
+$ outline kernel/queue.c:7
+5-9: static void queue_add(int item)
+
+# Where a name is declared.
+$ def EventListener
+1 candidate by the name EventListener
+events/src/main/java/org/acme/events/EventListener.java:4: interface org.acme.events.EventListener: public interface EventListener
+
+$ def lock_take
+2 candidates by the name lock_take
+kernel/lock.c:4: function lock_take: void lock_take(struct lock *l)
+kernel/lock.h:10: function lock_take: void lock_take(struct lock *l);
+
+$ def PodRequests
+1 candidate by the name PodRequests
+pkg/pods/pods.go:41: function PodRequests: func PodRequests(pod *Pod) int
+
+$ def withSpace
+1 candidate by the name withSpace
+events/src/main/kotlin/org/acme/events/log/LogListener.kt:12: function org.acme.events.log.withSpace: fun String.withSpace(): String
+
+$ symbols Listener
+events/src/main/java/org/acme/events/EventListener.java:4: interface org.acme.events.EventListener: public interface EventListener
+events/src/main/java/org/acme/events/EventListenerFactory.java:3: interface org.acme.events.EventListenerFactory: public interface EventListenerFactory
+events/src/main/java/org/acme/events/mail/MailListener.java:7: class org.acme.events.mail.MailListener: public class MailListener implements EventListener
+events/src/main/java/org/acme/events/mail/MailListener.java:10: constructor org.acme.events.mail.MailListener.MailListener: public MailListener(String address)
+events/src/main/kotlin/org/acme/events/log/LogListener.kt:6: class org.acme.events.log.LogListener: class LogListener(private val prefix: String) : EventListener
+events/src/test/java/org/acme/events/MailListenerTest.java:5: class org.acme.events.MailListenerTest: class MailListenerTest
+
+$ symbols EventListener -k interface
+events/src/main/java/org/acme/events/EventListener.java:4: interface org.acme.events.EventListener: public interface EventListener
+events/src/main/java/org/acme/events/EventListenerFactory.java:3: interface org.acme.events.EventListenerFactory: public interface EventListenerFactory
+
+$ symbols lock_ kernel
+kernel/lock.c:4: function lock_take: void lock_take(struct lock *l)
+kernel/lock.c:11: function lock_drop: void lock_drop(struct lock *l)
+kernel/lock.h:10: function lock_take: void lock_take(struct lock *l);
+kernel/lock.h:11: function lock_drop: void lock_drop(struct lock *l);
+kernel/lock.h:13: function lock_is_free: static inline int lock_is_free(const struct lock *l)
+
+$ package org.acme.events
+org.acme.events: 4 files
+events/src/main/java/org/acme/events/Event.java: 4 declarations
+events/src/main/java/org/acme/events/EventListener.java: 3 declarations
+events/src/main/java/org/acme/events/EventListenerFactory.java: 2 declarations
+events/src/test/java/org/acme/events/MailListenerTest.java: 2 declarations
+imports org.acme.events.mail in 1 file
+
+# Reading a part of a file.
+$ sed -n 4,9p kernel/lock.c
+void lock_take(struct lock *l)
+{
+	while (!lock_is_free(l))
+		;
+	l->owner = 1;
+}
+
+$ sed -n '4,6p;11,14p' kernel/lock.c
+void lock_take(struct lock *l)
+{
+	while (!lock_is_free(l))
+void lock_drop(struct lock *l)
+{
+	l->owner = LOCK_FREE;
+}
+
+$ cat events/src/main/java/org/acme/events/EventListenerFactory.java
+package org.acme.events;
+
+public interface EventListenerFactory {
+    EventListener create(String id);
+}
+
+# Text search.
+$ rg -n lock_take
+kernel/lock.c:3:/* lock_take() waits until the lock is free. */
+kernel/lock.c:4:void lock_take(struct lock *l)
+kernel/lock.h:10:void lock_take(struct lock *l);
+kernel/queue.c:7:	lock_take(&queue_lock);
+kernel/queue.c:18:	.enter = lock_take,
+
+$ rg -n EventListener events/src/test
+events/src/test/java/org/acme/events/MailListenerTest.java:7:        EventListener listener = new MailListener("a@example.com");
+
+$ rg -n -t java 'implements \w+' .
+./events/src/main/java/org/acme/events/mail/MailListener.java:7:public class MailListener implements EventListener {
+./events/src/main/java/org/acme/events/mail/MailListener.java:23:    public static class Factory implements EventListenerFactory {
+
+$ rg -n -w Event --glob '*.kt' .
+./events/src/main/kotlin/org/acme/events/log/LogListener.kt:3:import org.acme.events.Event
+./events/src/main/kotlin/org/acme/events/log/LogListener.kt:7:    override fun onEvent(event: Event) {
+
+$ rg -n 'lock_(take|drop)\(' kernel/queue.c
+7:	lock_take(&queue_lock);
+8:	lock_drop(&queue_lock);
+
+$ rg -n -i EVENTLISTENERFACTORY -g '*.java'
+events/src/main/java/org/acme/events/EventListenerFactory.java:3:public interface EventListenerFactory {
+events/src/main/java/org/acme/events/mail/MailListener.java:5:import org.acme.events.EventListenerFactory;
+events/src/main/java/org/acme/events/mail/MailListener.java:23:    public static class Factory implements EventListenerFactory {
+
+$ rg -l PodRequests
+pkg/pods/pods.go
+pkg/pods/pods_test.go
+
+$ rg -n -A2 'func NewManager'
+pkg/pods/pods.go:21:func NewManager() Manager {
+pkg/pods/pods.go-22-	return &manager{}
+pkg/pods/pods.go-23-}
+
+$ grep -rn LOCK_FREE kernel
+kernel/lock.c:13:	l->owner = LOCK_FREE;
+kernel/lock.h:8:#define LOCK_FREE 0
+kernel/lock.h:15:	return l->owner == LOCK_FREE;
+
+$ find . -name '*Listener*.java'
+./events/src/main/java/org/acme/events/EventListener.java
+./events/src/main/java/org/acme/events/EventListenerFactory.java
+./events/src/main/java/org/acme/events/mail/MailListener.java
+./events/src/test/java/org/acme/events/MailListenerTest.java
+
+# Code by its shape.
+$ code 'class $X implements EventListener' -t java
+events/src/main/java/org/acme/events/mail/MailListener.java:7: public class MailListener implements EventListener {
+
+$ code 'lock_take($X)' kernel
+kernel/lock.c:4: void lock_take(struct lock *l)
+kernel/lock.h:10: void lock_take(struct lock *l);
+kernel/queue.c:7: lock_take(&queue_lock);
+
+$ code -t go 'm.Add($$$)' .
+./pkg/pods/pods_test.go:7: if err := m.Add(&Pod{Name: "a", Requests: 2}); err != nil {

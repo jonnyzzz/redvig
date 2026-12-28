@@ -1,0 +1,43 @@
+{{ define "main" }}
+{{- $trial := index hugo.Data.agent_benchmark.trials 2 }}
+{{- $new := index (where $trial.variants "id" "new") 0 }}
+{{- $series := index hugo.Data.agent_benchmark.series 0 }}
+{{- $large := index hugo.Data.speed.search 3 }}
+{{- $mail := "mailto:poc@redvig.dev?subject=redvig%20investment" }}
+    <section class="pricing-hero investors-hero wrap" aria-labelledby="investors-title">
+      <p class="eyebrow">For investors</p>
+      <h1 id="investors-title">One index for <span class="underlined">many coding agents.</span></h1>
+      <p>redvig is a local code search tool that makes coding agents faster in large repositories. Companies can buy a paid pilot and support today. We are raising to build an index that all agents of a company share.</p>
+      <p><a class="button button-primary" href="{{ $mail }}">Talk to Eugene Petrenko</a></p>
+    </section>
+    <section class="workflows investors wrap" aria-labelledby="why-title">
+      <h2 id="why-title">Why now.</h2>
+      <p class="section-lede">Agents work in parallel, in fresh checkouts, containers, and CI jobs. On one machine, a new worktree already reuses the local index. A fresh CI machine has to build its own. A shared index should remove that work. How much it saves after the download is what we have to measure.</p>
+    </section>
+    <section class="workflows investors wrap" aria-labelledby="works-title">
+      <h2 id="works-title">What works today.</h2>
+      <div class="workflow-grid speed">
+        <article><p class="figure">{{ div (float $large.rg_ms) $large.redvig_ms | math.Round }}×</p><h3>Faster search</h3><p>{{ $large.redvig_ms }} ms to find a name in {{ $large.repository }}, with {{ lang.FormatNumber 0 $large.files }} files. ripgrep needs {{ lang.FormatNumber 0 $large.rg_ms }} ms. In the three smaller repositories that we tested, the gain was 6 to 11 times.</p></article>
+        <article><p class="figure">{{ partial "percent.html" $new.seconds }}</p><h3>Time of an agent, in a small trial</h3><p>Six questions such as “who calls this?”, with the same answers. We also used them to improve redvig.</p></article>
+        <article><p class="figure">{{ partial "percent.html" $series.all.seconds }}</p><h3>Time of an agent, in the stricter test</h3><p>{{ len $series.tasks }} mixed tasks with renames and edits, {{ $series.each }} runs each way. {{ $series.solved.b }} were solved with redvig, and {{ $series.solved.a }} without. The effect on input tokens was not clear.</p></article>
+      </div>
+      <p class="section-lede">All with a built index. Search with redvig {{ hugo.Data.speed.version }}, the agent tests with 0.9.1, Kilo, and Inkling 2 Mini. <a href="{{ "benchmarks/" | relURL }}">Every run, also where redvig did not help</a></p>
+    </section>
+    <section class="workflows investors wrap" aria-labelledby="plan-title">
+      <h2 id="plan-title">From a tool to a service.</h2>
+      <div class="workflow-grid plan-steps">
+        <article><p class="eyebrow">Today</p><h3>Pilots and support</h3><p>Companies can buy a paid pilot on their own code, and then a support contract. They show us which problems are worth money to a team.</p></article>
+        <article><p class="eyebrow">In development</p><h3>Shared index server</h3><p>A team would index each repository once, for all its agents and people. We plan to sell it as a subscription.</p></article>
+        <article><p class="eyebrow">Planned</p><h3>Public index</h3><p>Agents would ask about well-known open-source repositories without cloning or indexing them first. Anyone could try redvig on code they know.</p></article>
+        <article><p class="eyebrow">Always</p><h3>Public benchmarks</h3><p>We publish the tasks, the methods, and every run, also the bad ones. That is how a buyer can trust the numbers.</p></article>
+      </div>
+    </section>
+    <section class="evidence wrap about" aria-labelledby="ask-title">
+      <h2 id="ask-title">What we are raising for.</h2>
+      <div>
+        <p>The shared index server, the public index, more languages, and benchmarks with more agents and models. API credits for public tests help too.</p>
+        <p>redvig is built by Eugene Petrenko: <a href="https://jonnyzzz.com">jonnyzzz.com</a>. The core is <a href="https://github.com/jonnyzzz/redvig">open source</a>, and personal use is free.</p>
+        <p>Write to <a href="{{ $mail }}">poc@redvig.dev</a>. I answer questions about the terms and the plans in person.</p>
+      </div>
+    </section>
+{{ end }}

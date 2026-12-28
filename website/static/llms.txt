@@ -1,6 +1,6 @@
 # redvig
 
-> Code search from an index, for AI coding agents in large Git repositories. One command lists the callers, uses, or implementations of a name, each with the function around it, and says whether text search would find more. It runs in a shell; MCP is optional. Names are matched, not types.
+> Code search from an index, for AI coding agents in large Git repositories. One command lists the likely callers, uses, or implementations of a name, each with the function around it, and says whether text search would find more. A new Git worktree can reuse the matching parts of an existing index of the same repository. It runs in a shell; MCP is optional. Names are matched, not types.
 
 It helps with "who calls X", "what implements X", and "where is X declared" in Java, Kotlin, C, C++, Go, Python, JavaScript, TypeScript, and Rust, and with text search in any language. It helps little in a small repository, or when you know the file already. It does not find declarations that a C macro makes. Installing it needs the permission of your user.
 
@@ -17,7 +17,8 @@ It helps with "who calls X", "what implements X", and "where is X declared" in J
 
 ## For people
 
-- [Paid pilot for companies](https://redvig.dev/#pilot), [investment and API credits](https://redvig.dev/#back): poc@redvig.dev
+- [Paid pilot for companies](https://redvig.dev/#pilot): on their own code, with tuning and support
+- [Plan for investors](https://redvig.dev/investors/), [API credits for public tests](https://redvig.dev/#back): poc@redvig.dev
 - [Eugene Petrenko](https://jonnyzzz.com): builds redvig
 
 ## Optional

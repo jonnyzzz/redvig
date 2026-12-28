@@ -37,6 +37,7 @@ exports_files(["layouts/privacy.html"])
 exports_files([
     "data/agent_benchmark.json",
     "data/hero_cases.toml",
+    "data/speed.toml",
 ])
 
 sh_test(

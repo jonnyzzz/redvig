@@ -50,7 +50,7 @@ if [ -e "$site/install.sh.sig" ] || [ -e "$site/install.ps1.sig" ]; then
   "$redvig" verify-script "$site/install.ps1" >/dev/null || fail 'install.ps1.sig does not verify'
 fi
 
-for page in index.html search/index.html benchmarks/index.html ide/index.html languages/index.html pricing/index.html plugin-testing/index.html privacy/index.html; do
+for page in index.html search/index.html benchmarks/index.html ide/index.html languages/index.html pricing/index.html plugin-testing/index.html privacy/index.html investors/index.html; do
   test -s "$site/$page" || fail "missing page $page"
 done
 test "$(cat "$site/CNAME")" = redvig.dev || fail 'CNAME is not redvig.dev'
@@ -82,7 +82,7 @@ for command in refs def symbols code outline package; do
   grep -qF "<code>$command</code>" "$site/index.html" || fail "index.html does not list $command"
 done
 for text in 'Text and regex' 'Uses and callers' Implementations Declarations 'Code patterns' 'File outlines' Packages; do
-  grep -qF "<li>$text</li>" "$site/index.html" || fail "the first screen does not list: $text"
+  grep -qF "<li>$text</li>" "$site/index.html" || fail "index.html does not list: $text"
 done
 # The languages: what redvig knows, and what is only planned.
 for language in Java Kotlin C C++ Go Python JavaScript TypeScript Rust; do
@@ -95,12 +95,14 @@ for id in plan-personal plan-team plan-enterprise shared-index; do
   grep -qE "id=\"?$id\"?[ >]" "$site/pricing/index.html" || fail "pricing/ has no $id"
 done
 grep -q 'In development' "$site/pricing/index.html" || fail 'pricing/ does not say that the shared index is in development'
+grep -q 'In development' "$site/investors/index.html" && grep -q 'Planned' "$site/investors/index.html" || fail 'investors/ does not say what does not exist yet'
+grep -qF 'mailto:poc@redvig.dev' "$site/investors/index.html" || fail 'investors/ has no contact address'
 grep -qF 'mailto:poc@redvig.dev' "$site/pricing/index.html" || fail 'pricing/ has no contact address'
 
 # The agent runs: rendered on both pages, with the losses and the way to the data.
 for page in index.html benchmarks/index.html; do
   grep -q 'Six questions about large repositories' "$site/$page" || fail "$page does not show the agent runs"
-  grep -qi 'no proven' "$site/$page" || fail "$page does not say where there was no gain"
+  grep -qi 'no clear difference' "$site/$page" || fail "$page does not say where there was no gain"
 done
 grep -q 'benchmarks/agent/results' "$site/benchmarks/index.html" || fail 'the benchmarks page does not link its data'
 grep -q 'NaN\|<no value>\|%!' "$site/benchmarks/index.html" "$site/index.html" && fail 'a number is missing on a page'
@@ -109,8 +111,8 @@ grep -q 'NaN\|<no value>\|%!' "$site/benchmarks/index.html" "$site/index.html" &
 for id in install pilot back about; do
   grep -qE "id=\"?$id\"?[ >]" "$site/index.html" || fail "index.html has no section $id"
 done
-for link in '#install' '#pilot' '#back' /agents.md; do
-  sed -nE '/class="?hero wrap/,/class="?install-band/p' "$site/index.html" | grep -qE "href=\"?$link[\" >]" || fail "the first screen does not link $link"
+for link in '#install' '#pilot' /investors/ /agents.md; do
+  sed -nE '/class="?hero wrap/,/id="?example/p' "$site/index.html" | grep -qE "href=\"?$link[\" >]" || fail "the first screen does not link $link"
 done
 find "$site" -name '*.html' | while read -r file; do
   sed -n '/<footer/,$p' "$file" | grep -qE 'href="?https://jonnyzzz.com/?[" >]' || fail "$file does not link jonnyzzz.com in its footer"

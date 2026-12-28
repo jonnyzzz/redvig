@@ -6,7 +6,9 @@ Usage: bench_test.py REDVIG RIPGREP
 import json
 import sys
 import tempfile
+import tomllib
 import unittest
+from statistics import median
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -70,6 +72,22 @@ class BenchTest(unittest.TestCase):
         readme = (bench.HERE / "README.md").read_text("utf-8")
         data = json.loads((bench.HERE / "results.json").read_text("utf-8"))
         self.assertEqual(bench.render(readme, data), readme, "run bench.py --render results.json")
+
+    def test_homepage_shows_the_warm_results(self):
+        """The table of the homepage has the medians over the random names of warm.json."""
+        warm = json.loads((bench.HERE / "warm.json").read_text("utf-8"))
+        shown = tomllib.loads((bench.HERE.parent.parent / "website/data/speed.toml").read_text("utf-8"))
+        self.assertEqual(warm["redvig"].split("-")[0], shown["version"])
+        for row, repository in zip(shown["search"], warm["repositories"], strict=True):
+            ms = repository["ms"]
+            self.assertEqual((row["repository"].lower(), row["files"]), (repository["name"], repository["files"]))
+            self.assertEqual(shown["names_large" if row["repository"] == "intellij-community" else "names"], len(repository["names"]))
+            self.assertEqual(row["rg_ms"], round(median(ms["word"]["ripgrep"])))
+            self.assertEqual(row["redvig_ms"], round(median(ms["word"]["redvig"])))
+            self.assertEqual(row["refs_ms"], round(median(ms["refs"]["redvig"])))
+            if "grep" in ms:
+                self.assertEqual(row["grep_ms"], round(median(ms["grep"]["grep"])))
+                self.assertEqual(row["redvig_grep_ms"], round(median(ms["grep"]["redvig"])))
 
 
 if __name__ == "__main__":

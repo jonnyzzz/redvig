@@ -31,7 +31,7 @@ class AgentBench(unittest.TestCase):
         load = lambda name: json.loads((HERE / "results" / name).read_text())  # noqa: E731
         cases = tomllib.loads((HERE.parent.parent / "website/data/hero_cases.toml").read_text())["cases"]
         for case in cases:
-            runs = load("trials.json")["trials"][1]["runs"] if case["source"] == "trial" else [
+            runs = load("trials.json")["trials"][2]["runs"] if case["source"] == "trial" else [
                 r for r in load("agents.json")["runs"] if r["agent"] == case["source"]]
             for side, variant in (("without", "none"), ("with", "new")):
                 mine = [r for r in runs if (r["question"], r["variant"]) == (case["key"], variant)]

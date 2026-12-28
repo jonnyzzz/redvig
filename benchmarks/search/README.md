@@ -138,6 +138,19 @@ Apple M5 Max, 18 cores, 128 GB, Darwin 27.2.0, 2026-12-24. redvig 0.3.1-g17350f0
 
 <!-- end of results -->
 
+## Random names, warm
+
+`warm.py` answers another question: how long does an agent wait for one command when the index is there? It takes names
+that the source code declares, from random files with a fixed seed, and compares `redvig rg -nw NAME` with ripgrep and with
+the `grep -rnw` of the system, line by line. It also times names that do not exist, `redvig refs`, and `redvig def`.
+`warm.json` has the medians of three runs for each name; the table on the homepage shows the median over the names.
+
+```sh
+python3 benchmarks/search/warm.py REDVIG RIPGREP warm.json linux=~/bench-repos/linux ...
+```
+
+The tools do not take turns here, and other programs ran on the Mac, so small differences mean nothing.
+
 ## Not measured
 
 - A cold file cache, such as the first search after a restart.

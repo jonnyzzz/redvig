@@ -1,34 +1,39 @@
-# The speed section of the homepage. Measured on 2026-12-27 with the release 0.10.1 on a Mac with Apple silicon, warm index
-# and warm file cache, median of 7 runs (ripgrep 16.0.0: 5), on an otherwise idle machine. ms: whole command.
-# word: the name that both looked for as a whole word; the outputs had the same number of lines.
-version = "0.10.1"
+# The speed section of the homepage, from benchmarks/search/warm.json: medians over random names, warm index and warm file
+# cache, on a Mac with Apple silicon, measured on 2026-12-28. //benchmarks/search:bench_test compares them. ms: whole command.
+# worktree: a new worktree of Kubernetes, one refs of a common name; the first answer, and the next ones. Median of 4.
+version = "0.11.1"
+ripgrep = "16.0.0"
+names = 12
+names_large = 6
 worktree_s = 0.5
 worktree_next_ms = 24
 [[search]]
 repository = "Linux"
 files = 98261
-word = "lockdep_assert_irqs_enabled"
-rg_ms = 561
-redvig_ms = 53
-refs_ms = 56
+grep_ms = 10393
+redvig_grep_ms = 53
+rg_ms = 580
+redvig_ms = 55
+refs_ms = 64
 [[search]]
 repository = "Kubernetes"
 files = 32126
-word = "IsStaticPod"
-rg_ms = 224
+grep_ms = 1713
+redvig_grep_ms = 24
+rg_ms = 221
 redvig_ms = 24
-refs_ms = 27
+refs_ms = 28
 [[search]]
 repository = "Keycloak"
 files = 13692
-word = "UserProvider"
+grep_ms = 880
+redvig_grep_ms = 20
 rg_ms = 110
-redvig_ms = 20
-refs_ms = 29
+redvig_ms = 19
+refs_ms = 24
 [[search]]
 repository = "intellij-community"
 files = 298191
-word = "PsiReferenceContributor"
-rg_ms = 3465
-redvig_ms = 658
-refs_ms = 713
+rg_ms = 3518
+redvig_ms = 31
+refs_ms = 52

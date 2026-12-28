@@ -1154,13 +1154,15 @@
     {
      "id": "none",
      "title": "Without redvig",
-     "seconds_mean": 127,
+     "calls_mean": 17.0,
+     "seconds_mean": 127.1,
      "tokens_mean": 507266
     },
     {
      "id": "old",
      "title": "redvig 0.8.1: 17 tools",
-     "seconds_mean": 139,
+     "calls_mean": 15.3,
+     "seconds_mean": 138.7,
      "tokens_mean": 441293,
      "seconds": {
       "ratio": 1.06,
@@ -1178,7 +1180,8 @@
     {
      "id": "full",
      "title": "New texts, 17 tools",
-     "seconds_mean": 123,
+     "calls_mean": 15.3,
+     "seconds_mean": 122.9,
      "tokens_mean": 462756,
      "seconds": {
       "ratio": 0.93,
@@ -1196,7 +1199,8 @@
     {
      "id": "few",
      "title": "New texts, 7 tools",
-     "seconds_mean": 108,
+     "calls_mean": 13.9,
+     "seconds_mean": 107.8,
      "tokens_mean": 401473,
      "seconds": {
       "ratio": 0.82,
@@ -1349,13 +1353,15 @@
     {
      "id": "none",
      "title": "Without redvig",
-     "seconds_mean": 160,
+     "calls_mean": 16.6,
+     "seconds_mean": 159.9,
      "tokens_mean": 561907
     },
     {
      "id": "few",
      "title": "New texts, 7 tools",
-     "seconds_mean": 106,
+     "calls_mean": 11.7,
+     "seconds_mean": 106.0,
      "tokens_mean": 341992,
      "seconds": {
       "ratio": 0.72,
@@ -1373,7 +1379,8 @@
     {
      "id": "new",
      "title": "The candidate for redvig 0.9.1: new texts, 8 tools, and the function around each use",
-     "seconds_mean": 124,
+     "calls_mean": 12.1,
+     "seconds_mean": 123.7,
      "tokens_mean": 390910,
      "seconds": {
       "ratio": 0.81,
@@ -1490,6 +1497,162 @@
      "new": {
       "seconds": 64.19,
       "input_tokens": 204686
+     }
+    }
+   ]
+  },
+  {
+   "date": "2026-12-27",
+   "runs": 54,
+   "each": 3,
+   "variants": [
+    {
+     "id": "none",
+     "title": "Without redvig",
+     "calls_mean": 16.1,
+     "seconds_mean": 160.5,
+     "tokens_mean": 510856
+    },
+    {
+     "id": "new",
+     "title": "redvig 0.9.1, as released",
+     "calls_mean": 13.1,
+     "seconds_mean": 101.3,
+     "tokens_mean": 355772,
+     "seconds": {
+      "ratio": 0.67,
+      "low": 0.55,
+      "high": 0.81,
+      "noise": false
+     },
+     "input_tokens": {
+      "ratio": 0.69,
+      "low": 0.55,
+      "high": 0.87,
+      "noise": false
+     }
+    },
+    {
+     "id": "short",
+     "title": "Shorter tool descriptions, not released",
+     "calls_mean": 11.9,
+     "seconds_mean": 105.2,
+     "tokens_mean": 358426,
+     "seconds": {
+      "ratio": 0.72,
+      "low": 0.62,
+      "high": 0.83,
+      "noise": false
+     },
+     "input_tokens": {
+      "ratio": 0.74,
+      "low": 0.63,
+      "high": 0.88,
+      "noise": false
+     }
+    }
+   ],
+   "questions": [
+    {
+     "name": "d-listeners",
+     "repository": "keycloak",
+     "text": "Which classes implement <code>EventListenerProvider</code>, also through a superclass?",
+     "none": {
+      "seconds": 222.37,
+      "input_tokens": 744404
+     },
+     "new": {
+      "seconds": 158.31,
+      "input_tokens": 629934
+     },
+     "short": {
+      "seconds": 162.51,
+      "input_tokens": 791336
+     }
+    },
+    {
+     "name": "d-scope",
+     "repository": "keycloak",
+     "text": "Where does production code call <code>removeClientScope</code>?",
+     "none": {
+      "seconds": 106.84,
+      "input_tokens": 311013
+     },
+     "new": {
+      "seconds": 112.34,
+      "input_tokens": 210914
+     },
+     "short": {
+      "seconds": 105.66,
+      "input_tokens": 317612
+     }
+    },
+    {
+     "name": "d-requests",
+     "repository": "kubernetes",
+     "text": "Where does production code call <code>PodRequests</code>?",
+     "none": {
+      "seconds": 123.52,
+      "input_tokens": 307161
+     },
+     "new": {
+      "seconds": 77.5,
+      "input_tokens": 169549
+     },
+     "short": {
+      "seconds": 100.36,
+      "input_tokens": 243189
+     }
+    },
+    {
+     "name": "d-static",
+     "repository": "kubernetes",
+     "text": "Which functions in production code call <code>IsStaticPod</code>?",
+     "none": {
+      "seconds": 113.37,
+      "input_tokens": 423561
+     },
+     "new": {
+      "seconds": 65.62,
+      "input_tokens": 176402
+     },
+     "short": {
+      "seconds": 90.7,
+      "input_tokens": 294721
+     }
+    },
+    {
+     "name": "d-irqs",
+     "repository": "linux",
+     "text": "Which functions of the kernel call <code>lockdep_assert_irqs_enabled</code>?",
+     "none": {
+      "seconds": 196.61,
+      "input_tokens": 1157541
+     },
+     "new": {
+      "seconds": 105.55,
+      "input_tokens": 247585
+     },
+     "short": {
+      "seconds": 99.44,
+      "input_tokens": 284088
+     }
+    },
+    {
+     "name": "d-srcu",
+     "repository": "linux",
+     "text": "Where does the kernel call <code>synchronize_srcu_expedited</code>?",
+     "none": {
+      "seconds": 94.22,
+      "input_tokens": 279092
+     },
+     "new": {
+      "seconds": 64.2,
+      "input_tokens": 254485
+     },
+     "short": {
+      "seconds": 55.98,
+      "input_tokens": 234620
      }
     }
    ]

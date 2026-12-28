@@ -94,33 +94,33 @@ ${markShape(signal)}
   ]);
 
   // The share card shows one measurement. Its numbers come from the data of the website.
-  const data = await readFile(join(__dirname, '..', 'website', 'data', 'search_benchmark.toml'), 'utf8');
-  const linux = data.match(/name = "linux"\nfiles = "(.+)"\nripgrep_ms = (\d+)\nredvig_ms = (\d+)/);
-  const [, files, ripgrep, redvig] = linux;
-  const [, machine] = data.match(/^machine = "(.+)"/m);
-  const [, runs] = data.match(/^runs = (\d+)/m);
-  const times = Math.floor(ripgrep / redvig);
+  const data = await readFile(join(__dirname, '..', 'website', 'data', 'speed.toml'), 'utf8');
+  const [, count, ripgrep, redvig] = data.match(/repository = "intellij-community"\nfiles = (\d+)\n(?:grep_ms = \d+\n)?rg_ms = (\d+)\nredvig_ms = (\d+)/);
+  const [, version] = data.match(/^version = "(.+)"/m);
+  const [, names] = data.match(/^names_large = (\d+)/m);
+  const files = Number(count).toLocaleString('en-US');
+  const times = Math.round(ripgrep / redvig);
   const bar = 1078;
   const font = 'font-family="Inter Tight, system-ui, -apple-system, Helvetica, Arial, sans-serif"';
-  const card = svg(1200, 630, `redvig — ${times}× faster than ripgrep on the Linux kernel`, `  <rect width="1200" height="630" fill="${paper}"/>
+  const card = svg(1200, 630, `redvig — ${times}× faster than ripgrep in intellij-community`, `  <rect width="1200" height="630" fill="${paper}"/>
   <g transform="translate(56 42) scale(.9)">
 ${lockupShape(signal, ink)}
   </g>
   <g fill="${ink}" ${font} font-weight="700">
     <text x="50" y="262" font-size="168" letter-spacing="-8" fill="${signal}">${times}×</text>
-    <text x="336" y="188" font-size="68" letter-spacing="-2.2">faster than ripgrep</text>
-    <text x="336" y="260" font-size="68" letter-spacing="-2.2">on the Linux kernel.</text>
+    <text x="448" y="188" font-size="66" letter-spacing="-2.2">faster than ripgrep</text>
+    <text x="448" y="260" font-size="66" letter-spacing="-2.2">in a huge repository.</text>
   </g>
   <g ${font} font-size="34" font-weight="700" fill="${ink}">
     <text x="61" y="350" fill="${muted}">ripgrep</text>
-    <text x="1139" y="350" text-anchor="end" fill="${muted}">${ripgrep} ms</text>
+    <text x="1139" y="350" text-anchor="end" fill="${muted}">${Number(ripgrep).toLocaleString('en-US')} ms</text>
     <rect x="61" y="366" width="${bar}" height="40" rx="5" fill="${line}"/>
     <text x="61" y="460">redvig</text>
     <text x="1139" y="460" text-anchor="end">${redvig} ms</text>
     <rect x="61" y="476" width="${(bar * redvig / ripgrep).toFixed(1)}" height="40" rx="5" fill="${signal}"/>
   </g>
   <g fill="${muted}" ${font} font-size="22">
-    <text x="61" y="582">Searching ${files} files for text that is not there. Index built, median of ${runs} runs, ${machine}.</text>
+    <text x="61" y="582">Finding a name in the ${files} files of intellij-community. Index built, ${names} names, redvig ${version}, on a Mac.</text>
     <text x="1139" y="78" text-anchor="end" font-size="26" font-weight="700" fill="${ink}">redvig.dev</text>
   </g>`);
   await Promise.all([

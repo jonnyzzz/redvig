@@ -322,6 +322,19 @@ rust_test(
     env = {"REDVIG_BIN": "$(rlocationpath :redvig)"},
 )
 
+# The calls that coding agents make, with their complete answers.
+rust_test(
+    name = "agent_calls_test",
+    size = "small",
+    srcs = ["redvig/tests/agent_calls.rs"],
+    crate_root = "redvig/tests/agent_calls.rs",
+    crate_name = "redvig_agent_calls_test",
+    compile_data = glob(["redvig/tests/agent_calls/*.txt"]),
+    data = [":redvig"],
+    deps = ["@crates//:serde_json", "@rules_rust//rust/runfiles"],
+    env = {"REDVIG_BIN": "$(rlocationpath :redvig)"},
+)
+
 # `redvig ide` screenshots, input, and opening projects, against a socket that answers like the plugin.
 rust_test(
     name = "ide_screen_test",

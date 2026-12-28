@@ -4,7 +4,7 @@
 {{- $s := index $d.series 0 }}
 {{- $before := index $d.series 1 }}
 {{- $release := index (split $s.redvig "-") 0 }}
-{{- $trial := index $d.trials 1 }}
+{{- $trial := index $d.trials 2 }}
 {{- $first := index $d.trials 0 }}
 {{- $new := index (where $trial.variants "id" "new") 0 }}
 {{- $none := index (where $trial.variants "id" "none") 0 }}
@@ -17,9 +17,10 @@
     <section class="workflows results wrap" aria-labelledby="short-title">
       <h2 id="short-title">In short.</h2>
       <div class="workflow-grid">
-        <article><p class="figure">5–10×</p><h3>Faster search for rare text</h3><p>Than {{ $b.baseline }}, once the index is built. A regex without fixed text can be slower. <a href="#commands">The commands</a></p></article>
-        <article><p class="figure">−{{ math.Round (mul 100 (sub 1.0 $new.seconds.ratio)) }}% time, −{{ math.Round (mul 100 (sub 1.0 $new.input_tokens.ratio)) }}% tokens</p><h3>For questions about code</h3><p>An agent with the code of redvig 0.9.1, on six questions such as “who calls this?”. A small trial. <a href="#questions">The trial</a></p></article>
-        <article><p class="figure">{{ partial "percent.html" $s.all.seconds }} time</p><h3>Over 18 mixed tasks, with {{ $release }}</h3><p>Searches, renames, and small changes. As many tasks solved, and no proven gain in tokens. With 0.8.1 there was no proven gain at all. <a href="#tasks">The benchmark</a></p></article>
+        <article><p class="figure">{{ partial "percent.html" $new.seconds }} time, {{ partial "percent.html" $new.input_tokens }} tokens</p><h3>For questions about code</h3><p>An agent with redvig {{ $release }}, on six questions such as “who calls this?”. A small trial. <a href="#questions">The trial</a></p></article>
+        <article><p class="figure">{{ partial "percent.html" $s.all.seconds }} time</p><h3>Over 18 mixed tasks, with {{ $release }}</h3><p>Searches, renames, and small changes. As many tasks solved, and no clear difference in input tokens. With 0.8.1 there was no clear gain in either. <a href="#tasks">The benchmark</a></p></article>
+        <article>{{- $gain := slice }}{{ range hugo.Data.speed.search }}{{ $gain = $gain | append (div (float .rg_ms) .redvig_ms) }}{{ end }}
+        <p class="figure">{{ math.Min $gain | math.Round }}–{{ math.Max $gain | math.Round }}×</p><h3>Faster than ripgrep for a name</h3><p>In four repositories, with redvig {{ hugo.Data.speed.version }} and a built index. A regex without fixed text can be slower. <a href="{{ "/" | relURL }}#speed">The times</a> · <a href="#commands">Other searches</a></p></article>
       </div>
     </section>
     <section class="measured wrap" id="questions" aria-labelledby="questions-title">
@@ -30,10 +31,10 @@
           {{- range slice (dict "t" "Time" "v" $new.seconds) (dict "t" "Input tokens" "v" $new.input_tokens) }}
           <div><dt>{{ .t }}</dt><dd>{{ partial "change.html" .v }}. Likely range: {{ partial "range.html" .v }}.</dd></div>
           {{- end }}
-          <div><dt>Answers</dt><dd>The same in all {{ $trial.runs }} runs.</dd></div>
+          <div><dt>Answers</dt><dd>The same code found in all runs. One run named the same functions with their type.</dd></div>
         </dl>
-        <p>These are averages over all runs, in which each question counts the same. The table shows the middle run of three. By that measure, redvig was slower on two questions and used more tokens on one.</p>
-        <p><strong>Read it with care.</strong> We also used these six questions to improve redvig, so they may flatter it. The <a href="#tasks">18 tasks</a> are the stricter test. We compared the answers with each other, not with a separately made truth. The binary was a build of the code that became 0.9.1.</p>
+        <p>The percentages are geometric means, in which each question counts the same. The table shows the median of three runs, for time and tokens separately. By these medians, redvig was slower on one question, and used fewer input tokens on all six.</p>
+        <p><strong>Read it with care.</strong> We also used these six questions to improve redvig, so they may flatter it. The <a href="#tasks">18 tasks</a> are the stricter test. We only compared the answers with each other. We had no independent answer key. An <a href="#changes">earlier trial</a> of the same questions, with a test build of 0.9.1, showed a smaller gain in time: {{ partial "percent.html" (index (where (index $d.trials 1).variants "id" "new") 0).seconds }}.</p>
         <a href="{{ $repo }}/agent/results/trials.json">All runs and the full questions ↗</a>
       </div>
       {{ partial "trial.html" (dict "trial" $trial "variant" "new") }}
@@ -66,10 +67,10 @@
         {{- $used := 0 }}{{ range $before.tasks }}{{ $used = add $used .used }}{{ end }}
         {{- $now := 0 }}{{ range $s.tasks }}{{ $now = add $now .used }}{{ end }}
         <p>With redvig 0.8.1 the agent had 17 more tools. In {{ sub $before.each $used }} of the {{ $before.each }} runs with it, the agent called none of them, and often it searched again with <code>grep</code> afterwards. So we changed what redvig tells the agent, and tried each version on the same six questions, which are not part of the benchmark.</p>
-        <p>The two trials ran at different times, so compare each row only with the runs without redvig of its own trial. The difference between 7 and 8 tools is within the noise. The answers agreed in both trials, except that two runs of the first wrote function names in another form.</p>
+        <p>The three trials ran at different times, so compare each row only with the runs without redvig of its own trial. In the second and third trial, we found no clear difference between the versions of redvig. The shorter descriptions of the third trial showed no clear advantage, so we kept the released ones. The answers agreed in all trials, except that three runs named the same functions with their type.</p>
         <p>On the 18 tasks, one problem remains. With {{ $release }} the agent called no redvig tool in {{ sub $s.each $now }} of {{ $s.each }} runs. That is what we work on next.</p>
       </div>
-      <div class="scroll" tabindex="0" role="region" aria-label="Results of the two trials">
+      <div class="scroll" tabindex="0" role="region" aria-label="Results of the three trials">
         <table class="data">
           <thead><tr><th scope="col">Compared with no redvig</th><th scope="col">Time</th><th scope="col">Input tokens</th></tr></thead>
           {{- range $i, $t := $d.trials }}
@@ -133,7 +134,7 @@
     <section class="measured wrap" id="index-cost" aria-labelledby="index-title">
       <div>
         <h2 id="index-title">What the index costs.</h2>
-        <p>The numbers above are for a warm tool: the index was there. redvig builds it once for each repository or worktree, and then reads only what changed. The time below comes on top of the first question.</p>
+        <p>The numbers above are for a warm tool: the index was there. redvig builds it once for each repository or worktree, and then reads only what changed. A new worktree reuses the matching parts of an index of the same repository: in Kubernetes, the first <code>redvig refs</code> took {{ hugo.Data.speed.worktree_s }} s and the next ones {{ hugo.Data.speed.worktree_next_ms }} ms, medians of four runs. The table shows how long a build from nothing takes. The time below comes on top of the first question.</p>
       </div>
       <div class="scroll" tabindex="0" role="region" aria-label="Time to build the index">
         <table class="data">
@@ -163,12 +164,12 @@
       <div class="wrap install-layout">
         <div>
           <h2 id="scale-title">What it means for many agents.</h2>
-          <p>A calculation, not a measurement. It takes the average question of the trial above: {{ $none.seconds_mean }} s without redvig, {{ $new.seconds_mean }} s with it. Most input tokens are cached ones, which cost less. It holds for questions like these only: on mixed work we have not proven a saving. The first build of each index is not included.</p>
+          <p>A calculation, not a measurement. It takes the plain average of all runs of the trial above: {{ $none.seconds_mean }} s for a question without redvig, {{ $new.seconds_mean }} s with it. On the 18 tasks, about 96% of the input tokens came from the cache, where they cost less. It holds for questions like these only: on the 18 mixed tasks the gain was smaller. We measured the time of the agent, not that of people. The first build of each index is not included.</p>
         </div>
         <ul class="edition-strip">
-          {{- range slice (dict "who" "One developer" "n" 20 "how" "20 questions a day") (dict "who" "1,000 agents" "n" 20000 "how" "20 questions a day each") }}
+          {{- range slice (dict "who" "One agent" "n" 20 "how" "20 questions a day") (dict "who" "1,000 agents" "n" 20000 "how" "20 questions a day each") }}
           {{- $h := div (mul (float $saved) .n) 3600 }}
-          <li><span><strong>{{ .who }}</strong> {{ .how }}</span><span>{{ if lt $h 1 }}{{ lang.FormatNumber 0 (mul $h 60) }} minutes{{ else }}{{ lang.FormatNumber 0 $h }} hours{{ end }} of waiting and {{ $m := div (mul (float $tokens) .n) 1000000 }}{{ if lt $m 1000 }}{{ lang.FormatNumber 1 $m }} million{{ else }}{{ lang.FormatNumber 1 (div $m 1000) }} billion{{ end }} input tokens less a day</span></li>
+          <li><span><strong>{{ .who }}</strong> {{ .how }}</span><span>{{ if lt $h 1 }}{{ lang.FormatNumber 0 (mul $h 60) }} minutes{{ else }}{{ lang.FormatNumber 0 $h }} hours{{ end }} of agent time and {{ $m := div (mul (float $tokens) .n) 1000000 }}{{ if lt $m 1000 }}{{ lang.FormatNumber 1 $m }} million{{ else }}{{ lang.FormatNumber 1 (div $m 1000) }} billion{{ end }} input tokens less a day</span></li>
           {{- end }}
         </ul>
       </div>

@@ -14,12 +14,12 @@
   <meta property="og:title" content="{{ .Site.Title }} — {{ .Title }}">
   <meta property="og:description" content="{{ .Description }}">
   <meta property="og:url" content="{{ .Permalink }}">
-  {{- $b := hugo.Data.search_benchmark }}
+  {{- $large := index hugo.Data.speed.search 3 }}
   {{- $card := printf "%s?v=%s" ("assets/preview.png" | absURL) (readFile "static/assets/preview.png" | md5 | truncate 10 "") }}
   <meta property="og:image" content="{{ $card }}">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Searching the Linux kernel: {{ $b.baseline }} {{ (index (where $b.repositories "name" "linux") 0).ripgrep_ms }} ms, redvig {{ (index (where $b.repositories "name" "linux") 0).redvig_ms }} ms">
+  <meta property="og:image:alt" content="Finding a name in {{ $large.repository }}: ripgrep {{ lang.FormatNumber 0 $large.rg_ms }} ms, redvig {{ $large.redvig_ms }} ms, with the index built">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="{{ $card }}">
   <link rel="icon" href="{{ "assets/favicon.ico" | relURL }}" sizes="16x16 32x32 48x48">
@@ -39,10 +39,10 @@
     </a>
     <nav aria-label="Main navigation">
       <a href="{{ "benchmarks/" | relURL }}"{{ if eq .RelPermalink ("benchmarks/" | relURL) }} aria-current="page"{{ end }}>Benchmarks</a>
-      <a href="{{ "/#pilot" | relURL }}">Pilot</a>
+      <a href="{{ "/#pilot" | relURL }}">Companies</a>
+      <a href="{{ "investors/" | relURL }}"{{ if eq .RelPermalink ("investors/" | relURL) }} aria-current="page"{{ end }}>Investors</a>
       <a href="{{ "pricing/" | relURL }}"{{ if eq .RelPermalink ("pricing/" | relURL) }} aria-current="page"{{ end }}>Pricing</a>
-      <a href="{{ "/#about" | relURL }}">About</a>
-      <a class="button" href="{{ "/#install" | relURL }}">Get started <span aria-hidden="true">↘</span></a>
+      <a class="button" href="{{ "/#install" | relURL }}"><i>Get&nbsp;started</i><b class="short">Start</b> <span aria-hidden="true">↘</span></a>
     </nav>
   </header>
   <main id="main">
@@ -66,6 +66,7 @@
       <strong>Work with us</strong>
       <a href="{{ "pricing/" | relURL }}">Pricing</a>
       <a href="{{ "/#pilot" | relURL }}">Run a pilot</a>
+      <a href="{{ "investors/" | relURL }}">For investors</a>
       <a href="{{ "/#back" | relURL }}">Back redvig</a>
       <a href="{{ site.Params.coffee }}">Treat me to a coffee</a>
       <a href="{{ site.Params.sponsors }}">Sponsor</a>

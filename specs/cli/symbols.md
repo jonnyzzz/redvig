@@ -365,6 +365,13 @@ variables.
 
 ## Tests
 
+The calls that agents make most, taken from their saved runs, stand with their complete answers in
+`cli/redvig/tests/agent_calls/calls.txt`, for the small repository in `repo.txt` beside it.
+`//cli:agent_calls_test` asks them without the index, with a new index, with a warm one, after a file
+changed, and over MCP. To profile them, repeat each call on the warm index and print the median time:
+
+    ./bazelw test --config=release //cli:agent_calls_test --test_env=REDVIG_PROFILE=20 --test_arg=with_a --test_arg=--nocapture --test_output=all
+
 `//cli:symbols_test` runs the real binary with and without the index: each command; each kind of change on the
 disk; patterns; syntax errors; damaged files; parallel processes; and MCP against the CLI. `//cli:unit_tests` has the
 samples of the languages, and hard input for the parser.

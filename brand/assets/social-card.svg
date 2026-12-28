@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img">
-  <title>redvig — 10× faster than ripgrep on the Linux kernel</title>
+  <title>redvig — 113× faster than ripgrep in intellij-community</title>
   <rect width="1200" height="630" fill="#FBF8F3"/>
   <g transform="translate(56 42) scale(.9)">
   <path fill="#E34A3C" d="M8 30V15a7 7 0 0 1 7-7h24L28 19h-9v11H8Zm48 4v15a7 7 0 0 1-7 7H25l11-11h9V34h11ZM32 23l9 9-9 9-9-9 9-9Z"/>
@@ -13,20 +13,20 @@
   </g>
   </g>
   <g fill="#221F1C" font-family="Inter Tight, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-weight="700">
-    <text x="50" y="262" font-size="168" letter-spacing="-8" fill="#E34A3C">10×</text>
-    <text x="336" y="188" font-size="68" letter-spacing="-2.2">faster than ripgrep</text>
-    <text x="336" y="260" font-size="68" letter-spacing="-2.2">on the Linux kernel.</text>
+    <text x="50" y="262" font-size="168" letter-spacing="-8" fill="#E34A3C">113×</text>
+    <text x="448" y="188" font-size="66" letter-spacing="-2.2">faster than ripgrep</text>
+    <text x="448" y="260" font-size="66" letter-spacing="-2.2">in a huge repository.</text>
   </g>
   <g font-family="Inter Tight, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="34" font-weight="700" fill="#221F1C">
     <text x="61" y="350" fill="#62574F">ripgrep</text>
-    <text x="1139" y="350" text-anchor="end" fill="#62574F">612 ms</text>
+    <text x="1139" y="350" text-anchor="end" fill="#62574F">3,518 ms</text>
     <rect x="61" y="366" width="1078" height="40" rx="5" fill="#DBD2C7"/>
     <text x="61" y="460">redvig</text>
-    <text x="1139" y="460" text-anchor="end">58 ms</text>
-    <rect x="61" y="476" width="102.2" height="40" rx="5" fill="#E34A3C"/>
+    <text x="1139" y="460" text-anchor="end">31 ms</text>
+    <rect x="61" y="476" width="9.5" height="40" rx="5" fill="#E34A3C"/>
   </g>
   <g fill="#62574F" font-family="Inter Tight, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="22">
-    <text x="61" y="582">Searching 98k files for text that is not there. Index built, median of 6 runs, Apple M5 Max.</text>
+    <text x="61" y="582">Finding a name in the 298,191 files of intellij-community. Index built, 6 names, redvig 0.11.1, on a Mac.</text>
     <text x="1139" y="78" text-anchor="end" font-size="26" font-weight="700" fill="#221F1C">redvig.dev</text>
   </g>
 </svg>
