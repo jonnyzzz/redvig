@@ -2,7 +2,7 @@
 {{- $l := hugo.Data.languages }}
     <section class="pricing-hero wrap" aria-labelledby="languages-title">
       <h1 id="languages-title">Languages, and what redvig <span class="underlined">knows</span> of them.</h1>
-      <p>Text search works in every text file. In nine languages redvig also reads the syntax, so your agent can ask for a declaration, its uses, or a shape of code.</p>
+      <p>Text search works in every text file. In {{ len $l.symbols }} languages redvig also reads the syntax, so your agent can ask for a declaration, its uses, or a shape of code.</p>
     </section>
     <section class="commands wrap" aria-labelledby="symbols-title">
       <div>

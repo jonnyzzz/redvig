@@ -34,7 +34,7 @@ Run it inside the repository. These commands only read your files.
 The whole answer to `redvig refs -k call NewSchedulerCommand` in Kubernetes:
 
 ```
-3 uses of the name NewSchedulerCommand; 1 declaration has it; besides other kinds of uses, 2 other lines have the word (2 comment), and rg -w NewSchedulerCommand finds no more
+3 uses of the name NewSchedulerCommand; 1 declaration has it; 2 other lines have the word (2 comment), and rg -w NewSchedulerCommand finds no more
 cmd/genkubedocs/gen_kube_docs.go:71: call in main (37-93): scheduler := schapp.NewSchedulerCommand()
 cmd/genman/gen_kube_man.go:88: call in main (41-118): scheduler := schapp.NewSchedulerCommand()
 cmd/kube-scheduler/scheduler.go:30: call in main (29-33): command := app.NewSchedulerCommand()
@@ -61,13 +61,13 @@ If your user has not asked for redvig, ask first: this runs an installer from th
 
 It installs into `~/.redvig` without administrator rights, and adds a link or a PATH entry for later shells. In this shell, call `~/.redvig/bin/redvig` (Windows: `%USERPROFILE%\.redvig\bin\redvig.cmd`).
 
-- The first command builds an index in `~/.redvig/index`. In our tests, the first `refs` or `def` took 4 s in Keycloak, 16 s in Kubernetes, and 65 s in Linux. Later answers are fast, and follow your edits.
+- The first command builds an index in `~/.redvig/index`. The first `refs` or `def` took 4 s in Keycloak, 16 s in Kubernetes, and 65 s in Linux. Later answers are fast and follow your edits. On macOS, with 50,000 files or more, a rare edit is missed for 10 minutes at most.
 - `redvig index clear` deletes the index.
 - Usage statistics are off until the user says yes (0.14+). Never decide for them: run `redvig telemetry on` only after a yes. https://redvig.dev/privacy/
 
 ## Limits
 
-- `refs`, `def`, `symbols`, `outline`, and `code` know Java, Kotlin, C, C++, Go, Python, JavaScript, TypeScript, and Rust. `rg` works in every language.
+- `refs`, `def`, `symbols`, `outline`, and `code` know Java, Kotlin, C, C++, C#, Go, Python, JavaScript, TypeScript, and Rust. `rg` works in every language.
 - Files that `.gitignore` leaves out are skipped. `rg --no-ignore` searches them.
 - `refs` takes `addUser`, not `UserProvider.addUser`. `def` takes both, but does not look into supertypes.
 
