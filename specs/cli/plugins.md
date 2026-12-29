@@ -15,22 +15,23 @@ plugin that the user has already removed in the agent is no error.
 
 ## What is in it
 
-| | Claude Code | Codex |
-|---|---|---|
-| skill `find-code`: when to use `refs`, `def`, and `rg` | for the MCP tools | for the shell command |
-| MCP server | `~/.redvig/bin/redvig mcp`, the launcher | none |
+One MCP server for both agents: `~/.redvig/bin/redvig mcp`, by its full path. The server tells the model when to use its
+tools, in its `instructions` (`cli/redvig/src/tools/brief.rs`), and both agents pass them on.
 
-- **Codex gets no MCP server**: in our tests it was faster with the command in its shell.
-- **The user's own MCP server named `redvig`** in Claude Code stays. Then the plugin brings only the skill, and redvig says so.
+- **No skill.** Codex 0.180.0 gives the model only the name and path of a skill, not its description. In 14 runs with a skill
+  alone, Codex never called redvig; with the server it did in 12 of 14. In Claude Code the skill made no difference.
+- **No `alwaysLoad`.** Claude Code shows the tools of a server after a search. Showing them at once took more tokens, and
+  the agent used redvig about as often.
 - **No hooks.** A long instruction at the start of each session costs tokens, and a hint did not help in our experiments.
+- **No change of the user's files**, such as `AGENTS.md`. A user can add lines there for the shell command.
+- **The user's own MCP server named `redvig`** stays. The plugin would add nothing, so redvig says so and installs nothing.
 - The launcher always starts the current redvig, so an update of redvig needs no update of the plugin.
   The version of the plugin is raised when its files change.
-
-The texts are in `cli/redvig/plugins/`.
 
 ## Tests without a model
 
 `//cli:agent_plugins_test` installs both plugins with an agent that only writes down its calls, starts the MCP server
-as the plugin names it, and checks that each command named in a skill exists. `//cli:agent_calls_test` holds the calls
+as the plugin names it, and checks that each tool named in its instructions exists. `//cli:agent_calls_test` holds the calls
 that agents really made, with their complete answers. CI runs both on macOS, Linux, and Windows. A new behavior of an
 agent is recorded once, with a small model at low effort, and then becomes a call in that table.
+`benchmarks/plugins` runs the real agents in a container.

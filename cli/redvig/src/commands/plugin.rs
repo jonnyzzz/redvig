@@ -40,8 +40,12 @@ pub type Run<'a> = &'a mut dyn FnMut(&[&str]) -> io::Result<(bool, String)>;
 pub fn install(agent: Agent, home: &Path, run: Run, err: &mut dyn Write) -> i32 {
     let folder = home.join("plugins").join(agent.command());
     // The user's own server of this name would answer beside ours, with the same tools.
-    let own_server = agent == Agent::Claude && matches!(run(&["mcp", "get", "redvig"]), Ok((true, _)));
-    if let Err(e) = write(agent, &folder, !own_server) {
+    if let Ok((true, _)) = run(&["mcp", "get", "redvig"]) {
+        let (title, command) = (agent.title(), agent.command());
+        let _ = writeln!(err, "{title} already has an MCP server named redvig. The plugin has nothing more, so it is not installed.\nTo use the plugin instead: {command} mcp remove redvig, then redvig install {command}");
+        return 0;
+    }
+    if let Err(e) = write(home, &folder) {
         let _ = writeln!(err, "redvig: install {}: cannot write {}: {e}", agent.command(), folder.display());
         return 1;
     }
@@ -53,9 +57,6 @@ pub fn install(agent: Agent, home: &Path, run: Run, err: &mut dyn Write) -> i32 
         }
     }
     let _ = writeln!(err, "The redvig plugin is installed in {}. Start a new session to use it.", agent.title());
-    if own_server {
-        let _ = writeln!(err, "Claude Code already has an MCP server named redvig, so the plugin brings only the skill.\nTo get both from the plugin: claude mcp remove redvig, then redvig install claude");
-    }
     let _ = writeln!(err, "To remove it: redvig uninstall {}", agent.command());
     0
 }
@@ -95,7 +96,7 @@ fn step(agent: Agent, args: &[&str], run: Run, err: &mut dyn Write) -> bool {
     false
 }
 
-fn write(agent: Agent, folder: &Path, server: bool) -> io::Result<()> {
+fn write(home: &Path, folder: &Path) -> io::Result<()> {
     let plugin = folder.join("redvig");
     let put = |path: PathBuf, text: &str| {
         std::fs::create_dir_all(path.parent().expect("a file in the folder"))?;
@@ -110,18 +111,11 @@ fn write(agent: Agent, folder: &Path, server: bool) -> io::Result<()> {
         plugin.join(".claude-plugin/plugin.json"),
         &format!("{{\n  \"name\": \"redvig\",\n  \"version\": \"{PLUGIN_VERSION}\",\n  {about},\n  \"author\": {{\"name\": \"Eugene Petrenko\"}},\n  \"homepage\": \"https://redvig.dev/\",\n  \"repository\": \"https://github.com/jonnyzzz/redvig\"\n}}\n"),
     )?;
-    let skill = if agent == Agent::Claude { include_str!("../../plugins/claude.md") } else { include_str!("../../plugins/codex.md") };
-    put(plugin.join("skills/find-code/SKILL.md"), skill)?;
-    // Codex was faster with the command in its shell than over MCP (benchmarks/agent).
-    let config = plugin.join(".mcp.json");
-    if agent == Agent::Claude && server {
-        // Claude Code replaces the variable, and finds how to start a .cmd file.
-        let launcher = if cfg!(windows) { r"${USERPROFILE}\\.redvig\\bin\\redvig.cmd" } else { "${HOME}/.redvig/bin/redvig" };
-        // alwaysLoad: otherwise Claude Code shows the model no tool of the server until it searches for one.
-        put(config, &format!("{{\"mcpServers\": {{\"redvig\": {{\"type\": \"stdio\", \"command\": \"{launcher}\", \"args\": [\"mcp\"], \"alwaysLoad\": true}}}}}}\n"))?;
-    } else if config.exists() {
-        std::fs::remove_file(config)?;
-    }
+    // The server tells the model when to use its tools (tools/brief.rs). Both agents pass that on. A skill does not
+    // reach the model in Codex: it gets only the name of one.
+    let launcher = home.join("bin").join(if cfg!(windows) { "redvig.cmd" } else { "redvig" });
+    let config = serde_json::json!({ "mcpServers": { "redvig": { "type": "stdio", "command": launcher, "args": ["mcp"] } } });
+    put(plugin.join(".mcp.json"), &format!("{config}\n"))?;
     Ok(())
 }
 
@@ -165,46 +159,37 @@ mod tests {
     }
 
     #[test]
-    fn claude_gets_the_server_and_the_skill() {
-        let home = home("claude");
-        let (code, calls, err) = with(Agent::Claude, &home, &["mcp get"], false);
-        assert_eq!(code, 0, "{err}");
-        let folder = home.join("plugins").join("claude");
-        assert_eq!(calls, ["mcp get redvig".to_string(), format!("plugin marketplace add {}", folder.display()), "plugin install redvig@redvig".into()]);
-        for file in [".claude-plugin/marketplace.json", "redvig/.claude-plugin/plugin.json", "redvig/.mcp.json"] {
-            let text = std::fs::read_to_string(folder.join(file)).unwrap();
-            serde_json::from_str::<serde_json::Value>(&text).unwrap_or_else(|e| panic!("{file}: {e}"));
+    fn both_get_the_server() {
+        for (agent, add, remove) in [(Agent::Claude, "install", "uninstall"), (Agent::Codex, "add", "remove")] {
+            let home = home(agent.command());
+            let folder = home.join("plugins").join(agent.command());
+
+            // Their own server stays, and is not started twice.
+            let (code, calls, err) = with(agent, &home, &[], false);
+            assert_eq!((code, calls), (0, vec!["mcp get redvig".to_string()]));
+            assert!(err.contains("already has an MCP server named redvig"), "{err}");
+            assert!(!folder.exists());
+
+            let (code, calls, err) = with(agent, &home, &["mcp get"], false);
+            assert_eq!(code, 0, "{err}");
+            assert_eq!(calls, ["mcp get redvig".to_string(), format!("plugin marketplace add {}", folder.display()), format!("plugin {add} redvig@redvig")]);
+            for file in [".claude-plugin/marketplace.json", "redvig/.claude-plugin/plugin.json", "redvig/.mcp.json"] {
+                let text = std::fs::read_to_string(folder.join(file)).unwrap();
+                serde_json::from_str::<serde_json::Value>(&text).unwrap_or_else(|e| panic!("{file}: {e}"));
+            }
+
+            // Removed in the agent already: only the marketplace is left.
+            let (code, calls, err) = with(agent, &home, &[&format!("plugin {remove}")], true);
+            assert_eq!((code, calls), (0, vec![format!("plugin {remove} redvig@redvig"), "plugin marketplace remove redvig".into()]), "{err}");
+            assert!(!folder.exists());
+            assert_eq!(with(agent, &home, &[], true).1, Vec::<String>::new());
         }
-        assert!(folder.join("redvig/skills/find-code/SKILL.md").exists());
-
-        // Their own server stays, and is not started twice.
-        let (code, _, err) = with(Agent::Claude, &home, &[], false);
-        assert_eq!(code, 0);
-        assert!(err.contains("already has an MCP server named redvig"), "{err}");
-        assert!(!folder.join("redvig/.mcp.json").exists());
-
-        // Removed in the agent already: only the marketplace is left.
-        let (code, calls, err) = with(Agent::Claude, &home, &["plugin uninstall"], true);
-        assert_eq!((code, calls), (0, vec!["plugin uninstall redvig@redvig".to_string(), "plugin marketplace remove redvig".into()]), "{err}");
-        assert!(!folder.exists());
-        assert_eq!(with(Agent::Claude, &home, &[], true).1, Vec::<String>::new());
-    }
-
-    #[test]
-    fn codex_gets_the_skill_without_the_server() {
-        let home = home("codex");
-        let (code, calls, err) = with(Agent::Codex, &home, &[], false);
-        assert_eq!(code, 0, "{err}");
-        assert_eq!(calls.last().unwrap(), "plugin add redvig@redvig");
-        assert!(!home.join("plugins/codex/redvig/.mcp.json").exists());
-        assert!(std::fs::read_to_string(home.join("plugins/codex/redvig/skills/find-code/SKILL.md")).unwrap().contains("`redvig refs NAME`"));
-        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
     fn a_failure_shows_the_command_and_its_words() {
         let home = home("fail");
-        let (code, _, err) = with(Agent::Codex, &home, &["plugin add"], false);
+        let (code, _, err) = with(Agent::Codex, &home, &["mcp get", "plugin add"], false);
         assert_eq!(code, 1);
         assert!(err.contains("codex plugin add redvig@redvig\nit did not work"), "{err}");
         std::fs::remove_dir_all(home).unwrap();

@@ -1,6 +1,8 @@
 model = "model"
 model_provider = "local"
 model_reasoning_effort = "low"
+# A tool of the OpenAI servers. Other servers refuse the request.
+web_search = "disabled"
 
 [model_providers.local]
 name = "local"

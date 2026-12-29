@@ -57,7 +57,8 @@ def calls(events):
             event = json.loads(line)
         except ValueError:
             continue
-        content = (event.get("message") or {}).get("content")
+        message = event.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
         for part in content if isinstance(content, list) else []:
             if part.get("type") == "tool_use":
                 args = part["input"]
@@ -68,6 +69,12 @@ def calls(events):
         item = event.get("item") or {}
         if event.get("type") == "item.completed" and item.get("type") == "command_execution":
             out.append((item["command"], item.get("aggregated_output", "")))
+        if event.get("type") == "item.completed" and item.get("type") == "mcp_tool_call":
+            args = item.get("arguments") or {}
+            args = json.loads(args) if isinstance(args, str) else args
+            result = item.get("result") or item.get("error") or {}
+            text = "\n".join(p.get("text", "") for p in result.get("content") or []) or str(result.get("message", ""))
+            out.append((" ".join([item["tool"], *map(str, args.get("args", []))]), text))
     return out
 
 

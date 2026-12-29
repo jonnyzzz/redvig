@@ -12,7 +12,7 @@ _CORE_DATA = [
     "VERSION",
     "//distribution:allowed_signers",
     "//intellij:keys/dev.hex",
-] + _GUIDES + glob(["redvig/plugins/*.md"]) + glob(["redvig/src/symbols/languages/*.scm"])
+] + _GUIDES + glob(["redvig/src/symbols/languages/*.scm"])
 
 _CORE_DEPS = [
     "@crates//:ed25519-dalek",
