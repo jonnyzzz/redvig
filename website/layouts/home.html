@@ -142,7 +142,7 @@
       <h2 id="search-title">What your agent gets today.</h2>
       <div class="workflow-grid">
         <article><h3>Commands it already knows</h3><p><code>rg</code>, <code>grep</code>, <code>find</code>, <code>ls</code>, <code>cat</code>, <code>head</code>, <code>tail</code>, <code>sed</code>, <code>wc</code>, and <code>index</code>, in the shell that your agent already uses. <code>rg</code> is an MCP tool too. None of them changes your files.</p></article>
-        <article><h3>Answers that match the disk</h3><p>Each repository gets a memory-mapped index. redvig checks it against the disk before every answer, so a fresh edit is found too.</p></article>
+        <article><h3>Answers that match the disk</h3><p>Each repository gets a memory-mapped index. Before every answer, redvig checks which files have changed, so it finds fresh edits too.</p></article>
         <article><h3>Signed automatic updates</h3><p>redvig updates itself while your agent uses it. It runs only updates that carry our post-quantum hybrid signature.</p></article>
       </div>
       <a class="more" href="{{ "search/" | relURL }}">How search works, and where it gains less ↘</a>
@@ -181,7 +181,7 @@
       <div class="workflow-grid">
         <article><h3>Invest</h3><p>We are raising to build one index for all agents of a company, a public index of open-source code, and wider benchmarks.</p><a class="button" href="{{ "investors/" | relURL }}">Read the plan</a></article>
         <article><h3>Support a test</h3><p>We want to test redvig with models from OpenAI, Anthropic, and others, and on your repositories. That takes funding or API credits. Write to me for the details.</p><a class="button" href="mailto:poc@redvig.dev?subject=redvig%20tests%3A%20support">Ask me about the tests</a></article>
-        <article><h3>Back the public index</h3><p>I want to build a public index of open-source code: agents would ask about a well-known project without cloning it. It needs funding and servers.</p><a class="button" href="mailto:poc@redvig.dev?subject=redvig%20public%20index">Help build the index</a></article>
+        <article><h3>Back the public index</h3><p>I want to build a public index of open-source code: agents would ask about a well-known project without cloning it. It needs funding and computing power.</p><a class="button" href="mailto:poc@redvig.dev?subject=redvig%20public%20index">Help build the index</a></article>
         <article><h3>Bring your open-source project</h3><p>Tell us in a GitHub issue what agents do slowly in your public repository. We want to test on it, and to support your use case.</p><a class="button" href="https://github.com/jonnyzzz/redvig/issues/new?title=Test%20redvig%20on%20our%20project%3A%20&amp;body=Repository%3A%0A%0AWhat%20do%20your%20agents%20do%20slowly%20there%3F%0A%0AWhich%20agent%20and%20model%3F%0A">Open an issue ↗</a></article>
         <article><h3>Treat me to a coffee</h3><p>Does redvig save you time? A coffee or a sponsorship helps too.</p>{{ partial "coffee-buttons.html" . }}</article>
       </div>

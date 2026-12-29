@@ -27,16 +27,29 @@
       <h2 id="plan-title">From a tool to a service.</h2>
       <div class="workflow-grid plan-steps">
         <article><p class="eyebrow">Today</p><h3>Pilots and support</h3><p>Companies can buy a paid pilot on their own code, and then a support contract. They show us which problems are worth money to a team.</p></article>
-        <article><p class="eyebrow">In development</p><h3>Shared index server</h3><p>A team would index each repository once, for all its agents and people. We plan to sell it as a subscription.</p></article>
+        <article><p class="eyebrow">In development</p><h3>Shared index</h3><p>A team would index each repository once, for all its agents and people. We plan to sell it as a subscription.</p></article>
         <article><p class="eyebrow">Planned</p><h3>Public index</h3><p>Agents would ask about well-known open-source repositories without cloning or indexing them first. Anyone could try redvig on code they know.</p></article>
         <article><p class="eyebrow">Always</p><h3>Public benchmarks</h3><p>We publish the tasks, the methods, and every run, also the bad ones. That is how a buyer can trust the numbers.</p></article>
       </div>
     </section>
-    <section class="evidence wrap about" aria-labelledby="ask-title">
+    <section class="workflows investors wrap" id="raising" aria-labelledby="ask-title">
       <h2 id="ask-title">What we are raising for.</h2>
+      <p class="section-lede">Two tracks on one technology: a shared index for companies, and a public index for open source.</p>
+      <h3 class="track">Track 1: one index for the whole company</h3>
+      <p class="section-lede">A solution and a service for enterprises: the code is indexed once, and every person and every agent gets the index. They will have fast answers from the first question, and no laptop, container, or CI machine has to do the same work again. The company controls it in one place. The goal is to save time, tokens, and CPU across the whole company.</p>
+      <div class="workflow-grid plan-steps">
+        <article><h3>Your infrastructure</h3><p>The index will stay in your private cloud or on-premises. It holds the text of your sources, so it belongs where your code is.</p></article>
+        <article><h3>Any model, any agent</h3><p>redvig is a command and an MCP server. It does not depend on the model: local or cloud LLMs, and local or cloud agents.</p></article>
+        <article><h3>Control and access</h3><p>Planned: sign-in with the accounts of the company, and rights per repository. An agent sees only the code that it may read.</p></article>
+        <article><h3>Analytics</h3><p>Planned: which teams and agents use it, what they search for, and how much time it saves. So a company can check the savings itself.</p></article>
+      </div>
+      <h3 class="track">Track 2: the public index for open source</h3>
+      <p class="section-lede">Agents will find symbols and their uses in popular open-source projects without cloning or indexing them. We want these answers to be as fast as from a local index. This track also needs computing power to keep the indexes up to date. If you can help, <a href="mailto:poc@redvig.dev?subject=redvig%20public%20index">write to me</a>.</p>
+      <p class="section-lede">The money also pays for more languages, and for benchmarks with more agents and models. API credits for public tests help too.</p>
+    </section>
+    <section class="evidence wrap about" aria-labelledby="talk-title">
+      <h2 id="talk-title">Talk to me.</h2>
       <div>
-        <p>The shared index server, the public index, more languages, and benchmarks with more agents and models. API credits for public tests help too.</p>
-        <p>The public index needs support of its own: funding, and servers that keep the indexes of well-known repositories up to date. If you can help with either, <a href="mailto:poc@redvig.dev?subject=redvig%20public%20index">write to me</a>.</p>
         <p>redvig is built by Eugene Petrenko: <a href="https://jonnyzzz.com">jonnyzzz.com</a>. The core is <a href="https://github.com/jonnyzzz/redvig">open source</a>, and personal use is free.</p>
         <p>Write to <a href="{{ $mail }}">poc@redvig.dev</a>. I answer questions about the terms and the plans in person.</p>
       </div>
