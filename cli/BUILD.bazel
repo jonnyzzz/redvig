@@ -340,6 +340,18 @@ rust_test(
     env = {"REDVIG_BIN": "$(rlocationpath :redvig)"},
 )
 
+# `redvig install claude|codex` with an agent that only writes down its calls.
+rust_test(
+    name = "agent_plugins_test",
+    size = "small",
+    srcs = ["redvig/tests/agent_plugins.rs"],
+    crate_root = "redvig/tests/agent_plugins.rs",
+    crate_name = "redvig_agent_plugins_test",
+    data = [":redvig"],
+    deps = ["@crates//:serde_json", "@rules_rust//rust/runfiles"],
+    env = {"REDVIG_BIN": "$(rlocationpath :redvig)"},
+)
+
 # `redvig ide` screenshots, input, and opening projects, against a socket that answers like the plugin.
 rust_test(
     name = "ide_screen_test",

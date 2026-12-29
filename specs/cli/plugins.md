@@ -27,3 +27,10 @@ plugin that the user has already removed in the agent is no error.
   The version of the plugin is raised when its files change.
 
 The texts are in `cli/redvig/plugins/`.
+
+## Tests without a model
+
+`//cli:agent_plugins_test` installs both plugins with an agent that only writes down its calls, starts the MCP server
+as the plugin names it, and checks that each command named in a skill exists. `//cli:agent_calls_test` holds the calls
+that agents really made, with their complete answers. CI runs both on macOS, Linux, and Windows. A new behavior of an
+agent is recorded once, with a small model at low effort, and then becomes a call in that table.

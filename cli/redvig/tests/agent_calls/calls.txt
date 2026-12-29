@@ -384,3 +384,31 @@ kernel/lock.h:10: function lock_take: void lock_take(struct lock *l);
 $ refs lock_take kernel/lokc.c
 refs: kernel/lokc.c: No such file or directory
 exit 2
+
+# With the plugin (Claude Code, the smallest model) or six lines in AGENTS.md (Codex, a small model), both at low effort.
+$ refs -k call PodRequests
+2 uses of the name PodRequests; 1 declaration has it; rg -w PodRequests finds no other line
+pkg/pods/pods.go:36: call in manager.Total (33-39): total += PodRequests(pod)
+pkg/pods/pods_test.go:10: call in TestTotal (5-13): if m.Total() != 2 || PodRequests(&Pod{Requests: 3}) != 3 {
+
+$ def queue
+def: no declaration of queue in REPO
+exit 1
+
+$ refs queue_run queue_add queue_ops ops queue_lock
+2 uses of the name queue_add; 1 declaration has it; rg -w queue_add finds no other line
+kernel/queue.c:17: other in ops (16-19): .add = queue_add,
+kernel/queue.c:23: call in queue_run (21-26): queue_add(1);
+1 use of the name queue_ops; 1 declaration has it; rg -w queue_ops finds no other line
+kernel/queue.c:16: type in ops (16-19): static const struct queue_ops ops = {
+1 use of the name ops; 1 declaration has it; rg -w ops finds no other line
+kernel/queue.c:24: other in queue_run (21-26): ops.enter(&queue_lock);
+3 uses of the name queue_lock; 1 declaration has it; rg -w queue_lock finds no other line
+kernel/queue.c:7: other in queue_add (5-9): lock_take(&queue_lock);
+kernel/queue.c:8: other in queue_add (5-9): lock_drop(&queue_lock);
+kernel/queue.c:24: other in queue_run (21-26): ops.enter(&queue_lock);
+refs: no use of queue_run in REPO
+
+$ symbols -k function . kernel/queue.c
+kernel/queue.c:5: function queue_add: static void queue_add(int item)
+kernel/queue.c:21: function queue_run: int queue_run(void)
