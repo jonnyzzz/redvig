@@ -18,7 +18,7 @@ It helps with "who calls X", "what implements X", and "where is X declared" in J
 ## For people
 
 - [Paid pilot for companies](https://redvig.dev/#pilot): on their own code, with tuning and support
-- [Plan for investors](https://redvig.dev/investors/), [API credits for public tests](https://redvig.dev/#back): poc@redvig.dev
+- [Plan for investors](https://redvig.dev/investors/), [support for tests with more models and on your repositories](https://redvig.dev/#back): poc@redvig.dev
 - [Eugene Petrenko](https://jonnyzzz.com): builds redvig
 
 ## Optional
