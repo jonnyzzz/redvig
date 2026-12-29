@@ -90,7 +90,7 @@ for language in Java Kotlin C C++ Go Python JavaScript TypeScript Rust; do
 done
 grep -qF '<li>COBOL</li>' "$site/languages/index.html" && fail 'languages/ says that the syntax of COBOL works'
 grep -q 'Planned next:.*COBOL' "$site/languages/index.html" || fail 'languages/ does not say that COBOL is planned'
-# Pricing: three cards, the server that does not exist yet, and the contact address.
+# Pricing: three cards, the shared index that does not exist yet, and the contact address.
 for id in plan-personal plan-team plan-enterprise shared-index; do
   grep -qE "id=\"?$id\"?[ >]" "$site/pricing/index.html" || fail "pricing/ has no $id"
 done

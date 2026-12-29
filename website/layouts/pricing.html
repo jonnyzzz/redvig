@@ -29,7 +29,7 @@
           <h2 id="plan-team">Shared index</h2>
           <p class="plan-price">Call us</p>
         </div>
-        <p class="plan-lede">A subscription for teams with large repositories: a server indexes them once, for every agent and every person.</p>
+        <p class="plan-lede">A subscription for teams with large repositories: they are indexed once, for every agent and every person.</p>
         <ul class="plan-list">
           <li><strong>In development.</strong> We are looking for the first teams to build it with.</li>
           <li>New checkouts, agents, and CI jobs would start with a finished index.</li>
@@ -66,7 +66,7 @@
         <h2 id="shared-title">1,000 agents, one index.</h2>
         <p>Each agent in a fresh checkout builds the same index again. In an earlier test on a Mac, {{ hugo.Data.search_benchmark.redvig }} took {{ $idea.index_s }} seconds for the text index of intellij-community, a repository with {{ $idea.files }} files. {{ with index (where hugo.Data.agent_benchmark.index.repositories "name" "linux") 0 }}The index of declarations and uses takes longer: {{ .symbols }} seconds for the Linux kernel, on 6 cores.{{ end }}</p>
         <p>A thousand agents spend {{ lang.FormatNumber 0 $all }} seconds of machine time on it. That is {{ div $all 3600 }} hours, for one repository, each time they start fresh.</p>
-        <p>This is arithmetic, not a measurement of the server, which is still in development. The agents work side by side, so each one waits {{ $idea.index_s }} seconds, not {{ div $all 3600 }} hours. Loading the shared index takes time too.</p>
+        <p>This is arithmetic, not a measurement of the shared index, which is still in development. The agents work side by side, so each one waits {{ $idea.index_s }} seconds, not {{ div $all 3600 }} hours. Loading the shared index takes time too.</p>
       </div>
       <dl class="command-list ratios" aria-label="Estimated work for 1,000 fresh builds">
         <div><dt>Without sharing</dt><dd>1,000 × {{ $idea.index_s }} s = {{ div $all 3600 }} hours of machine time</dd></div>
@@ -76,8 +76,8 @@
     <section class="questions wrap" aria-labelledby="questions-title">
       <h2 id="questions-title">Questions about the shared index.</h2>
       <div>
-        <details><summary>Where does the server run?</summary><p>In your private cloud or on your own servers. We agree on it with you.</p></details>
-        <details><summary>What happens to our source code?</summary><p>An index holds the text of your sources, so the server needs the same protection as your Git server. The local index of the free edition stays on your machine. What a command finds goes to your agent, and so to the model provider that you chose.</p></details>
+        <details><summary>Where is the shared index kept?</summary><p>In your private cloud or on-premises. We agree on it with you.</p></details>
+        <details><summary>What happens to our source code?</summary><p>An index holds the text of your sources, so the shared index needs the same protection as your source code. The local index of the free edition stays on your machine. What a command finds goes to your agent, and so to the model provider that you chose.</p></details>
         <details><summary>Which languages?</summary><p>Text search in all of them, and declarations and uses in {{ len hugo.Data.languages.symbols }}. <a href="{{ "languages/" | relURL }}">See the list</a>.</p></details>
         <details><summary>What stays free?</summary><p>Everything that redvig does on your own machine today, for personal use.</p></details>
       </div>
@@ -97,7 +97,7 @@
           <h2 id="funding-title">We’re raising to keep building redvig.</h2>
         </div>
         <div>
-          <p>The money pays for product development: the shared index server, more languages, and more exact answers in large repositories. It also pays for evals with more agents and models, with the failures published as well as the wins.</p>
+          <p>The money pays for product development: the shared index, more languages, and more exact answers in large repositories. It also pays for evals with more agents and models, with the failures published as well as the wins.</p>
           <p>If you invest in developer tools or AI infrastructure, we’d like to talk. If you offer a model, API credits help too: they go straight into <a href="{{ "benchmarks/" | relURL }}#funding">our public tests</a>.</p>
           <a class="button button-primary" href="mailto:poc@redvig.dev?subject=redvig%20funding">Email poc@redvig.dev</a>
         </div>
