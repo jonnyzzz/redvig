@@ -85,7 +85,7 @@ for text in 'Text and regex' 'Uses and callers' Implementations Declarations 'Co
   grep -qF "<li>$text</li>" "$site/index.html" || fail "index.html does not list: $text"
 done
 # The languages: what redvig knows, and what is only planned.
-for language in Java Kotlin C C++ Go Python JavaScript TypeScript Rust; do
+for language in Java Kotlin C C++ 'C#' Go Python JavaScript TypeScript Rust; do
   grep -qF "<li>$language</li>" "$site/languages/index.html" || fail "languages/ does not list $language"
 done
 grep -qF '<li>COBOL</li>' "$site/languages/index.html" && fail 'languages/ says that the syntax of COBOL works'
@@ -159,7 +159,7 @@ test "$(wc -c < "$site/agents.md")" -lt 5000 || fail 'agents.md is too long for 
 for command in $(grep -oE '`redvig [a-z]+' "$site/agents.md" | cut -d' ' -f2 | sort -u); do
   "$redvig" "$command" --help >/dev/null 2>&1 || fail "agents.md names the command $command, which redvig does not have"
 done
-for language in $(grep -oE '<li>[A-Z][A-Za-z+]*</li>' "$site/languages/index.html" | sed 's/<[^>]*>//g' | head -9); do
+for language in $(grep -oE '<li>[A-Z][A-Za-z+#]*</li>' "$site/languages/index.html" | sed 's/<[^>]*>//g' | head -10); do
   grep -qF "$language" "$site/agents.md" || fail "agents.md does not name $language"
 done
 for url in $(grep -ohE 'https://redvig\.dev/[a-z/.0-9]*' "$site/agents.md" "$site/llms.txt" | sed 's/[.)]*$//' | sort -u); do
