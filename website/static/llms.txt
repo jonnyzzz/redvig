@@ -19,6 +19,8 @@ It helps with "who calls X", "what implements X", and "where is X declared" in J
 
 - [Paid pilot for companies](https://redvig.dev/#pilot): on their own code, with tuning and support
 - [Plan for investors](https://redvig.dev/investors/), [support for tests with more models and on your repositories](https://redvig.dev/#back): poc@redvig.dev
+- [Maintainers of public projects](https://github.com/jonnyzzz/redvig/issues): open an issue with the repository and what agents do slowly there
+- [Support for a public index of open-source code](https://redvig.dev/investors/), planned: poc@redvig.dev
 - [Eugene Petrenko](https://jonnyzzz.com): builds redvig
 
 ## Optional
