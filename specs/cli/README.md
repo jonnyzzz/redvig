@@ -30,6 +30,7 @@ are what each command owes.
 | `redvig ide guide [NAME]` | none | the guides by topic; the text of one guide | 0; 2 no such guide | Articles for agents with tested code, also through the MCP tool: [guides.md](../intellij/guides.md) |
 | `redvig ide open [--pid N] [--timeout S] DIR`, `ide windows [--pid N] [--timeout S]`, `ide screenshot [--window ID \| --project P] [--pid N] [--timeout S] [FILE]`, `ide input --window ID [--pid N] [--timeout S] SEQUENCE` | see left | the opened project; the windows; the components of a window and the path of its PNG; how many steps were sent | 0; 1 the IDE could not do it, or the project waits for the user to answer a dialog; 2 usage | Over MCP, `screenshot` returns the image itself: [plugin.md](../intellij/plugin.md#windows-screenshots-input-and-opening-projects) |
 | `redvig install redvig` | none | launcher path and the MCP command line on stderr | 0 | the binary-contract, see [../distribution/binary-contract.md](../distribution/binary-contract.md) §2 |
+| `redvig install claude`, `install codex`, `uninstall claude`, `uninstall codex` | none | what was done, on stderr | 0; 1 the agent is missing or refused; 2 usage | A plugin for the agent: [plugins.md](plugins.md) |
 | `redvig update-run <file>` | internal | nothing on stdout | 0 installed, 3 superseded, 1 failed, 2 skipped | Started by `redvig mcp` as the update supervisor ([../distribution/updates.md](../distribution/updates.md) step 5). Not in the help text |
 | `redvig verify-script <file>` | a script path | the script ID on stdout | 0 valid, 1 invalid, 2 usage | Release tooling. Reads `<file>.sig` and runs the updater's own checks offline: the signature against the built-in keys, the filename, the header, and the script ID ([../distribution/signing.md](../distribution/signing.md)). Never runs the script and never touches the network. |
 
@@ -79,9 +80,8 @@ steps" text. The install scripts print nothing more.
 
 ## `redvig install <x>` — unknown target
 
-Agent registration is a separate explicit command, not part of the install, and it is not in v1: it
-is not in the help text, not in the usage line, and not in the install output. `redvig install <x>`
-for any `x` other than `redvig` — any name, anything — is not an install target: it prints
+`redvig install claude` and `redvig install codex` are separate explicit commands ([plugins.md](plugins.md)): `install
+redvig` never registers redvig with an agent. Any other name is not an install target: redvig prints
 `ERROR: unknown install target: <x>` plus the usage text on stderr and exits `2`. `redvig install`
 with no argument at all is a missing-argument usage error: the usage text on stderr, exit `2`.
 
