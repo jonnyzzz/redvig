@@ -117,7 +117,8 @@ fn write(agent: Agent, folder: &Path, server: bool) -> io::Result<()> {
     if agent == Agent::Claude && server {
         // Claude Code replaces the variable, and finds how to start a .cmd file.
         let launcher = if cfg!(windows) { r"${USERPROFILE}\\.redvig\\bin\\redvig.cmd" } else { "${HOME}/.redvig/bin/redvig" };
-        put(config, &format!("{{\"mcpServers\": {{\"redvig\": {{\"type\": \"stdio\", \"command\": \"{launcher}\", \"args\": [\"mcp\"]}}}}}}\n"))?;
+        // alwaysLoad: otherwise Claude Code shows the model no tool of the server until it searches for one.
+        put(config, &format!("{{\"mcpServers\": {{\"redvig\": {{\"type\": \"stdio\", \"command\": \"{launcher}\", \"args\": [\"mcp\"], \"alwaysLoad\": true}}}}}}\n"))?;
     } else if config.exists() {
         std::fs::remove_file(config)?;
     }

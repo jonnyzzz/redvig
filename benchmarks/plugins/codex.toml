@@ -1,0 +1,8 @@
+model = "model"
+model_provider = "local"
+model_reasoning_effort = "low"
+
+[model_providers.local]
+name = "local"
+base_url = "http://model:8000/v1"
+wire_api = "responses"

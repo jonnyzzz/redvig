@@ -101,6 +101,7 @@ fn claude() {
     );
     let config: Value = serde_json::from_slice(&fs::read(folder.join("redvig/.mcp.json")).unwrap()).unwrap();
     let server = &config["mcpServers"]["redvig"];
+    assert_eq!(server["alwaysLoad"], true);
     // Claude Code puts the values of the variables in.
     let home = user.home.display().to_string();
     let program = server["command"].as_str().unwrap().replace("${HOME}", &home).replace("${USERPROFILE}", &home);
