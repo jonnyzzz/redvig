@@ -384,3 +384,37 @@ kernel/lock.h:10: function lock_take: void lock_take(struct lock *l);
 $ refs lock_take kernel/lokc.c
 refs: kernel/lokc.c: No such file or directory
 exit 2
+
+# A qualified name, as Codex asks: the answer is for its last part.
+$ refs org.acme.events.EventListener --no-tests
+org.acme.events.EventListener: these are the uses of the name EventListener
+6 uses of the name EventListener; 1 declaration has it; 1 in tests left out; 2 other lines have the word (1 string, 1 comment), and rg -w EventListener finds no more
+events/src/main/java/org/acme/events/EventListenerFactory.java:4: type in EventListenerFactory.create: EventListener create(String id);
+events/src/main/java/org/acme/events/mail/MailListener.java:4: import: import org.acme.events.EventListener;
+events/src/main/java/org/acme/events/mail/MailListener.java:7: inherit in MailListener (7-29): public class MailListener implements EventListener {
+events/src/main/java/org/acme/events/mail/MailListener.java:25: type in MailListener.Factory.create (25-27): public EventListener create(String id) {
+events/src/main/kotlin/org/acme/events/log/LogListener.kt:4: import: import org.acme.events.EventListener
+events/src/main/kotlin/org/acme/events/log/LogListener.kt:6: inherit in LogListener (6-10): class LogListener(private val prefix: String) : EventListener {
+events/src/main/java/org/acme/events/mail/MailListener.java:20: string: System.out.println("EventListener sends " + text + " to " + address);
+events/src/main/java/org/acme/events/EventListener.java:3: comment: /** Gets each event. An EventListener must not block. */
+
+$ refs MailListener.onEvent
+MailListener.onEvent: these are the uses of the name onEvent, which 2 other declarations have too
+1 use of the name onEvent; 3 declarations have it, and the syntax does not tell which one is used; rg -w onEvent finds no other line
+events/src/test/java/org/acme/events/MailListenerTest.java:8: call in MailListenerTest.sends (6-9): listener.onEvent(new Event("login"));
+
+$ refs java.util.List
+java.util.List: these are the uses of the name List; no declaration here is java.util.List
+refs: no use of List in REPO
+exit 1
+
+$ refs kernel::lock_take
+kernel::lock_take: these are the uses of the name lock_take; no declaration here is kernel::lock_take
+2 uses of the name lock_take; 2 declarations have it, and the syntax does not tell which one is used; 1 other line has the word (1 comment), and rg -w lock_take finds no more
+kernel/queue.c:7: call in queue_add (5-9): lock_take(&queue_lock);
+kernel/queue.c:18: other in ops (16-19): .enter = lock_take,
+kernel/lock.c:3: comment: /* lock_take() waits until the lock is free. */
+
+$ refs EventListener.java
+refs: EventListener.java looks like a file, and no declaration has this name; give a NAME or FILE:LINE:COL
+exit 2
