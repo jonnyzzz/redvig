@@ -89,7 +89,11 @@ for text in 'Text and regex' 'Uses and callers' Implementations Declarations 'Co
   grep -qF "<li>$text</li>" "$site/index.html" || fail "index.html does not list: $text"
 done
 # The languages: what redvig knows, and what is only planned.
+<<<<<<< HEAD
 for language in Java Kotlin C C++ 'C#' Go Python JavaScript TypeScript Rust; do
+=======
+for language in Java Kotlin C C++ Go Python JavaScript TypeScript Rust C#; do
+>>>>>>> origin/large-repositories
   grep -qF "<li>$language</li>" "$site/languages/index.html" || fail "languages/ does not list $language"
 done
 grep -qF '<li>COBOL</li>' "$site/languages/index.html" && fail 'languages/ says that the syntax of COBOL works'

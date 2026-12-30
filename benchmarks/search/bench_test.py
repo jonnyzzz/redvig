@@ -78,10 +78,12 @@ class BenchTest(unittest.TestCase):
         warm = json.loads((bench.HERE / "warm.json").read_text("utf-8"))
         shown = tomllib.loads((bench.HERE.parent.parent / "website/data/speed.toml").read_text("utf-8"))
         self.assertEqual(warm["redvig"].split("-")[0], shown["version"])
-        for row, repository in zip(shown["search"], warm["repositories"], strict=True):
+        self.assertEqual(len(shown["search"]), len(warm["repositories"]))
+        for repository in warm["repositories"]:
+            row = next(r for r in shown["search"] if r["repository"].lower() == repository["name"])
             ms = repository["ms"]
             self.assertEqual((row["repository"].lower(), row["files"]), (repository["name"], repository["files"]))
-            self.assertEqual(shown["names_large" if row["repository"] == "intellij-community" else "names"], len(repository["names"]))
+            self.assertEqual(shown["names_large" if row["files"] > 150_000 else "names"], len(repository["names"]))
             self.assertEqual(row["rg_ms"], round(median(ms["word"]["ripgrep"])))
             self.assertEqual(row["redvig_ms"], round(median(ms["word"]["redvig"])))
             self.assertEqual(row["refs_ms"], round(median(ms["refs"]["redvig"])))
