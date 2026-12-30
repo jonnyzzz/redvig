@@ -109,6 +109,10 @@ impl Source {
             self.check(&at)?;
             let answer = self.request(&at, to, max, progress).map_err(|e| format!("cannot download {url}: {e}"))?;
             match answer.split_once(' ').unwrap_or((&answer, "")) {
+                // With --retry, curl 8.14 (macOS 27.3) reports success when it stops at --max-filesize.
+                ("200", _) if fs::metadata(to).map_or(0, |m| m.len()) == 0 => {
+                    return Err(format!("cannot download {url}: it is empty, or larger than the {max} bytes expected"));
+                }
                 ("200", _) => return Ok(()),
                 ("301" | "302" | "303" | "307" | "308", next) => at = next.to_string(),
                 _ => return Err(format!("cannot download {url}: unexpected answer {answer}")),

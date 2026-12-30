@@ -15,8 +15,9 @@ pub type Run<'a> = &'a mut dyn FnMut(&[&str]) -> io::Result<(bool, String)>;
 
 pub fn install(home: &Path, run: Run, err: &mut dyn Write) -> i32 {
     let folder = home.join("plugins/codex");
-    // The user's own server of this name would answer beside ours, with the same tools.
-    if let Ok((true, _)) = run(&["mcp", "get", "redvig"]) {
+    // The user's own server of this name would answer beside ours, with the same tools. Codex also names the server
+    // of an installed plugin: with our folder there, it is ours, and is renewed.
+    if !folder.exists() && let Ok((true, _)) = run(&["mcp", "get", "redvig"]) {
         let _ = writeln!(err, "Codex already has an MCP server named redvig. The plugin has nothing more, so it is not installed.\nTo use the plugin instead: codex mcp remove redvig, then redvig install codex");
         return 0;
     }
@@ -149,6 +150,12 @@ mod tests {
             let text = std::fs::read_to_string(folder.join(file)).unwrap();
             serde_json::from_str::<serde_json::Value>(&text).unwrap_or_else(|e| panic!("{file}: {e}"));
         }
+
+        // Again: Codex now knows the server, which is ours.
+        std::fs::remove_file(folder.join("redvig/.mcp.json")).unwrap();
+        let (code, calls, err) = with(&home, &[], false);
+        assert_eq!((code, calls.len()), (0, 2), "{err}");
+        assert!(folder.join("redvig/.mcp.json").exists());
 
         // Removed in Codex already: only the marketplace is left.
         let (code, calls, err) = with(&home, &["plugin remove"], true);

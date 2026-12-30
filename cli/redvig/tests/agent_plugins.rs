@@ -39,14 +39,14 @@ fn script(path: &Path, unix: &str, windows: &str) {
 }
 
 impl User {
-    /// A user with this agent on PATH. The agent knows no MCP server, and does everything else.
+    /// A user with this agent on PATH. As Codex does, it names the server of a plugin once one is added.
     fn with(agent: &str, test: &str) -> User {
         let home = std::env::temp_dir().join(format!("redvig plugin {test} {}", std::process::id()));
         let _ = fs::remove_dir_all(&home);
         script(
             &home.join("tools").join(agent),
-            "#!/bin/sh\necho \"$*\" >> \"$HOME/calls.txt\"\n[ \"$1\" != mcp ]\n",
-            "@echo off\necho %*>>\"%USERPROFILE%\\calls.txt\"\nif \"%1\"==\"mcp\" exit /b 1\nexit /b 0\n",
+            "#!/bin/sh\necho \"$*\" >> \"$HOME/calls.txt\"\n[ \"$1\" != mcp ] || grep -q \"plugin add\" \"$HOME/added.txt\" 2>/dev/null || exit 1\n[ \"$2\" != add ] || echo \"$*\" >> \"$HOME/added.txt\"\n",
+            "@echo off\necho %*>>\"%USERPROFILE%\\calls.txt\"\nif \"%1\"==\"mcp\" if not exist \"%USERPROFILE%\\added.txt\" exit /b 1\nif \"%2\"==\"add\" echo added>\"%USERPROFILE%\\added.txt\"\nexit /b 0\n",
         );
         User { home }
     }
@@ -80,9 +80,10 @@ fn ok(out: &Output) {
 fn installs_and_starts() {
     let user = User::with("codex", "codex");
     let folder = user.home.join(".redvig").join("plugins").join("codex");
-    for _ in 0..2 {
+    for again in [false, true] {
         ok(&user.run(&["install", "codex"]));
-        assert_eq!(user.calls(), ["mcp get redvig".to_string(), format!("plugin marketplace add {}", folder.display()), "plugin add redvig@redvig".into()]);
+        let asked = if again { vec![] } else { vec!["mcp get redvig".to_string()] };
+        assert_eq!(user.calls(), [asked, vec![format!("plugin marketplace add {}", folder.display()), "plugin add redvig@redvig".into()]].concat());
     }
 
     // The launcher that `redvig install redvig` puts there.
