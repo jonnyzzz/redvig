@@ -57,7 +57,7 @@
           <div><dt><code>refs -k inherit</code></dt><dd><strong>What implements or extends it?</strong> At all levels, also through a class between them.</dd></div>
           <div><dt><code>def</code></dt><dd><strong>Where is it declared?</strong> Ask with a name, or with a place in a file: then the imports there decide what comes first.</dd></div>
           <div><dt><code>symbols</code></dt><dd><strong>What is it called?</strong> Declarations by a regex, a glob, or the beginnings of words: <code>--camel UsProv</code> finds <code>UserProvider</code>.</dd></div>
-          <div><dt><code>outline</code></dt><dd><strong>What is in this file?</strong> Its declarations with their lines, so that the agent reads only the part it needs.</dd></div>
+          <div><dt><code>outline</code></dt><dd><strong>What is in this file?</strong> Its declarations with their lines, so that the agent reads only the part it needs. <code>FILE:120</code> shows those around a line.</dd></div>
           <div><dt><code>package</code></dt><dd><strong>What belongs together?</strong> The packages of a repository, the files of one, and what they import.</dd></div>
           <div><dt><code>code</code></dt><dd><strong>Where is code like this?</strong> A shape such as <code>catch ($E) { }</code>, also over several lines.</dd></div>
         </dl>
@@ -170,7 +170,7 @@
         <article><h3>Command line and MCP</h3><p><code>rg</code> and the commands for code are MCP tools too, with the same answers as in a shell. So redvig works with any agent that can use one of the two, and with any model.</p></article>
         <article><h3>It runs on your machine</h3><p>One program and a memory-mapped index in your home directory. There is no server to keep running, no account, and no upload of your code.</p></article>
         <article><h3>Fast worktrees</h3><p>A new Git worktree takes over the matching parts of an index of the same repository. So parallel agents do not wait for a full build each.</p></article>
-        <article><h3>Signed automatic updates</h3><p>redvig updates itself while your agent uses it over MCP. It runs only updates that carry our post-quantum hybrid signature.</p></article>
+        <article><h3>Signed automatic updates</h3><p>redvig updates itself while your agent uses it over MCP. In a shell only, run the installer again. It runs only updates that carry our post-quantum hybrid signature.</p></article>
       </div>
       <a class="more" href="{{ "search/" | relURL }}">How search works, and where it gains less ↘</a>
     </section>

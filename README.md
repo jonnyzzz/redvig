@@ -48,7 +48,7 @@ Run it inside a Git repository. The first command builds the index; later answer
 | What is in this file? | `redvig outline FILE` |
 | Which files are in this package? | `redvig package NAME` |
 | Where is code of this shape? | `redvig code 'kmalloc($SIZE, GFP_ATOMIC)'` |
-| Where is this text or regex? | `redvig rg PATTERN`, with ripgrep's options |
+| Where is this text or regex? | `redvig rg PATTERN`, with most options of ripgrep; others are an error |
 
 redvig has two indexes: one for text, and one for code. The second has what each file declares, and where each name is used: 5.9 million declarations and 23 million uses in Linux.
 
@@ -94,7 +94,8 @@ Medians on a Mac with redvig 0.14.1 and ripgrep 16.0.0. An agent with redvig, ag
 
 - redvig matches names, not types: another declaration of the same name has its uses in the answer too. A compiler or an IDE knows types.
 - In a small repository `grep` does the job without an index.
-- Building the index takes time once: the first `refs` took 4 s in Keycloak and 65 s in Linux.
+- Building the index takes time once: with redvig 0.9.1 on 6 cores in Docker, the first `refs` took 4 s in Keycloak and 65 s in Linux.
+- `redvig mcp` keeps redvig up to date. If your agent calls redvig only in a shell, run the installer again to update.
 
 ## Your own JetBrains IDE
 
@@ -149,7 +150,7 @@ gh api -X POST repos/jonnyzzz/redvig/pages -f build_type=workflow
 gh api -X PUT repos/jonnyzzz/redvig/pages -f cname=redvig.dev
 ```
 
-The [deploy workflow](.github/workflows/pages.yml) runs when website files change on `main` and can also be run manually. Hugo copies [CNAME](website/static/CNAME) into the artifact. The Pages setting controls the domain for Actions deployments.
+The [deploy workflow](.github/workflows/pages.yml) runs when the website, or the code and the tools that it is built with, change on `main` and can also be run manually. Hugo copies [CNAME](website/static/CNAME) into the artifact. The Pages setting controls the domain for Actions deployments.
 
 Configure the domain's public DNS separately, then enable **Enforce HTTPS** in Pages once GitHub issues the certificate.
 
@@ -166,8 +167,8 @@ profile (`[profile.release]` in [cli/Cargo.toml](cli/Cargo.toml)) is `lto = "fat
 #### Test-only seams
 
 Integration tests set `REDVIG_NO_PATH_REGISTRATION` to keep the real user registry out of the
-way. It is a test-only seam, not a supported user flag: the install scripts never set it, and the
-default binary always registers `~/.redvig/bin` on the user PATH.
+way. It is a test-only seam, not a supported user flag: the install scripts never set it. Without it,
+Windows gets `~/.redvig/bin` on the user PATH, and macOS and Linux get a link in a directory of the PATH or a line in the profile.
 
 ## License
 

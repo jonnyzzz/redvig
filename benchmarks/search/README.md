@@ -147,6 +147,16 @@ python3 benchmarks/search/warm.py REDVIG RIPGREP warm.json linux=~/bench-repos/l
 
 The tools do not take turns here, and other programs ran on the Mac, so small differences mean nothing.
 
+## A new worktree, and the index for code
+
+Two more numbers of the website, with redvig 0.14.1 on the same Mac, 2026-12-30:
+
+- **A new worktree of kubernetes.** With an index of the main clone, `git worktree add`, then `redvig refs GetNamespace` in the
+  worktree: 425, 422, 469, and 429 ms. The median of the next five in each: 35, 35, 39, and 37 ms. Each worktree gave
+  the answer of the main clone.
+- **The index for code of linux.** `redvig index status` counts 5,890,494 declarations and 23,257,969 references. The
+  files of that index take 554 MB, next to 1.7 GB for the text.
+
 ## Not measured
 
 - A cold file cache, such as the first search after a restart.
