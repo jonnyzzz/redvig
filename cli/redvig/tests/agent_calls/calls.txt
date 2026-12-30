@@ -27,7 +27,7 @@ $ refs onEvent
 events/src/test/java/org/acme/events/MailListenerTest.java:8: call in MailListenerTest.sends (6-9): listener.onEvent(new Event("login"));
 
 $ refs EventListener --no-tests
-6 uses of the name EventListener; 1 declaration has it; 1 in tests left out; 2 other lines have the word (1 string, 1 comment), and rg -w EventListener finds no more
+6 uses of the name EventListener; 1 declaration has it; 1 in tests left out; 2 other lines have the word (1 string, 1 comment), and rg -w EventListener finds no more in the files that are left
 events/src/main/java/org/acme/events/EventListenerFactory.java:4: type in EventListenerFactory.create: EventListener create(String id);
 events/src/main/java/org/acme/events/mail/MailListener.java:4: import: import org.acme.events.EventListener;
 events/src/main/java/org/acme/events/mail/MailListener.java:7: inherit in MailListener (7-29): public class MailListener implements EventListener {
@@ -265,7 +265,7 @@ $ refs queue_add -k call
 kernel/queue.c:23: call in queue_run (21-26): queue_add(1);
 
 $ refs -k call PodRequests --no-tests
-1 use of the name PodRequests; 1 declaration has it; 1 in tests left out; rg -w PodRequests finds no other line
+1 use of the name PodRequests; 1 declaration has it; 1 in tests left out; rg -w PodRequests finds no other line in the files that are left
 pkg/pods/pods.go:36: call in manager.Total (33-39): total += PodRequests(pod)
 
 $ refs lock_take queue_add kernel/queue.c
@@ -324,11 +324,11 @@ code: lock_drop($X) is not a path; use one call for each pattern
 exit 2
 
 $ refs -k call lock_take --no-tests
-1 use of the name lock_take; 2 declarations have it, and the syntax does not tell which one is used; 1 use of another kind left out (1 other); 1 other line has the word (1 comment), and rg -w lock_take finds no more
+1 use of the name lock_take; 2 declarations have it, and the syntax does not tell which one is used; 1 use of another kind left out (1 other); 1 other line has the word (1 comment), and rg -w lock_take finds no more in the files that are left
 kernel/queue.c:7: call in queue_add (5-9): lock_take(&queue_lock);
 
 $ refs -k inherit EventListener --no-tests
-2 uses of the name EventListener; 1 declaration has it; 1 in tests left out; 4 uses of other kinds left out (2 type, 2 import); 2 other lines have the word (1 string, 1 comment), and rg -w EventListener finds no more
+2 uses of the name EventListener; 1 declaration has it; 1 in tests left out; 4 uses of other kinds left out (2 type, 2 import); 2 other lines have the word (1 string, 1 comment), and rg -w EventListener finds no more in the files that are left
 events/src/main/java/org/acme/events/mail/MailListener.java:7: inherit in MailListener (7-29): public class MailListener implements EventListener {
 events/src/main/kotlin/org/acme/events/log/LogListener.kt:6: inherit in LogListener (6-10): class LogListener(private val prefix: String) : EventListener {
 
@@ -370,11 +370,11 @@ def: no declaration of Missing in REPO
 
 # A glob after the name is for files, as in rg.
 $ refs -k call PodRequests -g '!*_test.go'
-1 use of the name PodRequests; 1 declaration has it; rg -w PodRequests finds no other line
+1 use of the name PodRequests; 1 declaration has it; rg -w PodRequests finds no other line in the files that are left
 pkg/pods/pods.go:36: call in manager.Total (33-39): total += PodRequests(pod)
 
 $ refs EventListener -k inherit --glob '*.kt'
-1 use of the name EventListener; 1 declaration has it; 1 use of another kind left out (1 import); rg -w EventListener finds no other line
+1 use of the name EventListener; 1 declaration has it; 1 use of another kind left out (1 import); rg -w EventListener finds no other line in the files that are left
 events/src/main/kotlin/org/acme/events/log/LogListener.kt:6: inherit in LogListener (6-10): class LogListener(private val prefix: String) : EventListener {
 
 $ def lock_take -g '*.h'
@@ -487,7 +487,7 @@ exit 1
 # A qualified name, as Codex asks: the answer is for its last part.
 $ refs org.acme.events.EventListener --no-tests
 org.acme.events.EventListener: these are the uses of the name EventListener
-6 uses of the name EventListener; 1 declaration has it; 1 in tests left out; 2 other lines have the word (1 string, 1 comment), and rg -w EventListener finds no more
+6 uses of the name EventListener; 1 declaration has it; 1 in tests left out; 2 other lines have the word (1 string, 1 comment), and rg -w EventListener finds no more in the files that are left
 events/src/main/java/org/acme/events/EventListenerFactory.java:4: type in EventListenerFactory.create: EventListener create(String id);
 events/src/main/java/org/acme/events/mail/MailListener.java:4: import: import org.acme.events.EventListener;
 events/src/main/java/org/acme/events/mail/MailListener.java:7: inherit in MailListener (7-29): public class MailListener implements EventListener {
