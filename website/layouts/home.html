@@ -142,11 +142,13 @@
             <h3>Make it a habit of your agent</h3>
             <p class="code-label">Codex and other agents with a shell: add this to AGENTS.md</p>
             <pre class="prompt"><code>{{ replace hugo.Data.agent_benchmark.agent_hint "This repository has an index. For" "For" | strings.TrimSpace }}</code></pre>
+            <p class="code-label">Codex, without a change of AGENTS.md: as a plugin</p>
+            <pre><code>~/.redvig/bin/redvig install codex</code></pre>
             <p class="code-label">Claude Code: over MCP</p>
             <pre><code>claude mcp add --scope user redvig -- ~/.redvig/bin/redvig mcp</code></pre>
             <p class="code-label">Any other MCP client</p>
             <pre><code>~/.redvig/bin/redvig mcp</code></pre>
-            <p>In our <a href="{{ "benchmarks/" | relURL }}#agents">small test</a>, Codex was faster with the command than over MCP. On Windows, use the MCP command that the installer prints.</p>
+            <p>In our <a href="{{ "benchmarks/" | relURL }}#agents">small test</a>, Codex was faster with the lines in AGENTS.md than over MCP, which the plugin uses. <code>redvig uninstall codex</code> removes the plugin. On Windows, use the MCP command that the installer prints.</p>
           </div>
         </div>
       </div>
