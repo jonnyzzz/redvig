@@ -19,9 +19,9 @@ die() { echo "lab: $*" >&2; exit 1; }
 exists() { [ -d "$VMS/$1" ]; }
 guest() { tart exec "$1" /bin/zsh -lc "$2"; }
 
-# boot NAME: starts it without a window, and waits until it takes commands. No directory, clipboard, or sound is shared.
+# boot NAME [OPTION]: starts it without a window, and waits until it takes commands. No clipboard or sound is shared.
 boot() {
-  tart run "$1" --no-graphics --no-audio --no-clipboard >"$logs/$1.log" 2>&1 &
+  tart run "$1" --no-graphics --no-audio --no-clipboard "${@:2}" >"$logs/$1.log" 2>&1 &
   for _ in $(seq 90); do
     if tart exec "$1" /usr/bin/true >/dev/null 2>&1; then return; fi
     kill -0 $! 2>/dev/null || die "$1 did not start: $(tail -3 "$logs/$1.log")"
@@ -52,11 +52,11 @@ experiment() {
   trap 'tart stop "$name" >/dev/null 2>&1 || true; wait; tart delete "$name" >/dev/null 2>&1 || true; rm -rf "$logs"' EXIT
   tart clone "$BASE" "$name"
   tart set "$name" --random-mac
-  boot "$name"
-  guest "$name" 'mkdir -p ~/in ~/out'
-  for file in "$@"; do
-    tar -C "$(dirname "$file")" -cf - "$(basename "$file")" | tart exec -i "$name" /usr/bin/tar -C /Users/admin/in -xf -
-  done
+  # Copies of the files, in a directory that the machine can only read: `tart exec -i` breaks off after some megabytes.
+  mkdir "$logs/in"
+  for file in "$@"; do cp -Rc "$file" "$logs/in/"; done
+  boot "$name" --dir="in:$logs/in:ro"
+  guest "$name" 'mkdir -p ~/out && cp -R "/Volumes/My Shared Files/in" ~/in'
   local status=0
   if [ "$interactive" = yes ]; then
     tart exec -it "$name" /bin/zsh -l || status=$?

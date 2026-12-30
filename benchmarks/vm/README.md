@@ -16,7 +16,7 @@ benchmarks/vm/lab.sh shell                                    # look around in a
   of our benchmarks. [provision.sh](provision.sh) has the list.
 - `run` starts a copy of it, puts the files into `~/in`, and runs the command there. With `-o`, it copies `~/out` back.
   Then it deletes the copy, also after a failure. The exit code is that of the command.
-- No directory of the Mac is shared, and no clipboard. The machine has no keys and no accounts. Do not put any into
+- The machine can read only copies of the files that you name. No other directory of the Mac is shared, and no clipboard. The machine has no keys and no accounts. Do not put any into
   `redvig-lab`: every copy would have them.
 - The machine reaches the network, as the agents need their model. The address of a model of your own goes into the command,
   not into these files.
