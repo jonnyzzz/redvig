@@ -299,6 +299,7 @@ pre { margin: 0; padding: 12px 14px; border-radius: 5px; background: var(--soft)
   .names small.phone { display: block; font-size: 12px; white-space: nowrap; }
   .names :is(th, td) { padding-left: 10px; }
   .names :is(th, td):last-child { padding-right: 10px; }
-  .names tbody th { overflow-wrap: anywhere; }
+  .names tbody th { font-size: 13px; }
+  .names tbody th small { font-size: 12px; }
   .names .gain { font-size: 17px; font-weight: 700; }
 }
