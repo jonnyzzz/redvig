@@ -75,7 +75,8 @@ Each NAME has its own answer. Existing paths after the first name limit all answ
 For one NAME, the other lines that have the word follow: macro, code (such as local variables), not parsed, string,
 comment, text. So the answer has each line that rg -w NAME finds, and says so. With -k, the first line also counts
 the uses of other kinds.
-Names are matched, not types: another declaration of the same name has its uses here too.
+Names are matched, not types: another declaration of the same name has its uses here too. For org.acme.Shop or
+Shop.open, the answer is for the last part of the name, and says how many other declarations have it.
 ";
 pub const PACKAGE_HELP: &str = "\
 Usage: package [-t LANGUAGE] [NAME [DIR]]
@@ -1118,6 +1119,7 @@ pub fn refs(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, Strin
         split_args(cx, args)?
     };
     each_name(names, |arg| {
+        let mut asked = None;
         let (repo, names) = if let Some(form) = form {
             let pattern = Pattern::new(arg, form, false, ignore_case)?;
             if pattern.qualified.is_some() {
@@ -1136,14 +1138,22 @@ pub fn refs(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, Strin
                 return Ok(0);
             }
             let name = arg_name(&target);
-            if parts(&name).len() > 1 {
-                return Err(last_alone(&name));
+            // A use shows no package and no type, so a qualified name is asked for by its last part.
+            let dotted = name.replace("::", ".");
+            match parts(&dotted)[..] {
+                [_] => (repo, Names::One(name)),
+                [.., ""] => return Err(format!("{name}: a name is missing after the last separator")),
+                [.., last] => {
+                    let last = last.to_string();
+                    asked = Some(name);
+                    (repo, Names::One(last))
+                }
+                [] => return Err("a NAME is missing".into()),
             }
-            (repo, Names::One(name))
         };
         files.paths = paths.iter().map(|p| repo.relative(cx, p)).collect::<Answer<_>>()?;
         files.set_globs(cx, &repo.root, &globs)?;
-        uses(cx, io, &repo, names, &files, &wanted, no_tests)
+        uses(cx, io, &repo, (names, asked), &files, &wanted, no_tests)
     })
 }
 
@@ -1174,7 +1184,19 @@ impl LeftOut {
     }
 }
 
-fn uses(cx: &Context, io: &mut Io, repo: &Repository, wanted_names: Names, files: &Files, wanted: &[RefKind], no_tests: bool) -> Answer<i32> {
+/// What the answer for the last part of the qualified name `asked` has, before the answer itself.
+fn by_last(asked: &str, last: &str, (same, all): (usize, usize)) -> String {
+    let head = format!("{asked}: these are the uses of the name {last}");
+    match all - same {
+        _ if same == 0 => format!("{head}; no declaration here is {asked}"),
+        0 => head,
+        1 => format!("{head}, which 1 other declaration has too"),
+        n => format!("{head}, which {n} other declarations have too"),
+    }
+}
+
+/// `asked` is the qualified name, when the name is only its last part.
+fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Names, Option<String>), files: &Files, wanted: &[RefKind], no_tests: bool) -> Answer<i32> {
     let (symbols, (hits, used, declared, hidden, left, known)) = repo.ask(cx, io, |symbols| {
         // The references by the names `found` in one table.
         // `[Old]` in C# is a use of `OldAttribute`.
@@ -1299,6 +1321,13 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, wanted_names: Names, files
         };
         (hits, used, declared, hidden, left, known)
     })?;
+    if let (Names::One(last), Some(asked)) = (&wanted_names, &asked) {
+        let same = declarations(&symbols, asked).len();
+        if same == 0 && declared == 0 && languages::is_source(asked.as_bytes()) {
+            return Err(format!("{asked} looks like a file, and no declaration has this name; give a NAME or FILE:LINE:COL"));
+        }
+        io.out.line(by_last(asked, last, (same, declared)).as_bytes());
+    }
     let what = match &wanted_names {
         Names::One(name) => name,
         Names::All(pattern) => &pattern.text,

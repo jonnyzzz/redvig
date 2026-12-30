@@ -601,7 +601,13 @@ java/shop/store/Store.java:2: type in Store.open: public interface Store { Store
     assert!(repo.same(&["refs", &repo.place("java/shop/model/Item.java", "size")]).starts_with("3 uses of the name size; "));
     assert!(repo.same(&["refs", &repo.place("java/shop/Shop.java", "item)")]).contains("local variable or parameter item"));
     assert_eq!(repo.run(&["refs", "main"]).status.code(), Some(1));
-    assert_eq!(repo.run(&["refs", "Item.size"]).status.code(), Some(2));
+    // A qualified name has the answer of its last part, after a line that says so.
+    let by_last = repo.same(&["refs", "Item.size"]);
+    let (first, rest) = by_last.split_once('\n').unwrap();
+    assert!(first.starts_with("Item.size: these are the uses of the name size"), "{first}");
+    assert_eq!(rest, repo.same(&["refs", "size"]));
+    assert_eq!(repo.run(&["refs", "Shop.java"]).status.code(), Some(2));
+    assert_eq!(repo.run(&["refs", "Item."]).status.code(), Some(2));
     // An empty answer says when only the filter made it empty.
     let nothing = |args: &[&str]| {
         let o = repo.run(args);

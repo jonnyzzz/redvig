@@ -123,6 +123,10 @@ is the pattern of this table. An answer that a glob made empty says how many use
 no package that the syntax shows, so `refs` takes no pattern for qualified names. In C, the qualified name of a
 field has its struct, and no directory; use `-p` for that.
 
+Agents ask `refs org.acme.Shop` and `refs Shop.open` all the same. Then the answer is for the last part, which can show more uses
+but never fewer. A line before it says so, and how many other declarations have that name, or that none here is the
+one asked for, such as a class of a library. `refs Shop.java` stays an error, as no declaration has the name `java`.
+
 `^`, `$`, `\A`, and `\z` are the ends of a name. All forms become one regex, which runs over the table of names. For a glob with a dot, the names that fit its
 last part are taken first. A regex for qualified names looks at each declaration.
 
