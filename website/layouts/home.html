@@ -138,7 +138,7 @@
       <p class="ide-status">For {{ delimit hugo.Data.languages.symbols ", " ", and " }}. redvig reads the syntax, not the types: when several declarations share a name, it says so. In C and C++, a use inside a macro definition is listed as text and marked <code>macro</code>. A declaration that a macro makes is not found.</p>
       <div class="workflow-grid answers">
         <article><h3>It says when it is complete</h3><p>For most names, the first line of <code>refs</code> says whether a text search finds more. Comments, strings, and macros that have the word are listed too. So the agent need not repeat the search.</p></article>
-        <article><h3>Only what you asked for</h3><p>Limit an answer to calls or to implementations, to a directory, a package, or a language, or leave out the tests. Then the first line says how many other uses there are.</p></article>
+        <article><h3>Only what you asked for</h3><p>Limit an answer to a directory, a package, or a language. Or ask only for calls or implementations, or leave out the tests: then the first line also counts what it left out.</p></article>
         <article><h3>Several questions at once</h3><p><code>refs</code> and <code>def</code> take several names in one call, and <code>outline</code> takes several files. That saves the agent a step for each of them.</p></article>
       </div>
       <a class="more" href="{{ "languages/" | relURL }}">All languages, and what works in each ↘</a>
@@ -146,10 +146,11 @@
     <section class="workflows wrap" id="search" aria-labelledby="search-title">
       <h2 id="search-title">What your agent gets today.</h2>
       <div class="workflow-grid">
-        <article><h3>Commands it already knows</h3><p>Fast text and file search with <code>rg</code>, <code>grep</code>, <code>find</code>, <code>ls</code>, <code>cat</code>, <code>head</code>, <code>tail</code>, <code>sed</code>, <code>wc</code>, and <code>index</code>, in the shell that your agent already uses. <code>rg</code> is an MCP tool too. None of them changes your files.</p></article>
+        <article><h3>Commands it already knows</h3><p>Fast text and file search with <code>rg</code>, <code>grep</code>, <code>find</code>, <code>ls</code>, <code>cat</code>, <code>head</code>, <code>tail</code>, <code>sed</code>, and <code>wc</code>, in the shell that your agent already uses. None of them changes your files.</p></article>
         <article><h3>Answers that follow your edits</h3><p>Before every answer, redvig checks which files have changed, and reads only those again. New files count too, before you add them to Git. <a href="{{ "search/" | relURL }}#correct">Two rare gaps</a> are left.</p></article>
-        <article><h3>Command line and MCP</h3><p>The same commands and the same answers, in a shell or as MCP tools. So it works with any agent that can use one of the two, and with any model.</p></article>
+        <article><h3>Command line and MCP</h3><p><code>rg</code> and the commands for code are MCP tools too, with the same answers as in a shell. So redvig works with any agent that can use one of the two, and with any model.</p></article>
         <article><h3>It runs on your machine</h3><p>One program and a memory-mapped index in your home directory. There is no server to keep running, no account, and no upload of your code.</p></article>
+        <article><h3>Fast worktrees</h3><p>A new Git worktree takes over the matching parts of an index of the same repository. So parallel agents do not wait for a full build each.</p></article>
         <article><h3>Signed automatic updates</h3><p>redvig updates itself while your agent uses it over MCP. It runs only updates that carry our post-quantum hybrid signature.</p></article>
       </div>
       <a class="more" href="{{ "search/" | relURL }}">How search works, and where it gains less ↘</a>
