@@ -73,6 +73,18 @@ class BenchTest(unittest.TestCase):
         data = json.loads((bench.HERE / "results.json").read_text("utf-8"))
         self.assertEqual(bench.render(readme, data), readme, "run bench.py --render results.json")
 
+    def test_search_page_shows_the_committed_results(self):
+        data = json.loads((bench.HERE / "results.json").read_text("utf-8"))
+        shown = tomllib.loads((bench.HERE.parent.parent / "website/data/search_benchmark.toml").read_text("utf-8"))
+        self.assertEqual("redvig " + data["redvig"]["version"].split("-")[0], shown["redvig"])
+        self.assertEqual([r["name"] for r in data["repositories"]], [r["name"] for r in shown["repositories"]])
+        for repository, row in zip(data["repositories"], shown["repositories"]):
+            absent = next(q for q in repository["queries"] if q["args"] == ["-n", "zzzznotfound"])
+            self.assertEqual(row["ripgrep_ms"], round(median(absent["ripgrep_ms"])))
+            self.assertEqual(row["redvig_ms"], round(median(absent["redvig_ms"])))
+            build = repository["index"]["build_ms"]
+            self.assertEqual(row["index_s"], round((median(build) if isinstance(build, list) else build) / 1000, 1))
+
     def test_homepage_shows_the_warm_results(self):
         """The table of the homepage has the medians over the random names of warm.json."""
         warm = json.loads((bench.HERE / "warm.json").read_text("utf-8"))

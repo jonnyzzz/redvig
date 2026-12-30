@@ -64,9 +64,9 @@
     <section class="measured wrap" id="shared-index" aria-labelledby="shared-title">
       <div>
         <h2 id="shared-title">1,000 agents, one index.</h2>
-        <p>Each agent in a fresh checkout builds the same index again. In an earlier test on a Mac, {{ hugo.Data.search_benchmark.redvig }} took {{ $idea.index_s }} seconds for the text index of intellij-community, a repository with {{ $idea.files }} files. {{ with index (where hugo.Data.agent_benchmark.index.repositories "name" "linux") 0 }}The index of declarations and uses takes longer: {{ .symbols }} seconds for the Linux kernel, on 6 cores.{{ end }}</p>
-        <p>A thousand agents spend {{ lang.FormatNumber 0 $all }} seconds of machine time on it. That is {{ div $all 3600 }} hours, for one repository, each time they start fresh.</p>
-        <p>This is arithmetic, not a measurement of the shared index, which is still in development. The agents work side by side, so each one waits {{ $idea.index_s }} seconds, not {{ div $all 3600 }} hours. Loading the shared index takes time too.</p>
+        <p>Each agent in a fresh checkout builds the same index again. On a Mac, {{ hugo.Data.search_benchmark.redvig }} took {{ $idea.index_s }} seconds for the text index of intellij-community, a repository with {{ $idea.files }} files. {{ with index (where hugo.Data.agent_benchmark.index.repositories "name" "linux") 0 }}The index of declarations and uses takes longer: {{ .symbols }} seconds for the Linux kernel, on 6 cores.{{ end }}</p>
+        <p>A thousand agents spend {{ lang.FormatNumber 0 $all }} seconds of machine time on it. That is {{ div (float $all) 3600 | printf "%.1f" }} hours, for one repository, each time they start fresh.</p>
+        <p>This is arithmetic, not a measurement of the shared index, which is still in development. The agents work side by side, so each one waits {{ $idea.index_s }} seconds, not {{ div (float $all) 3600 | printf "%.1f" }} hours. Loading the shared index takes time too.</p>
       </div>
       <dl class="command-list ratios" aria-label="Estimated work for 1,000 fresh builds">
         <div><dt>Without sharing</dt><dd>1,000 × {{ $idea.index_s }} s = {{ div $all 3600 }} hours of machine time</dd></div>

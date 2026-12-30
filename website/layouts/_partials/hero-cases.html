@@ -47,7 +47,7 @@
         {{- end }}{{ end }}
       </tbody>
     </table>
-    <p class="case-note">{{ $b.baseline }} and {{ $b.redvig }} on an {{ $b.machine }}, median of {{ $b.runs }} runs with a built index, for text that is not there. An earlier test than the times below.</p>
+    <p class="case-note">{{ $b.baseline }} and {{ $b.redvig }} on an {{ $b.machine }}, median of {{ $b.runs }} runs with a built index, for text that is not there. The two tools took turns, which slows redvig down: in the table below they did not.</p>
   </div>
   <figcaption>Selected cases where redvig helped most; in others it gained less or was slower. A step is a call of a tool, and a shell command that Codex reports twice counts once. Input tokens include cached ones, and the index was built before. <a href="{{ "benchmarks/" | relURL }}">All results</a></figcaption>
 </figure>

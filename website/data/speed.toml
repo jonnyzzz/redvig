@@ -8,8 +8,8 @@ ripgrep = "16.0.0"
 agent = "0.11.1"
 names = 12
 names_large = 6
-worktree_s = 0.5
-worktree_next_ms = 24
+worktree_s = 0.4
+worktree_next_ms = 36
 # What the index of Linux has: redvig index status, at the commit of benchmarks/search.
 linux_declarations = 5890494
 linux_uses = 23257969
