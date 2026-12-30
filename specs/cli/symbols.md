@@ -123,6 +123,10 @@ is the pattern of this table. An answer that a glob made empty says how many use
 no package that the syntax shows, so `refs` takes no pattern for qualified names. In C, the qualified name of a
 field has its struct, and no directory; use `-p` for that.
 
+Agents ask `refs org.acme.Shop` and `refs Shop.open` all the same. Then the answer is for the last part, which can show more uses
+but never fewer. A line before it says so, and how many other declarations have that name, or that none here is the
+one asked for, such as a class of a library. `refs Shop.java` stays an error, as no declaration has the name `java`.
+
 `^`, `$`, `\A`, and `\z` are the ends of a name. All forms become one regex, which runs over the table of names. For a glob with a dot, the names that fit its
 last part are taken first. A regex for qualified names looks at each declaration.
 
@@ -139,6 +143,8 @@ So for one name, `refs` accounts for each line that `rg -w NAME` finds, and its 
   For a pattern the count covers all matching names. For a single name the count of other lines follows even
   when there are none, whenever the search for them ran.
 - With `-k`, only `macro`, `code`, and `not parsed` are shown, since the others cannot be a use. All are counted.
+- With `--no-tests` or `-g`, the sentence is only about the files that these leave: `rg -w NAME finds no other line in the
+  files that are left`.
 - At most 60 of them are shown. Of more than 300, only their number. With more than 5,000 uses, or with `-p` or `-t`, `refs` does
   not look for them, and does not say that the answer is complete.
 - When the syntax shows no use, these lines are the answer, and the exit code is 1.

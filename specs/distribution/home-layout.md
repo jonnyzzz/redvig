@@ -12,6 +12,7 @@ It is not configurable; tests change `HOME` / `USERPROFILE` instead.
 ├── ides/<code>-<build>/             an IDE from `redvig ide download`       written by the binary
 │   └── .lock, .tmp.*/               one download at a time, and its staging
 ├── update/                           update lock, private downloads        written by the binary
+├── plugins/codex/   the plugin for Codex (../cli/plugins.md)  written by the binary
 ├── index/                           repository indexes (../cli/search.md)  written by the binary
 ├── logs/                             update logs                            written by the binary
 ├── ide/<pid>.json, ide/<pid>.sock    port file and socket of a running IDE  written by the IDE plugin

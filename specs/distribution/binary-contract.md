@@ -37,7 +37,7 @@ returns 0 on success and non-zero on failure. In order:
    next-steps text. PATH warnings and the new-terminal notice may also go to stderr.
 
 It never registers redvig with an agent and never touches an IDE. Agent registration is a separate
-explicit command and is not in v1: `redvig install <x>` for any `x` other than `redvig` is not an
+explicit command, `redvig install codex` ([../cli/plugins.md](../cli/plugins.md)). Any other name is not an
 install target — it prints `ERROR: unknown install target: <x>` with the usage text on stderr and
 exits 2. `redvig install` with no argument is a missing-argument usage error.
 

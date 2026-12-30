@@ -45,7 +45,7 @@ The site inherits devrig’s system sans-serif stack and the SF Mono–first sta
 
 The masters are [Aperture](logos/01-aperture.svg) and the [outlined wordmark](logos/wordmark.svg). Run `node brand/build-assets.cjs` from the checkout with `sharp` available to Node to regenerate the lockups, icons, and social card. The text in the editable social SVG uses the system stack. The PNG fixes the appearance for social platforms.
 
-The [website assets](../website/static/assets/) include the deployed logo, favicons, and [icon-only link preview](../website/static/assets/preview.png). Use the social card in this kit when you need a share image with the product name and headline.
+The [website assets](../website/static/assets/) include the deployed logo, favicons, and [link preview](../website/static/assets/preview.png), which is the social card of this kit. Its numbers come from [website/data/speed.toml](../website/data/speed.toml): make it again when they change.
 
 ## Prototype
 

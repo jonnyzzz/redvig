@@ -38,8 +38,8 @@ python3 benchmarks/search/bench.py --redvig bazel-bin/cli/redvig \
 - **Alternated.** The tools take turns, and each goes first in every second run. The tables show the median, the
   fastest, and the slowest run; `results.json` has all of them.
 - **One effect of that order.** A redvig run right after another redvig run is faster than one right after
-  ripgrep, in most rows for keycloak, kubernetes, and linux: 42 against 75 ms for `zzzznotfound` in linux.
-  The median is between the two.
+  ripgrep: 26 against 80 ms for `zzzznotfound` in intellij-community, and 18 against 34 ms in kubernetes. In linux there
+  is no difference. The median is between the two.
 - **Index.** Built 3 times from nothing with `redvig index`, and 3 times by a first query. That query is
   `-n zzzznotfound`, so compare its time with the first row of the repository's table.
 - **Isolated.** Both run with a temporary home directory, which is deleted at the end. Your `~/.redvig` and your
@@ -47,23 +47,18 @@ python3 benchmarks/search/bench.py --redvig bazel-bin/cli/redvig \
 
 ## Results
 
-The committed run used the macOS binary of release 0.3.1 and took 12 minutes, 9 of them for intellij-community.
+The committed run used the macOS binary of release 0.14.1. All four repositories were measured in one run. A download ran
+beside the first three, so they were measured again some hours later, and the second times are the committed ones. The
+ratios of the two runs differ by up to a quarter, except for the list of files in kubernetes: 1.0 with the download, 2.5 without.
 
-The Mac was on mains power and not idle: other builds and a virtual machine ran at the same time. Sampled every 20
-seconds, they used 1 to 8 of the 18 cores, about 3 in the median. The load averages in the table include the
-benchmark itself.
-
-Three earlier complete runs, with release 0.2.1, on battery and with more other work, are not shown because they
-were disturbed: half of the median times were over 1.4 times as long, and one was 5 times as long. All output was
-equal in them too. The ratios also moved, for `zzzznotfound` in intellij-community from 4.5 to 6.0. Read a ratio as
-a rough size, not as a constant.
+The Mac was on mains power and not idle: an IDE and other programs ran at the same time. The load averages in the table
+include the benchmark itself. Read a ratio as a rough size, not as a constant.
 
 What the tables show:
 
 - redvig gains most when the text is rare or absent, and less when most files match.
-- A regex without fixed text to look up in the index gains little in keycloak and linux, and is slower than ripgrep
-  in kubernetes. In intellij-community it takes half the time.
-- Listing files is slower than ripgrep in intellij-community.
+- A regex without fixed text to look up in the index gains little in keycloak and linux, and takes twice as long as
+  ripgrep in kubernetes. In intellij-community it takes a third of the time.
 - The first query without an index takes longer than ripgrep takes for the same query, since it builds the index.
 
 linux has 13 pairs of files whose names differ only in case. The file system of this Mac keeps one file of each
@@ -71,70 +66,70 @@ pair, so both tools searched 13 files fewer than the commit has.
 
 <!-- results: written by bench.py --render -->
 
-Apple M5 Max, 18 cores, 128 GB, Darwin 27.2.0, 2026-12-24. redvig 0.3.1-g17350f037d85, ripgrep 16.0.0 (rev 669cb4c755). 6 runs of each query and tool. Times are in milliseconds: the median, and in parentheses the fastest and the slowest run.
+Apple M5 Max, 18 cores, 128 GB, Darwin 27.2.0, 2026-12-30. redvig 0.14.1-g2d9144e08157, ripgrep 16.0.0 (rev 669cb4c755). 6 runs of each query and tool. Times are in milliseconds: the median, and in parentheses the fastest and the slowest run.
 
 | Repository | Files | Size, MB | Queries with equal output | Index size, MB | Index build | First query, without an index | Load average before, after |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| keycloak | 13,532 | 127 | 43 of 43 | 98 | 239 (238–264) | 235 (233–298) | 6.35, 8.82 |
-| kubernetes | 31,819 | 290 | 43 of 43 | 306 | 397 (396–399) | 398 (396–400) | 8.82, 12.01 |
-| linux | 98,142 | 1,701 | 43 of 43 | 1,808 | 883 (863–915) | 897 (896–900) | 12.01, 25.46 |
-| intellij-community | 295,422 | 1,090 | 43 of 43 | 1,015 | 7,221 (6,409–7,242) | 6,927 (6,862–7,042) | 25.46, 16.22 |
+| keycloak | 13,532 | 127 | 43 of 43 | 98 | 209 (207–226) | 212 (204–212) | 6.22, 7.51 |
+| kubernetes | 31,819 | 290 | 43 of 43 | 306 | 447 (444–453) | 446 (445–455) | 7.51, 12.7 |
+| linux | 98,142 | 1,701 | 43 of 43 | 1,808 | 1,072 (1,013–1,455) | 1,022 (995–1,661) | 12.7, 15.37 |
+| intellij-community | 295,422 | 1,090 | 43 of 43 | 1,015 | 6,782 (6,452–6,812) | 6,567 (6,527–6,814) | 16.65, 11.38 |
 
 ### keycloak
 
 | Query | Arguments | Lines | ripgrep | redvig | ripgrep / redvig |
 |---|---|--:|--:|--:|--:|
-| no match | `-n zzzznotfound` | 0 | 126 (117–129) | 16 (13–20) | 8.0 |
-| identifier | `-n EXPORT_SYMBOL_GPL` | 0 | 127 (120–129) | 16 (12–20) | 8.0 |
-| regex | `-n \bstruct\s+mutex\b` | 0 | 126 (117–132) | 18 (14–22) | 7.1 |
-| ignore case | `-n -i deadlock` | 34 | 126 (118–129) | 16 (13–20) | 7.7 |
-| common word | `-n TODO` | 360 | 126 (118–128) | 18 (14–21) | 7.1 |
-| very common word, file names | `-l return` | 8,093 | 180 (171–183) | 105 (101–109) | 1.7 |
-| very common word, lines | `-n return` | 62,287 | 127 (120–131) | 27 (23–30) | 4.8 |
-| regex without fixed text | `-n \b[a-z]{3}[0-9]{7}\b` | 0 | 140 (134–141) | 130 (125–138) | 1.1 |
-| list of files | `--files` | 13,532 | 35 (32–36) | 15 (14–15) | 2.4 |
+| no match | `-n zzzznotfound` | 0 | 140 (134–150) | 15 (11–20) | 9.5 |
+| identifier | `-n EXPORT_SYMBOL_GPL` | 0 | 142 (133–142) | 15 (10–19) | 9.4 |
+| regex | `-n \bstruct\s+mutex\b` | 0 | 141 (134–142) | 17 (12–21) | 8.5 |
+| ignore case | `-n -i deadlock` | 34 | 145 (138–152) | 16 (12–20) | 9.3 |
+| common word | `-n TODO` | 360 | 142 (134–145) | 17 (13–21) | 8.5 |
+| very common word, file names | `-l return` | 8,093 | 204 (196–206) | 103 (100–108) | 2.0 |
+| very common word, lines | `-n return` | 62,287 | 144 (137–146) | 25 (21–29) | 5.8 |
+| regex without fixed text | `-n \b[a-z]{3}[0-9]{7}\b` | 0 | 162 (156–167) | 126 (119–130) | 1.3 |
+| list of files | `--files` | 13,532 | 38 (35–40) | 13 (12–14) | 2.8 |
 
 ### kubernetes
 
 | Query | Arguments | Lines | ripgrep | redvig | ripgrep / redvig |
 |---|---|--:|--:|--:|--:|
-| no match | `-n zzzznotfound` | 0 | 253 (242–257) | 26 (19–33) | 9.8 |
-| identifier | `-n EXPORT_SYMBOL_GPL` | 0 | 248 (236–252) | 26 (19–34) | 9.6 |
-| regex | `-n \bstruct\s+mutex\b` | 0 | 251 (238–253) | 36 (29–44) | 7.0 |
-| ignore case | `-n -i deadlock` | 287 | 251 (239–253) | 30 (23–37) | 8.3 |
-| common word | `-n TODO` | 7,516 | 249 (235–255) | 37 (29–44) | 6.8 |
-| very common word, file names | `-l return` | 14,647 | 340 (324–342) | 183 (174–189) | 1.9 |
-| very common word, lines | `-n return` | 404,782 | 258 (247–263) | 71 (63–77) | 3.7 |
-| regex without fixed text | `-n \b[a-z]{3}[0-9]{7}\b` | 51 | 275 (263–280) | 606 (579–630) | 0.5 |
-| list of files | `--files` | 31,819 | 52 (50–53) | 24 (23–28) | 2.1 |
+| no match | `-n zzzznotfound` | 0 | 306 (290–318) | 26 (18–34) | 11.8 |
+| identifier | `-n EXPORT_SYMBOL_GPL` | 0 | 301 (284–309) | 25 (18–34) | 11.8 |
+| regex | `-n \bstruct\s+mutex\b` | 0 | 296 (284–301) | 33 (27–42) | 9.1 |
+| ignore case | `-n -i deadlock` | 287 | 302 (287–306) | 29 (22–38) | 10.3 |
+| common word | `-n TODO` | 7,516 | 296 (279–311) | 36 (26–44) | 8.3 |
+| very common word, file names | `-l return` | 14,647 | 409 (395–413) | 185 (179–201) | 2.2 |
+| very common word, lines | `-n return` | 404,782 | 313 (295–315) | 67 (60–76) | 4.6 |
+| regex without fixed text | `-n \b[a-z]{3}[0-9]{7}\b` | 51 | 332 (320–341) | 677 (584–695) | 0.5 |
+| list of files | `--files` | 31,819 | 60 (57–62) | 24 (23–26) | 2.5 |
 
 ### linux
 
 | Query | Arguments | Lines | ripgrep | redvig | ripgrep / redvig |
 |---|---|--:|--:|--:|--:|
-| no match | `-n zzzznotfound` | 0 | 612 (589–618) | 58 (42–75) | 10.5 |
-| identifier | `-n EXPORT_SYMBOL_GPL` | 21,387 | 612 (587–629) | 75 (54–89) | 8.2 |
-| regex | `-n \bstruct\s+mutex\b` | 5,524 | 624 (595–628) | 172 (138–186) | 3.6 |
-| ignore case | `-n -i deadlock` | 2,469 | 619 (598–631) | 69 (51–90) | 9.0 |
-| common word | `-n TODO` | 6,464 | 643 (609–652) | 83 (56–89) | 7.8 |
-| very common word, file names | `-l return` | 48,333 | 994 (948–1,079) | 705 (597–765) | 1.4 |
-| very common word, lines | `-n return` | 1,342,874 | 640 (613–704) | 204 (167–222) | 3.1 |
-| regex without fixed text | `-n \b[a-z]{3}[0-9]{7}\b` | 19 | 761 (740–770) | 615 (596–685) | 1.2 |
-| list of files | `--files` | 98,142 | 68 (67–69) | 53 (52–55) | 1.3 |
+| no match | `-n zzzznotfound` | 0 | 702 (679–883) | 23 (22–24) | 30.6 |
+| identifier | `-n EXPORT_SYMBOL_GPL` | 21,387 | 682 (678–685) | 35 (34–36) | 19.7 |
+| regex | `-n \bstruct\s+mutex\b` | 5,524 | 693 (688–700) | 137 (131–147) | 5.0 |
+| ignore case | `-n -i deadlock` | 2,469 | 690 (682–714) | 33 (32–143) | 20.7 |
+| common word | `-n TODO` | 6,464 | 684 (679–713) | 36 (35–37) | 18.9 |
+| very common word, file names | `-l return` | 48,333 | 1,038 (1,009–1,098) | 575 (563–576) | 1.8 |
+| very common word, lines | `-n return` | 1,342,874 | 766 (755–866) | 158 (149–260) | 4.8 |
+| regex without fixed text | `-n \b[a-z]{3}[0-9]{7}\b` | 19 | 856 (836–858) | 593 (577–614) | 1.4 |
+| list of files | `--files` | 98,142 | 73 (70–77) | 36 (35–38) | 2.0 |
 
 ### intellij-community
 
 | Query | Arguments | Lines | ripgrep | redvig | ripgrep / redvig |
 |---|---|--:|--:|--:|--:|
-| no match | `-n zzzznotfound` | 0 | 4,129 (4,093–4,197) | 804 (719–866) | 5.1 |
-| identifier | `-n EXPORT_SYMBOL_GPL` | 0 | 4,183 (4,114–4,247) | 769 (708–832) | 5.4 |
-| regex | `-n \bstruct\s+mutex\b` | 0 | 4,065 (4,034–4,133) | 903 (782–1,060) | 4.5 |
-| ignore case | `-n -i deadlock` | 568 | 4,089 (4,031–4,104) | 877 (750–932) | 4.7 |
-| common word | `-n TODO` | 8,294 | 4,032 (3,899–4,127) | 899 (777–1,005) | 4.5 |
-| very common word, file names | `-l return` | 89,356 | 4,596 (4,491–4,659) | 1,836 (1,763–1,950) | 2.5 |
-| very common word, lines | `-n return` | 706,771 | 4,109 (4,064–4,154) | 1,043 (849–1,245) | 3.9 |
-| regex without fixed text | `-n \b[a-z]{3}[0-9]{7}\b` | 0 | 4,220 (4,074–4,245) | 2,063 (1,929–2,238) | 2.0 |
-| list of files | `--files` | 295,422 | 580 (536–722) | 881 (815–969) | 0.7 |
+| no match | `-n zzzznotfound` | 0 | 4,340 (4,258–4,575) | 51 (25–93) | 85.7 |
+| identifier | `-n EXPORT_SYMBOL_GPL` | 0 | 4,135 (3,874–4,366) | 47 (25–72) | 87.4 |
+| regex | `-n \bstruct\s+mutex\b` | 0 | 4,159 (3,746–4,303) | 154 (59–279) | 27.0 |
+| ignore case | `-n -i deadlock` | 568 | 4,134 (4,108–4,185) | 155 (41–409) | 26.7 |
+| common word | `-n TODO` | 8,294 | 4,152 (4,074–4,165) | 156 (65–249) | 26.5 |
+| very common word, file names | `-l return` | 89,356 | 4,776 (4,747–4,812) | 1,103 (1,034–1,174) | 4.3 |
+| very common word, lines | `-n return` | 706,771 | 4,180 (4,148–4,238) | 308 (173–452) | 13.6 |
+| regex without fixed text | `-n \b[a-z]{3}[0-9]{7}\b` | 0 | 4,310 (4,222–4,983) | 1,432 (1,118–1,938) | 3.0 |
+| list of files | `--files` | 295,422 | 616 (608–648) | 67 (62–205) | 9.2 |
 
 <!-- end of results -->
 
@@ -143,6 +138,7 @@ Apple M5 Max, 18 cores, 128 GB, Darwin 27.2.0, 2026-12-24. redvig 0.3.1-g17350f0
 `warm.py` answers another question: how long does an agent wait for one command when the index is there? It takes names
 that the source code declares, from random files with a fixed seed, and compares `redvig rg -nw NAME` with ripgrep and with
 the `grep -rnw` of the system, line by line. It also times names that do not exist, `redvig refs`, and `redvig def`.
+The slow `grep` ran in three repositories only. Repositories with more than 150,000 files get half of the names.
 `warm.json` has the medians of three runs for each name; the table on the homepage shows the median over the names.
 
 ```sh
@@ -150,6 +146,16 @@ python3 benchmarks/search/warm.py REDVIG RIPGREP warm.json linux=~/bench-repos/l
 ```
 
 The tools do not take turns here, and other programs ran on the Mac, so small differences mean nothing.
+
+## A new worktree, and the index for code
+
+Two more numbers of the website, with redvig 0.14.1 on the same Mac, 2026-12-30:
+
+- **A new worktree of kubernetes.** With an index of the main clone, `git worktree add`, then `redvig refs GetNamespace` in the
+  worktree: 425, 422, 469, and 429 ms. The median of the next five in each: 35, 35, 39, and 37 ms. Each worktree gave
+  the answer of the main clone.
+- **The index for code of linux.** `redvig index status` counts 5,890,494 declarations and 23,257,969 references. The
+  files of that index take 554 MB, next to 1.7 GB for the text.
 
 ## Not measured
 

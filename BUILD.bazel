@@ -21,6 +21,9 @@ exports_files([
     "NOTICE",
 ])
 
+# //website:site_test compares it with the site.
+exports_files(["README.md"])
+
 # //cli:telemetry_end_to_end compares the event in it with the one that redvig sends.
 exports_files(["specs/cli/telemetry.md"])
 

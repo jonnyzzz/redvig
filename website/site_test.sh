@@ -2,7 +2,7 @@
 # Checks the built site: the pages, the Pages custom domain, the shared assets, the font licenses,
 # and the served install scripts — byte-identical to the render outputs (with the embedded script
 # IDs recomputing).
-# Usage: site_test.sh SITE_DIR INSTALLGEN REDVIG RENDERED_SH RENDERED_PS LICENSE_FILE...
+# Usage: site_test.sh SITE_DIR INSTALLGEN REDVIG RENDERED_SH RENDERED_PS README SPEED_TOML LICENSE_FILE...
 set -eu
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -15,17 +15,21 @@ redvig=$1
 shift
 rendered_sh=
 rendered_ps=
+readme=
+speed=
 remaining=
 for arg in "$@"; do
   case "$(basename -- "$arg")" in
     install.sh) rendered_sh="$arg" ;;
     install.ps1) rendered_ps="$arg" ;;
+    README.md) readme="$arg" ;;
+    speed.toml) speed="$arg" ;;
     *) remaining="$remaining${remaining:+ }$arg" ;;
   esac
 done
-for v in rendered_sh rendered_ps; do
+for v in rendered_sh rendered_ps readme speed; do
   eval "x=\$$v"
-  [ -n "$x" ] || fail "missing rendered script arg: $v"
+  [ -n "$x" ] || fail "missing arg: $v"
 done
 # The trailing args ($licenses) drive the font-license check.
 # shellcheck disable=SC2086
@@ -165,6 +169,44 @@ done
 for url in $(grep -ohE 'https://redvig\.dev/[a-z/.0-9]*' "$site/agents.md" "$site/llms.txt" | sed 's/[.)]*$//' | sort -u); do
   path="$site/${url#https://redvig.dev/}"
   test -s "$path" || test -s "$path/index.html" || fail "a page for agents links $url, which does not exist"
+done
+
+# README.md says the same as the site: the message, the install commands, the languages, and the measurements.
+for text in 'Faster coding agents in large repositories.' 'https://redvig.dev/)' \
+    'curl -fsSL https://redvig.dev/install.sh | sh' 'irm https://redvig.dev/install.ps1 | iex' \
+    'website/static/assets/preview.png' "redvig $(sed -n 's/^version = "\(.*\)"/\1/p' "$speed") and ripgrep $(sed -n 's/^ripgrep = "\(.*\)"/\1/p' "$speed")"; do
+  grep -qF -- "$text" "$readme" || fail "README.md does not have: $text"
+done
+for language in $(grep -oE '<li>[A-Z][A-Za-z+#]*</li>' "$site/languages/index.html" | sed 's/<[^>]*>//g' | head -10); do
+  grep -qF "$language" "$readme" || fail "README.md does not name $language"
+done
+for command in refs def symbols code outline package rg; do
+  grep -qF "\`redvig $command " "$readme" || fail "README.md does not show redvig $command"
+done
+awk -F' = ' '
+  function thousands(n) { return n < 1000 ? n : int(n / 1000) "," sprintf("%03d", n % 1000) }
+  $1 == "repository" || $1 == "title" { gsub(/"/, "", $2); name = $2 }
+  $1 == "files" { files = thousands($2) }
+  $1 == "rg_ms" { rg = thousands($2) }
+  $1 == "redvig_ms" { own = thousands($2) }
+  $1 == "refs_ms" { print "| " name " | " files " | " rg " ms | " own " ms | " thousands($2) " ms |" }
+' "$speed" | while read -r row; do
+  grep -qF -- "$row" "$readme" || fail "README.md does not have the measurement: $row"
+done
+for percent in $(grep -oE '<dt>[^<]*% time</dt>' "$site/index.html" | sed 's/<[^>]*>//g; s/ time//'); do
+  grep -qF -- "**$percent time" "$readme" || fail "README.md does not have the result of the homepage: $percent time"
+done
+for url in $(grep -ohE 'https://redvig\.dev/[a-z/.0-9]*' "$readme" | sed 's/[.)]*$//' | sort -u); do
+  path="$site/${url#https://redvig.dev/}"
+  test -s "$path" || test -s "$path/index.html" || fail "README.md links $url, which does not exist"
+done
+
+# The link preview: a large picture with its text, on every page.
+for page in $(cd "$site" && find . -name index.html); do
+  for name in 'property="\{0,1\}og:title' 'property="\{0,1\}og:description' 'name="\{0,1\}twitter:card"\{0,1\} content="\{0,1\}summary_large_image' \
+      'property="\{0,1\}og:image"\{0,1\} content="\{0,1\}https://redvig.dev/assets/preview.png'; do
+    grep -q "$name" "$site/$page" || fail "$page has no link preview: $name"
+  done
 done
 
 # A page asks no other site for anything until the reader follows a link.
