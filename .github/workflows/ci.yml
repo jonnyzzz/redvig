@@ -49,6 +49,11 @@ jobs:
           bazelisk-cache: true
           disk-cache: ${{ github.workflow }}
           repository-cache: true
+      - name: Use the remote cache
+        shell: bash
+        env:
+          BUILDFETCH_TOKEN: ${{ secrets.BUILDFETCH_TOKEN }}
+        run: tools/remote_cache.sh
       - name: Build and test everything
         run: ./bazelw test --config=ci //...
 
@@ -66,6 +71,11 @@ jobs:
           bazelisk-cache: true
           disk-cache: macos-on-linux
           repository-cache: true
+      - name: Use the remote cache
+        shell: bash
+        env:
+          BUILDFETCH_TOKEN: ${{ secrets.BUILDFETCH_TOKEN }}
+        run: tools/remote_cache.sh
       - name: Build the binary
         run: |
           ./bazelw build //cli:redvig --config=ci --config=release --platforms=//platforms:macos_aarch64_zig \
@@ -141,6 +151,11 @@ jobs:
           bazelisk-cache: true
           disk-cache: cli-${{ matrix.triple }}
           repository-cache: true
+      - name: Use the remote cache
+        shell: bash
+        env:
+          BUILDFETCH_TOKEN: ${{ secrets.BUILDFETCH_TOKEN }}
+        run: tools/remote_cache.sh
       - name: Ensure shellcheck (Linux legs)
         if: runner.os == 'Linux'
         run: |
@@ -231,6 +246,11 @@ jobs:
           bazelisk-cache: true
           disk-cache: cli-docker-${{ matrix.runner }}
           repository-cache: true
+      - name: Use the remote cache
+        shell: bash
+        env:
+          BUILDFETCH_TOKEN: ${{ secrets.BUILDFETCH_TOKEN }}
+        run: tools/remote_cache.sh
       - name: Run the Docker lanes
         run: ./bazelw test --config=ci --config=ci-docker //cli:docker_static_check //cli:docker_install //dist/install:docker_lanes
       - name: Upload test logs on failure
