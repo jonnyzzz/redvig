@@ -4,7 +4,7 @@
 
 **Faster coding agents in large repositories.** Website: **[redvig.dev](https://redvig.dev/)**
 
-[![redvig: faster coding agents in large repositories. Finding a name in intellij-community takes ripgrep 3,518 ms, and redvig 31 ms](website/static/assets/preview.png)](https://redvig.dev/)
+[![redvig: faster coding agents in large repositories. Finding a name in intellij-community takes ripgrep 3,612 ms, and redvig 26 ms](website/static/assets/preview.png)](https://redvig.dev/)
 
 redvig indexes the text, declarations, and uses in your Git repository. Then your agent finds the likely callers of a function with one command, and sees the matching lines. It is a command-line tool and an MCP server, for the agent and the model that you already have. It runs on your machine and needs no IDE and no account.
 
@@ -36,7 +36,7 @@ claude mcp add --scope user redvig -- ~/.redvig/bin/redvig mcp
 
 ## What it answers
 
-Run it inside a Git repository. The first command builds the index; later answers follow your edits.
+Run it inside a Git repository. The first search builds the index for text, and the first question about code builds the one for code. Later answers follow your edits.
 
 | Question | Command |
 |---|---|
@@ -48,7 +48,9 @@ Run it inside a Git repository. The first command builds the index; later answer
 | What is in this file? | `redvig outline FILE` |
 | Which files are in this package? | `redvig package NAME` |
 | Where is code of this shape? | `redvig code 'kmalloc($SIZE, GFP_ATOMIC)'` |
-| Where is this text or regex? | `redvig rg PATTERN`, with ripgrep's options |
+| Where is this text or regex? | `redvig rg PATTERN`, with most options of ripgrep; others are an error |
+
+redvig has two indexes: one for text, and one for code. The second has what each file declares, and where each name is used: 5.9 million declarations and 23 million uses in Linux.
 
 Text search works in any language. The commands for declarations and uses know Java, Kotlin, C, C++, C#, Go, Python, JavaScript, TypeScript, and Rust.
 
@@ -63,16 +65,25 @@ cmd/kube-scheduler/scheduler.go:30: call in main (29-33): command := app.NewSche
 
 ## What we measured
 
-Finding a name in the whole repository, with the index built and the files in memory:
+Finding a name in the whole repository, with the index built and the files in memory. The first two times are for the same text search. `redvig refs` also says what each use is, and which function it is in:
 
-| Repository | Files | ripgrep | redvig |
-|---|---|---|---|
-| Linux | 98,261 | 580 ms | 55 ms |
-| Kubernetes | 32,126 | 221 ms | 24 ms |
-| Keycloak | 13,692 | 110 ms | 19 ms |
-| intellij-community | 298,191 | 3,518 ms | 31 ms |
+| Repository | Files | ripgrep | redvig | `redvig refs` |
+|---|---|---|---|---|
+| Chromium | 526,658 | 6,036 ms | 40 ms | 138 ms |
+| intellij-community | 298,191 | 3,612 ms | 26 ms | 50 ms |
+| LLVM | 196,222 | 1,195 ms | 30 ms | 119 ms |
+| Kotlin | 121,936 | 921 ms | 29 ms | 56 ms |
+| Linux | 98,261 | 568 ms | 25 ms | 26 ms |
+| OpenJDK | 72,406 | 547 ms | 29 ms | 29 ms |
+| .NET runtime | 57,928 | 390 ms | 24 ms | 84 ms |
+| Elasticsearch | 54,466 | 490 ms | 25 ms | 29 ms |
+| Kubernetes | 32,126 | 223 ms | 19 ms | 23 ms |
+| Gradle | 28,491 | 318 ms | 22 ms | 26 ms |
+| VS Code | 21,772 | 165 ms | 18 ms | 25 ms |
+| ThingsBoard | 14,264 | 116 ms | 14 ms | 14 ms |
+| Keycloak | 13,692 | 111 ms | 13 ms | 16 ms |
 
-Medians on a Mac with redvig 0.11.1 and ripgrep 16.0.0. An agent with redvig, against the same agent without it:
+Medians on a Mac with redvig 0.14.1 and ripgrep 16.0.0. An agent with redvig, against the same agent without it:
 
 - **−56% time, −32% input tokens** on six questions such as "who calls this?" (Kilo with Qwen4, redvig 0.11.1). This shows where redvig helps most, and we used these questions to improve it.
 - **−9% time** on 18 mixed tasks with renames and edits, our stricter test (Kilo with Inkling 2 Mini, redvig 0.9.1).
@@ -82,8 +93,10 @@ Medians on a Mac with redvig 0.11.1 and ripgrep 16.0.0. An agent with redvig, ag
 ## Limits
 
 - redvig matches names, not types: another declaration of the same name has its uses in the answer too. A compiler or an IDE knows types.
+- Source files over 2 MB are only in the text search.
 - In a small repository `grep` does the job without an index.
-- Building the index takes time once: the first `refs` took 4 s in Keycloak and 65 s in Linux.
+- Building the index takes time once: with redvig 0.9.1 on 6 cores in Docker, the first `refs` took 4 s in Keycloak and 65 s in Linux.
+- `redvig mcp` keeps redvig up to date. If your agent calls redvig only in a shell, run the installer again to update.
 
 ## Your own JetBrains IDE
 
@@ -138,7 +151,7 @@ gh api -X POST repos/jonnyzzz/redvig/pages -f build_type=workflow
 gh api -X PUT repos/jonnyzzz/redvig/pages -f cname=redvig.dev
 ```
 
-The [deploy workflow](.github/workflows/pages.yml) runs when website files change on `main` and can also be run manually. Hugo copies [CNAME](website/static/CNAME) into the artifact. The Pages setting controls the domain for Actions deployments.
+The [deploy workflow](.github/workflows/pages.yml) runs when the website, or the code and the tools that it is built with, change on `main` and can also be run manually. Hugo copies [CNAME](website/static/CNAME) into the artifact. The Pages setting controls the domain for Actions deployments.
 
 Configure the domain's public DNS separately, then enable **Enforce HTTPS** in Pages once GitHub issues the certificate.
 
@@ -155,8 +168,8 @@ profile (`[profile.release]` in [cli/Cargo.toml](cli/Cargo.toml)) is `lto = "fat
 #### Test-only seams
 
 Integration tests set `REDVIG_NO_PATH_REGISTRATION` to keep the real user registry out of the
-way. It is a test-only seam, not a supported user flag: the install scripts never set it, and the
-default binary always registers `~/.redvig/bin` on the user PATH.
+way. It is a test-only seam, not a supported user flag: the install scripts never set it. Without it,
+Windows gets `~/.redvig/bin` on the user PATH, and macOS and Linux get a link in a directory of the PATH or a line in the profile.
 
 ## License
 
