@@ -110,9 +110,9 @@ jobs:
             bin: bazel-bin/cli/redvig
             build: ./bazelw build //cli:redvig --config=ci --config=release --platforms=//platforms:linux_aarch64_musl
             test: ./bazelw test --config=ci --config=ci-linux //...
-          # The self-hosted Mac (github.com/jonnyzzz/github-runner-mac): every job runs
-          # in a fresh macOS VM that is deleted afterwards.
-          - runner: [self-hosted, macOS, ARM64, tart]
+          # GitHub's Macs, or other runners named in the variable MACOS_RUNNER of the repository, as JSON. For the
+          # self-hosted Mac (github.com/jonnyzzz/github-runner-mac): ["self-hosted", "macOS", "ARM64", "tart"]
+          - runner: ${{ fromJSON(vars.MACOS_RUNNER || '"macos-15"') }}
             triple: aarch64-apple-darwin
             osarch: macos-arm64
             bin: bazel-bin/cli/redvig

@@ -14,7 +14,7 @@ const DESCRIPTION: &str = "Fast code search in large repositories: who uses a na
 pub type Run<'a> = &'a mut dyn FnMut(&[&str]) -> io::Result<(bool, String)>;
 
 pub fn install(home: &Path, run: Run, err: &mut dyn Write) -> i32 {
-    let folder = home.join("plugins/codex");
+    let folder = home.join("plugins").join("codex");
     // The user's own server of this name would answer beside ours, with the same tools. Codex also names the server
     // of an installed plugin: with our folder there, it is ours, and is renewed.
     if !folder.exists() && let Ok((true, _)) = run(&["mcp", "get", "redvig"]) {
@@ -37,7 +37,7 @@ pub fn install(home: &Path, run: Run, err: &mut dyn Write) -> i32 {
 }
 
 pub fn uninstall(home: &Path, run: Run, err: &mut dyn Write) -> i32 {
-    let folder = home.join("plugins/codex");
+    let folder = home.join("plugins").join("codex");
     if !folder.exists() {
         let _ = writeln!(err, "The redvig plugin is not installed in Codex.");
         return 0;
@@ -135,7 +135,7 @@ mod tests {
     #[test]
     fn codex_gets_the_server() {
         let home = home("codex");
-        let folder = home.join("plugins/codex");
+        let folder = home.join("plugins").join("codex");
 
         // The user's own server stays, and is not started twice.
         let (code, calls, err) = with(&home, &[], false);
