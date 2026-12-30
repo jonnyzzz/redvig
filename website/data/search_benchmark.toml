@@ -26,7 +26,7 @@ index_s = 0.4
 [[repositories]]
 name = "linux"
 files = "98k"
-ripgrep_ms = 703
+ripgrep_ms = 702
 redvig_ms = 23
 index_s = 1.1
 
