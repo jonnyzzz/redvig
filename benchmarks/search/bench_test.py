@@ -87,6 +87,7 @@ class BenchTest(unittest.TestCase):
             self.assertEqual(row["rg_ms"], round(median(ms["word"]["ripgrep"])))
             self.assertEqual(row["redvig_ms"], round(median(ms["word"]["redvig"])))
             self.assertEqual(row["refs_ms"], round(median(ms["refs"]["redvig"])))
+            self.assertEqual(row["def_ms"], round(median(ms["def"]["redvig"])))
             if "grep" in ms:
                 self.assertEqual(row["grep_ms"], round(median(ms["grep"]["grep"])))
                 self.assertEqual(row["redvig_grep_ms"], round(median(ms["grep"]["redvig"])))

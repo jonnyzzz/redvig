@@ -42,6 +42,56 @@
       </div>
       {{ partial "hero-cases.html" . }}
     </section>
+    <section class="workflows ide wrap" id="code" aria-labelledby="code-title">
+      <h2 id="code-title">More than text search.</h2>
+      <p class="section-lede">redvig has a second index, for code: what each file declares, where each name is used, and in which function. So your agent asks about the code itself, and can often skip opening the files one by one.</p>
+      <div class="workflow-grid speed">
+        <article><p class="figure">{{ $large.refs_ms }} ms</p><h3>Where is it used?</h3><p><code>redvig refs</code> for a name in {{ $large.repository }}, with {{ lang.FormatNumber 0 $large.files }} files. A plain text search with ripgrep takes {{ div (float $large.rg_ms) 1000 | printf "%.1f" }} s there.</p></article>
+        <article><p class="figure">{{ $large.def_ms }} ms</p><h3>Where is it declared?</h3><p><code>redvig def</code> in the same repository. When several declarations share the name, the answer lists them.</p></article>
+        <article><p class="figure">{{ div $speed.linux_uses 1000000 | math.Round }} million</p><h3>Uses in the index of Linux</h3><p>Next to {{ div (float $speed.linux_declarations) 1000000 | printf "%.1f" }} million declarations. The index is built once, and then follows your edits.</p></article>
+      </div>
+      <div class="ide-layout">
+        <dl class="command-list">
+          <div><dt><code>refs</code></dt><dd><strong>Who uses this?</strong> Calls, types, imports, and other uses of a name, each with the function around it.</dd></div>
+          <div><dt><code>refs -k call</code></dt><dd><strong>Who calls it?</strong> Only the calls. Add <code>--no-tests</code> to leave out the tests.</dd></div>
+          <div><dt><code>refs -k inherit</code></dt><dd><strong>What implements or extends it?</strong> At all levels, also through a class between them.</dd></div>
+          <div><dt><code>def</code></dt><dd><strong>Where is it declared?</strong> Ask with a name, or with a place in a file: then the imports there decide what comes first.</dd></div>
+          <div><dt><code>symbols</code></dt><dd><strong>What is it called?</strong> Declarations by a regex, a glob, or the beginnings of words: <code>--camel UsProv</code> finds <code>UserProvider</code>.</dd></div>
+          <div><dt><code>outline</code></dt><dd><strong>What is in this file?</strong> Its declarations with their lines, so that the agent reads only the part it needs.</dd></div>
+          <div><dt><code>package</code></dt><dd><strong>What belongs together?</strong> The packages of a repository, the files of one, and what they import.</dd></div>
+          <div><dt><code>code</code></dt><dd><strong>Where is code like this?</strong> A shape such as <code>catch ($E) { }</code>, also over several lines.</dd></div>
+        </dl>
+        <div>
+        <figure class="example">
+          <div class="example-head"><span>Who calls removeClientScope?</span><span>Keycloak</span></div>
+          <pre><code>redvig refs -k call removeClientScope</code></pre>
+          <ol class="trace">
+            <li><span>ClientScopes.onConfirm</span><code>ClientScopes.tsx:212</code></li>
+            <li><span>ClientAdapter.removeClientScope</span><code>ClientAdapter.java:128</code></li>
+            <li><span>RealmAdapter.removeClientScope</span><code>RealmAdapter.java:1653</code></li>
+          </ol>
+          <figcaption>Three of the 40 calls, in TypeScript and Java. The real answer also has the full paths, the source lines, and where each function begins and ends.</figcaption>
+        </figure>
+        <figure class="example">
+          <div class="example-head"><span>Who implements UserProvider?</span><span>Keycloak</span></div>
+          <pre><code>redvig refs -k inherit UserProvider</code></pre>
+          <ol class="trace">
+            <li><span>JpaUserProvider</span><code>JpaUserProvider.java:103</code></li>
+            <li><span>UserCache</span><code>UserCache.java:30</code></li>
+            <li><span>UserStorageManager</span><code>UserStorageManager.java:97</code></li>
+          </ol>
+          <figcaption>Three of the implementations. The real answer has all of them, also the indirect ones, with full paths and source lines.</figcaption>
+        </figure>
+        </div>
+      </div>
+      <p class="ide-status">For {{ delimit hugo.Data.languages.symbols ", " ", and " }}. redvig reads the syntax, not the types: when several declarations share a name, it says so. In C and C++, a use inside a macro definition is listed as text and marked <code>macro</code>. A declaration that a macro makes is not found.</p>
+      <div class="workflow-grid answers">
+        <article><h3>It says when it is complete</h3><p>For most names, the first line of <code>refs</code> says whether a text search finds more. Comments, strings, and macros that have the word are listed too. So the agent need not repeat the search.</p></article>
+        <article><h3>Only what you asked for</h3><p>Limit an answer to a directory, a package, or a language. Or ask only for calls or implementations, or leave out the tests: then the first line also counts what it left out.</p></article>
+        <article><h3>Several questions at once</h3><p><code>refs</code> and <code>def</code> take several names in one call, and <code>outline</code> takes several files. That saves the agent a step for each of them.</p></article>
+      </div>
+      <a class="more" href="{{ "languages/" | relURL }}">All languages, and what works in each ↘</a>
+    </section>
     <section class="workflows wrap" id="speed" aria-labelledby="speed-title">
       <h2 id="speed-title">Less waiting, all day.</h2>
       <p class="section-lede">An agent waits for its model after each step. When one search answers more, it needs fewer steps. On our six questions, Kilo made {{ $new.calls_mean }} calls with redvig on average, and {{ $none.calls_mean }} without it.</p>
@@ -111,37 +161,6 @@
         <a href="{{ "benchmarks/" | relURL }}">All experiments, and how to repeat them ↘</a>
       </div>
       {{ partial "trial.html" (dict "trial" $trial "variant" "new") }}
-    </section>
-    <section class="workflows ide wrap" id="code" aria-labelledby="code-title">
-      <h2 id="code-title">Find callers in one command.</h2>
-      <p class="section-lede">Your agent asks where a name is used, and gets each line, with the function around it and where that begins and ends. So it can often skip opening the files one by one.</p>
-      <div class="ide-layout">
-        <dl class="command-list">
-          <div><dt><code>refs</code></dt><dd>The uses of a name: calls, types, imports, and implementations at all levels.</dd></div>
-          <div><dt><code>def</code></dt><dd>Where a name is declared. Ask with a name, or with a place in a file: then the imports there decide what comes first.</dd></div>
-          <div><dt><code>symbols</code></dt><dd>Declarations by a regex, a glob, or initials: <code>UsProv</code> finds <code>UserProvider</code>.</dd></div>
-          <div><dt><code>code</code></dt><dd>Code of a shape, such as <code>catch ($E) { }</code>, also over several lines.</dd></div>
-          <div><dt><code>outline</code></dt><dd>The declarations of a file with their lines, so that the agent reads only the part it needs.</dd></div>
-          <div><dt><code>package</code></dt><dd>The packages of a repository, the files of one, and what they import.</dd></div>
-        </dl>
-        <figure class="example">
-          <div class="example-head"><span>Who implements UserProvider?</span><span>Keycloak</span></div>
-          <pre><code>redvig refs -k inherit UserProvider</code></pre>
-          <ol class="trace">
-            <li><span>JpaUserProvider</span><code>JpaUserProvider.java:103</code></li>
-            <li><span>UserCache</span><code>UserCache.java:30</code></li>
-            <li><span>UserStorageManager</span><code>UserStorageManager.java:97</code></li>
-          </ol>
-          <figcaption>Three of the implementations. The real answer has all of them, also the indirect ones, with full paths and source lines.</figcaption>
-        </figure>
-      </div>
-      <p class="ide-status">For {{ delimit hugo.Data.languages.symbols ", " ", and " }}. redvig reads the syntax, not the types: when several declarations share a name, it says so. In C and C++, a use inside a macro definition is listed as text and marked <code>macro</code>. A declaration that a macro makes is not found.</p>
-      <div class="workflow-grid answers">
-        <article><h3>It says when it is complete</h3><p>For most names, the first line of <code>refs</code> says whether a text search finds more. Comments, strings, and macros that have the word are listed too. So the agent need not repeat the search.</p></article>
-        <article><h3>Only what you asked for</h3><p>Limit an answer to a directory, a package, or a language. Or ask only for calls or implementations, or leave out the tests: then the first line also counts what it left out.</p></article>
-        <article><h3>Several questions at once</h3><p><code>refs</code> and <code>def</code> take several names in one call, and <code>outline</code> takes several files. That saves the agent a step for each of them.</p></article>
-      </div>
-      <a class="more" href="{{ "languages/" | relURL }}">All languages, and what works in each ↘</a>
     </section>
     <section class="workflows wrap" id="search" aria-labelledby="search-title">
       <h2 id="search-title">What your agent gets today.</h2>

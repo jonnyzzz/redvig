@@ -50,6 +50,8 @@ Run it inside a Git repository. The first command builds the index; later answer
 | Where is code of this shape? | `redvig code 'kmalloc($SIZE, GFP_ATOMIC)'` |
 | Where is this text or regex? | `redvig rg PATTERN`, with ripgrep's options |
 
+redvig has two indexes: one for text, and one for code. The second has what each file declares, and where each name is used: 5.9 million declarations and 23 million uses in Linux.
+
 Text search works in any language. The commands for declarations and uses know Java, Kotlin, C, C++, C#, Go, Python, JavaScript, TypeScript, and Rust.
 
 An answer has the matching lines, and the function around each of them. This is `redvig refs -k call NewSchedulerCommand` in Kubernetes:
@@ -63,23 +65,23 @@ cmd/kube-scheduler/scheduler.go:30: call in main (29-33): command := app.NewSche
 
 ## What we measured
 
-Finding a name in the whole repository, with the index built and the files in memory:
+Finding a name in the whole repository, with the index built and the files in memory. The first two times are for the same text search. `redvig refs` also says what each use is, and which function it is in:
 
-| Repository | Files | ripgrep | redvig |
-|---|---|---|---|
-| Chromium | 526,658 | 6,036 ms | 40 ms |
-| intellij-community | 298,191 | 3,612 ms | 26 ms |
-| LLVM | 196,222 | 1,195 ms | 30 ms |
-| Kotlin | 121,936 | 921 ms | 29 ms |
-| Linux | 98,261 | 568 ms | 25 ms |
-| OpenJDK | 72,406 | 547 ms | 29 ms |
-| .NET runtime | 57,928 | 390 ms | 24 ms |
-| Elasticsearch | 54,466 | 490 ms | 25 ms |
-| Kubernetes | 32,126 | 223 ms | 19 ms |
-| Gradle | 28,491 | 318 ms | 22 ms |
-| VS Code | 21,772 | 165 ms | 18 ms |
-| ThingsBoard | 14,264 | 116 ms | 14 ms |
-| Keycloak | 13,692 | 111 ms | 13 ms |
+| Repository | Files | ripgrep | redvig | `redvig refs` |
+|---|---|---|---|---|
+| Chromium | 526,658 | 6,036 ms | 40 ms | 138 ms |
+| intellij-community | 298,191 | 3,612 ms | 26 ms | 50 ms |
+| LLVM | 196,222 | 1,195 ms | 30 ms | 119 ms |
+| Kotlin | 121,936 | 921 ms | 29 ms | 56 ms |
+| Linux | 98,261 | 568 ms | 25 ms | 26 ms |
+| OpenJDK | 72,406 | 547 ms | 29 ms | 29 ms |
+| .NET runtime | 57,928 | 390 ms | 24 ms | 84 ms |
+| Elasticsearch | 54,466 | 490 ms | 25 ms | 29 ms |
+| Kubernetes | 32,126 | 223 ms | 19 ms | 23 ms |
+| Gradle | 28,491 | 318 ms | 22 ms | 26 ms |
+| VS Code | 21,772 | 165 ms | 18 ms | 25 ms |
+| ThingsBoard | 14,264 | 116 ms | 14 ms | 14 ms |
+| Keycloak | 13,692 | 111 ms | 13 ms | 16 ms |
 
 Medians on a Mac with redvig 0.14.1 and ripgrep 16.0.0. An agent with redvig, against the same agent without it:
 

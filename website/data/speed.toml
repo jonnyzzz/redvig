@@ -10,18 +10,23 @@ names = 12
 names_large = 6
 worktree_s = 0.5
 worktree_next_ms = 24
+# What the index of Linux has: redvig index status, at the commit of benchmarks/search.
+linux_declarations = 5890494
+linux_uses = 23257969
 [[search]]
 repository = "Chromium"
 files = 526658
 rg_ms = 6036
 redvig_ms = 40
 refs_ms = 138
+def_ms = 36
 [[search]]
 repository = "intellij-community"
 files = 298191
 rg_ms = 3612
 redvig_ms = 26
 refs_ms = 50
+def_ms = 24
 [[search]]
 repository = "llvm-project"
 title = "LLVM"
@@ -29,12 +34,14 @@ files = 196222
 rg_ms = 1195
 redvig_ms = 30
 refs_ms = 119
+def_ms = 29
 [[search]]
 repository = "Kotlin"
 files = 121936
 rg_ms = 921
 redvig_ms = 29
 refs_ms = 56
+def_ms = 35
 [[search]]
 repository = "Linux"
 files = 98261
@@ -42,6 +49,7 @@ grep_ms = 8073
 rg_ms = 568
 redvig_ms = 25
 refs_ms = 26
+def_ms = 23
 redvig_grep_ms = 47
 [[search]]
 repository = "jdk"
@@ -50,6 +58,7 @@ files = 72406
 rg_ms = 547
 redvig_ms = 29
 refs_ms = 29
+def_ms = 44
 [[search]]
 repository = "runtime"
 title = ".NET runtime"
@@ -57,12 +66,14 @@ files = 57928
 rg_ms = 390
 redvig_ms = 24
 refs_ms = 84
+def_ms = 23
 [[search]]
 repository = "Elasticsearch"
 files = 54466
 rg_ms = 490
 redvig_ms = 25
 refs_ms = 29
+def_ms = 71
 [[search]]
 repository = "Kubernetes"
 files = 32126
@@ -70,6 +81,7 @@ grep_ms = 1642
 rg_ms = 223
 redvig_ms = 19
 refs_ms = 23
+def_ms = 17
 redvig_grep_ms = 19
 [[search]]
 repository = "Gradle"
@@ -77,6 +89,7 @@ files = 28491
 rg_ms = 318
 redvig_ms = 22
 refs_ms = 26
+def_ms = 21
 [[search]]
 repository = "vscode"
 title = "VS Code"
@@ -84,12 +97,14 @@ files = 21772
 rg_ms = 165
 redvig_ms = 18
 refs_ms = 25
+def_ms = 15
 [[search]]
 repository = "ThingsBoard"
 files = 14264
 rg_ms = 116
 redvig_ms = 14
 refs_ms = 14
+def_ms = 11
 [[search]]
 repository = "Keycloak"
 files = 13692
@@ -97,4 +112,5 @@ grep_ms = 1078
 rg_ms = 111
 redvig_ms = 13
 refs_ms = 16
+def_ms = 12
 redvig_grep_ms = 13

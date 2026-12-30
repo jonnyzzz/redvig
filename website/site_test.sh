@@ -188,7 +188,8 @@ awk -F' = ' '
   $1 == "repository" || $1 == "title" { gsub(/"/, "", $2); name = $2 }
   $1 == "files" { files = thousands($2) }
   $1 == "rg_ms" { rg = thousands($2) }
-  $1 == "redvig_ms" { print "| " name " | " files " | " rg " ms | " thousands($2) " ms |" }
+  $1 == "redvig_ms" { own = thousands($2) }
+  $1 == "refs_ms" { print "| " name " | " files " | " rg " ms | " own " ms | " thousands($2) " ms |" }
 ' "$speed" | while read -r row; do
   grep -qF -- "$row" "$readme" || fail "README.md does not have the measurement: $row"
 done
