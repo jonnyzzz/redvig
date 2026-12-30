@@ -55,14 +55,14 @@
       <figure class="example times names">
         <div class="example-head"><span>Find a name, or where it is used</span><span>redvig {{ $speed.version }}, ripgrep {{ $speed.ripgrep }}</span></div>
         <table aria-label="Time to find a name with ripgrep and with redvig, and its uses with redvig refs">
-          <thead><tr><th scope="col">Repository</th><th scope="col">ripgrep, text</th><th scope="col">redvig, text</th><th scope="col">Faster</th><th scope="col">redvig refs, uses</th></tr></thead>
+          <thead><tr><th scope="col">Repository</th><th scope="col">ripgrep, text</th><th scope="col">redvig, text</th><th scope="col">Faster<span class="phone">, text</span></th><th scope="col"><span class="wide">redvig refs, uses</span><span class="phone">Faster, uses</span></th></tr></thead>
           <tbody>
             {{- range sort $speed.search "files" "desc" }}
-            <tr><th scope="row">{{ .title | default .repository }} <small>{{ lang.FormatNumber 0 .files }} files</small></th><td>{{ lang.FormatNumber 0 .rg_ms }} ms</td><td><strong>{{ .redvig_ms }} ms</strong></td><td>{{ div (float .rg_ms) .redvig_ms | math.Round }}×</td><td><strong>{{ .refs_ms }} ms</strong></td></tr>
+            <tr><th scope="row">{{ .title | default .repository }} <small>{{ lang.FormatNumber 0 .files }} files</small></th><td>{{ lang.FormatNumber 0 .rg_ms }} ms</td><td><strong>{{ .redvig_ms }} ms</strong></td><td><span class="gain">{{ div (float .rg_ms) .redvig_ms | math.Round }}×</span><small class="phone">{{ lang.FormatNumber 0 .rg_ms }} → {{ .redvig_ms }} ms</small></td><td><strong class="wide">{{ .refs_ms }} ms</strong><span class="gain phone">{{ div (float .rg_ms) .refs_ms | math.Round }}×</span><small class="phone">{{ lang.FormatNumber 0 .rg_ms }} → {{ .refs_ms }} ms</small></td></tr>
             {{- end }}
           </tbody>
         </table>
-        <figcaption>On a Mac, with the index built and the files in memory. Medians over {{ $speed.names }} names of at least eight letters from random source files, {{ $speed.names_large }} in repositories with more than 150,000 files. Both text searches gave the same lines. <code>redvig refs</code> took the same names, and it also says what each use is and which function it is in: ripgrep has no command for that. {{ with index (where $speed.search "repository" "Linux") 0 }}The <code>grep -r</code> of macOS took {{ div (float .grep_ms) 1000 | printf "%.0f" }} s in Linux, for three of the names.{{ end }} <a href="{{ "search/" | relURL }}">Where redvig gains less</a></figcaption>
+        <figcaption>On a Mac, with the index built and the files in memory. Medians over {{ $speed.names }} names of at least eight letters from random source files, {{ $speed.names_large }} in repositories with more than 150,000 files. Both text searches gave the same lines. <code>redvig refs</code> took the same names, and it also says what each use is and which function it is in: ripgrep has no command for that<span class="phone">, so its time is that of the text search</span>. {{ with index (where $speed.search "repository" "Linux") 0 }}The <code>grep -r</code> of macOS took {{ div (float .grep_ms) 1000 | printf "%.0f" }} s in Linux, for three of the names.{{ end }} <a href="{{ "search/" | relURL }}">Where redvig gains less</a></figcaption>
       </figure>
     </section>
     <section class="install-band" id="install" aria-labelledby="install-title">
