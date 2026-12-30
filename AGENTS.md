@@ -77,6 +77,10 @@
   - `layouts/privacy.html` with `content/privacy.md` is `/privacy/`. It says only what is true of the code: a change of what
     redvig stores or requests, or of what a page loads from another site, changes it and its date too.
   - Build asset and page links with `relURL` so they work from any page.
+- **`README.md` goes together with the site.** It has the same message, install commands, commands, languages, measurements,
+  and offers, and links redvig.dev. Change both in one pull request. `//website:site_test` compares the main parts.
+- `website/static/assets/preview.png` is the link preview for social media. When `website/data/speed.toml` or the
+  headline changes, make it again with `node brand/build-assets.cjs`, and look at it.
 - Deploy: `.github/workflows/pages.yml` publishes to GitHub Pages on push to `main`. The custom domain is `redvig.dev`, behind Cloudflare DNS.
 
 ## CLI and releases
