@@ -4,6 +4,7 @@
 
 mod install;
 mod mcp;
+mod plugin;
 
 #[cfg(windows)]
 pub use install::system_cmd_exe;
@@ -18,13 +19,15 @@ use crate::tools;
 use crate::version;
 
 const USAGE: &str = "\
-redvig — static tools to boost AI coding
+redvig — fast code search for AI coding agents
 
 Usage:
   redvig --version          print the redvig version
   redvig --help             print this usage (also: redvig help)
   redvig mcp                run the MCP server over stdio
   redvig install redvig     install the launcher and link it onto PATH
+  redvig install codex      put the redvig plugin into Codex
+  redvig uninstall codex    remove that plugin
   redvig telemetry [on|off] say or change whether redvig sends usage statistics
   redvig verify-script FILE check a release install script and its FILE.sig
 
@@ -168,12 +171,27 @@ pub fn run(
                     ask(true);
                 }
                 code
+            } else if target == "codex" {
+                if let Some(extra) = rest.get(1) {
+                    let _ = writeln!(stderr, "error: unknown argument '{extra}' for 'install {target}'");
+                    let _ = write!(stderr, "{USAGE}");
+                    return 2;
+                }
+                handle_plugin(true, stderr)
             } else {
                 let _ = writeln!(stderr, "ERROR: unknown install target: {target}");
                 let _ = write!(stderr, "{USAGE}");
                 let _ = stderr.flush();
                 2
             }
+        }
+        "uninstall" => {
+            if !matches!(rest, [target] if target == "codex") {
+                let _ = writeln!(stderr, "error: 'uninstall' takes codex");
+                let _ = write!(stderr, "{USAGE}");
+                return 2;
+            }
+            handle_plugin(false, stderr)
         }
         // Internal: the update supervisor, started by `redvig mcp`.
         "update-run" => {
@@ -313,6 +331,18 @@ fn global_flag(flag: &str, args: &[String], stdout: &mut dyn Write, stderr: &mut
 /// Split the PATH environment value into individual entries (POSIX: ':').
 fn split_path(raw: &str) -> Vec<String> {
     raw.split(':').map(|s| s.to_string()).collect()
+}
+
+fn handle_plugin(install: bool, stderr: &mut dyn Write) -> i32 {
+    let home = match home::user_home_dir() {
+        Ok(user) => user.join(home::HOME_DIR),
+        Err(e) => {
+            let _ = writeln!(stderr, "redvig: {e}");
+            return 1;
+        }
+    };
+    let mut run = plugin::runner();
+    if install { plugin::install(&home, &mut run, stderr) } else { plugin::uninstall(&home, &mut run, stderr) }
 }
 
 /// Build the production [`install::InstallInput`] from the process environment

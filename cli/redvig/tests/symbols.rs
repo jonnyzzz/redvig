@@ -1482,6 +1482,16 @@ fn refs_counts_each_use_once_in_the_files_asked_for() {
     }
     let all = repo.same(&["refs", "work_two", "-k", "call,other"]);
     assert!(all.contains("finds no other line") && !all.contains("left out"), "{all}");
+    // Lines of the files left out have the word too: the answer must not say that rg finds none.
+    repo.write("src/more_test.c", "// work_two\n");
+    let whole = repo.same(&["refs", "work_two"]);
+    assert!(whole.contains("1 other line has the word (1 comment), and rg -w work_two finds no more\n"), "{whole}");
+    for filter in [&["--no-tests"][..], &["-g", "!*_test.c"]] {
+        let left = repo.same(&[&["refs", "work_two"], filter].concat());
+        assert!(left.contains("; rg -w work_two finds no other line in the files that are left\n"), "{left}");
+        let left = repo.same(&[&["refs", "work_one"], filter].concat());
+        assert!(left.contains("and rg -w work_one finds no more in the files that are left\n"), "{left}");
+    }
     let none = repo.run(&["refs", "work_two", "-k", "type"]);
     assert_eq!(none.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&none.stderr).contains("(1 call, 1 other)"));
@@ -1505,9 +1515,10 @@ fn several_names_share_the_paths_and_any_answer_counts() {
         assert_eq!(repo.run(&[command, "Absent", "Missing"]).status.code(), Some(1));
         assert_eq!(repo.run(&[command, "alpha", "beta"]).status.code(), Some(1));
         for glob in [["-g", "src/**"], ["-g", "!other.py"], ["--glob", "one.*"]] {
-            assert_eq!(repo.same(&[&[command, "alpha"], &glob[..]].concat()), one, "{command} {glob:?}");
+            let same = repo.same(&[&[command, "alpha"], &glob[..]].concat());
+            assert_eq!(same.replace(" in the files that are left", ""), one, "{command} {glob:?}");
         }
-        assert_eq!(repo.same(&[command, "-g", "!other.py", "alpha"]), one);
+        assert_eq!(repo.same(&[command, "-g", "!other.py", "alpha"]).replace(" in the files that are left", ""), one);
         let none = repo.run(&[command, "alpha", "-g", "*.java"]);
         assert_eq!(none.status.code(), Some(1));
         let mistake = repo.run(&[command, "alpha", "scr/one.py"]);
