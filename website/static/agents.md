@@ -69,14 +69,14 @@ It installs into `~/.redvig` without administrator rights, and adds a link or a 
 
 - `refs`, `def`, `symbols`, `outline`, and `code` know Java, Kotlin, C, C++, C#, Go, Python, JavaScript, TypeScript, and Rust. `rg` works in every language, and in source files over 2 MB.
 - Files in `.gitignore` are skipped. `rg --no-ignore` searches them.
-- `refs` takes `addUser`, not `UserProvider.addUser`. `def` takes both, but does not look into supertypes.
+- `refs UserProvider.addUser` lists the uses of the name `addUser`. `def` looks at the type too, but not at supertypes.
 
 ## Optional: MCP and JetBrains IDEs
 
 `~/.redvig/bin/redvig mcp` is a stdio MCP server with these commands, `package`, and `ide`. It updates redvig too; else run the installer again. Adding it changes the configuration of your user, so ask.
 
 - `claude mcp add --scope user redvig -- ~/.redvig/bin/redvig mcp`
-- Codex: use the shell instead. It was faster in our tests.
+- Codex: `~/.redvig/bin/redvig install codex` adds a plugin.
 
 `redvig ide guide` explains the work with a running JetBrains IDE.
 
