@@ -100,28 +100,31 @@ ${markShape(signal)}
   const [, names] = data.match(/^names_large = (\d+)/m);
   const files = Number(count).toLocaleString('en-US');
   const times = Math.round(ripgrep / redvig);
-  const bar = 1078;
+  const bar = 720;
   const font = 'font-family="Inter Tight, system-ui, -apple-system, Helvetica, Arial, sans-serif"';
-  const card = svg(1200, 630, `redvig — ${times}× faster than ripgrep in intellij-community`, `  <rect width="1200" height="630" fill="${paper}"/>
+  // A link preview is often small: first what redvig is, then the one measurement.
+  const card = svg(1200, 630, `redvig — faster coding agents in large repositories; ${times}× faster search than ripgrep in intellij-community`, `  <rect width="1200" height="630" fill="${paper}"/>
   <g transform="translate(56 42) scale(.9)">
 ${lockupShape(signal, ink)}
   </g>
   <g fill="${ink}" ${font} font-weight="700">
-    <text x="50" y="262" font-size="168" letter-spacing="-8" fill="${signal}">${times}×</text>
-    <text x="448" y="188" font-size="66" letter-spacing="-2.2">faster than ripgrep</text>
-    <text x="448" y="260" font-size="66" letter-spacing="-2.2">in a huge repository.</text>
+    <text x="1139" y="80" text-anchor="end" font-size="32">redvig.dev</text>
+    <text x="57" y="208" font-size="92" letter-spacing="-3.4">Faster coding agents</text>
+    <text x="57" y="304" font-size="92" letter-spacing="-3.4">in large repositories.</text>
+    <text x="61" y="366" font-size="33" font-weight="500" fill="${muted}">Code search for AI agents: text, declarations, and uses.</text>
+    <text x="1144" y="500" text-anchor="end" font-size="118" letter-spacing="-5" fill="${signal}">${times}×</text>
+    <text x="1139" y="546" text-anchor="end" font-size="30">faster search</text>
   </g>
-  <g ${font} font-size="34" font-weight="700" fill="${ink}">
-    <text x="61" y="350" fill="${muted}">ripgrep</text>
-    <text x="1139" y="350" text-anchor="end" fill="${muted}">${Number(ripgrep).toLocaleString('en-US')} ms</text>
-    <rect x="61" y="366" width="${bar}" height="40" rx="5" fill="${line}"/>
-    <text x="61" y="460">redvig</text>
-    <text x="1139" y="460" text-anchor="end">${redvig} ms</text>
-    <rect x="61" y="476" width="${(bar * redvig / ripgrep).toFixed(1)}" height="40" rx="5" fill="${signal}"/>
+  <g ${font} font-size="30" font-weight="700" fill="${ink}">
+    <text x="61" y="440" fill="${muted}">ripgrep</text>
+    <text x="${61 + bar}" y="440" text-anchor="end" fill="${muted}">${Number(ripgrep).toLocaleString('en-US')} ms</text>
+    <rect x="61" y="452" width="${bar}" height="26" rx="5" fill="${line}"/>
+    <text x="61" y="522">redvig</text>
+    <text x="${61 + bar}" y="522" text-anchor="end">${redvig} ms</text>
+    <rect x="61" y="534" width="${(bar * redvig / ripgrep).toFixed(1)}" height="26" rx="3" fill="${signal}"/>
   </g>
-  <g fill="${muted}" ${font} font-size="22">
-    <text x="61" y="582">Finding a name in the ${files} files of intellij-community. Index built, ${names} names, redvig ${version}, on a Mac.</text>
-    <text x="1139" y="78" text-anchor="end" font-size="26" font-weight="700" fill="${ink}">redvig.dev</text>
+  <g fill="${muted}" ${font} font-size="21">
+    <text x="61" y="598">Finding a name in the ${files} files of intellij-community. Index built, ${names} names, redvig ${version}, on a Mac.</text>
   </g>`);
   await Promise.all([
     writeSvg('social-card.svg', card),
