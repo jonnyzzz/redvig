@@ -4,7 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Static tools to boost AI coding"
+description = "Fast code search for AI coding agents in large repositories"
 
 [[bin]]
 name = "redvig"

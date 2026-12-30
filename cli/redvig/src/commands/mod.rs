@@ -18,7 +18,7 @@ use crate::tools;
 use crate::version;
 
 const USAGE: &str = "\
-redvig — static tools to boost AI coding
+redvig — fast code search for AI coding agents
 
 Usage:
   redvig --version          print the redvig version
