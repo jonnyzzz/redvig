@@ -1,6 +1,6 @@
-# The plugins in the real agents
+# redvig in the real agents
 
-Runs Claude Code and Codex with the redvig plugin in a container. Each run starts with an empty home, so the
+Runs Codex with the redvig plugin, and Claude Code with the redvig MCP server, in a container. Each run starts with an empty home, so the
 settings, skills, and logins of your computer change nothing, and the run changes nothing on your computer.
 
 ```sh

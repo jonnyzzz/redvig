@@ -26,8 +26,8 @@ Usage:
   redvig --help             print this usage (also: redvig help)
   redvig mcp                run the MCP server over stdio
   redvig install redvig     install the launcher and link it onto PATH
-  redvig install claude     put the redvig plugin into Claude Code; also: codex
-  redvig uninstall claude   remove that plugin; also: codex
+  redvig install codex      put the redvig plugin into Codex
+  redvig uninstall codex    remove that plugin
   redvig telemetry [on|off] say or change whether redvig sends usage statistics
   redvig verify-script FILE check a release install script and its FILE.sig
 
@@ -171,13 +171,13 @@ pub fn run(
                     ask(true);
                 }
                 code
-            } else if let Some(agent) = plugin::Agent::named(target) {
+            } else if target == "codex" {
                 if let Some(extra) = rest.get(1) {
                     let _ = writeln!(stderr, "error: unknown argument '{extra}' for 'install {target}'");
                     let _ = write!(stderr, "{USAGE}");
                     return 2;
                 }
-                handle_plugin(agent, true, stderr)
+                handle_plugin(true, stderr)
             } else {
                 let _ = writeln!(stderr, "ERROR: unknown install target: {target}");
                 let _ = write!(stderr, "{USAGE}");
@@ -186,12 +186,12 @@ pub fn run(
             }
         }
         "uninstall" => {
-            let (Some(agent), 1) = (rest.first().and_then(|a| plugin::Agent::named(a)), rest.len()) else {
-                let _ = writeln!(stderr, "error: 'uninstall' takes claude or codex");
+            if !matches!(rest, [target] if target == "codex") {
+                let _ = writeln!(stderr, "error: 'uninstall' takes codex");
                 let _ = write!(stderr, "{USAGE}");
                 return 2;
-            };
-            handle_plugin(agent, false, stderr)
+            }
+            handle_plugin(false, stderr)
         }
         // Internal: the update supervisor, started by `redvig mcp`.
         "update-run" => {
@@ -333,7 +333,7 @@ fn split_path(raw: &str) -> Vec<String> {
     raw.split(':').map(|s| s.to_string()).collect()
 }
 
-fn handle_plugin(agent: plugin::Agent, install: bool, stderr: &mut dyn Write) -> i32 {
+fn handle_plugin(install: bool, stderr: &mut dyn Write) -> i32 {
     let home = match home::user_home_dir() {
         Ok(user) => user.join(home::HOME_DIR),
         Err(e) => {
@@ -341,8 +341,8 @@ fn handle_plugin(agent: plugin::Agent, install: bool, stderr: &mut dyn Write) ->
             return 1;
         }
     };
-    let mut run = plugin::runner(agent);
-    if install { plugin::install(agent, &home, &mut run, stderr) } else { plugin::uninstall(agent, &home, &mut run, stderr) }
+    let mut run = plugin::runner();
+    if install { plugin::install(&home, &mut run, stderr) } else { plugin::uninstall(&home, &mut run, stderr) }
 }
 
 /// Build the production [`install::InstallInput`] from the process environment
@@ -453,11 +453,11 @@ mod tests {
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
         let mut stdin = std::io::empty();
-        let args = vec!["install".to_string(), "other".to_string()];
+        let args = vec!["install".to_string(), "claude".to_string()];
         let code = run(&args, &mut stdin, &mut stdout, &mut stderr);
         assert_eq!(code, 2);
         let err = String::from_utf8_lossy(&stderr);
-        assert!(err.contains("ERROR: unknown install target: other"), "{err}");
+        assert!(err.contains("ERROR: unknown install target: claude"), "{err}");
         assert!(err.contains("Usage:"), "{err}");
         assert!(stdout.is_empty());
     }

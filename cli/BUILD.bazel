@@ -340,7 +340,7 @@ rust_test(
     env = {"REDVIG_BIN": "$(rlocationpath :redvig)"},
 )
 
-# `redvig install claude|codex` with an agent that only writes down its calls.
+# `redvig install codex` with a Codex that only writes down its calls.
 rust_test(
     name = "agent_plugins_test",
     size = "small",

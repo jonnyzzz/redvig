@@ -1,39 +1,116 @@
 # The speed section of the homepage, from benchmarks/search/warm.json: medians over random names, warm index and warm file
-# cache, on a Mac with Apple silicon, measured on 2026-12-28. //benchmarks/search:bench_test compares them. ms: whole command.
+# cache, on a Mac with Apple silicon, measured on 2026-12-30. //benchmarks/search:bench_test compares them. title: the name
+# that people know. ms: whole command.
 # worktree: a new worktree of Kubernetes, one refs of a common name; the first answer, and the next ones. Median of 4.
-version = "0.11.1"
+version = "0.14.1"
 ripgrep = "16.0.0"
+# The version in the trials with the agents.
+agent = "0.11.1"
 names = 12
 names_large = 6
-worktree_s = 0.5
-worktree_next_ms = 24
+worktree_s = 0.4
+worktree_next_ms = 36
+# What the index of Linux has: redvig index status, at the commit of benchmarks/search.
+linux_declarations = 5890494
+linux_uses = 23257969
 [[search]]
-repository = "Linux"
-files = 98261
-grep_ms = 10393
-redvig_grep_ms = 53
-rg_ms = 580
-redvig_ms = 55
-refs_ms = 64
-[[search]]
-repository = "Kubernetes"
-files = 32126
-grep_ms = 1713
-redvig_grep_ms = 24
-rg_ms = 221
-redvig_ms = 24
-refs_ms = 28
-[[search]]
-repository = "Keycloak"
-files = 13692
-grep_ms = 880
-redvig_grep_ms = 20
-rg_ms = 110
-redvig_ms = 19
-refs_ms = 24
+repository = "Chromium"
+files = 526658
+rg_ms = 6036
+redvig_ms = 40
+refs_ms = 138
+def_ms = 36
 [[search]]
 repository = "intellij-community"
 files = 298191
-rg_ms = 3518
-redvig_ms = 31
-refs_ms = 52
+rg_ms = 3612
+redvig_ms = 26
+refs_ms = 50
+def_ms = 24
+[[search]]
+repository = "llvm-project"
+title = "LLVM"
+files = 196222
+rg_ms = 1195
+redvig_ms = 30
+refs_ms = 119
+def_ms = 29
+[[search]]
+repository = "Kotlin"
+files = 121936
+rg_ms = 921
+redvig_ms = 29
+refs_ms = 56
+def_ms = 35
+[[search]]
+repository = "Linux"
+files = 98261
+grep_ms = 8073
+rg_ms = 568
+redvig_ms = 25
+refs_ms = 26
+def_ms = 23
+redvig_grep_ms = 47
+[[search]]
+repository = "jdk"
+title = "OpenJDK"
+files = 72406
+rg_ms = 547
+redvig_ms = 29
+refs_ms = 29
+def_ms = 44
+[[search]]
+repository = "runtime"
+title = ".NET runtime"
+files = 57928
+rg_ms = 390
+redvig_ms = 24
+refs_ms = 84
+def_ms = 23
+[[search]]
+repository = "Elasticsearch"
+files = 54466
+rg_ms = 490
+redvig_ms = 25
+refs_ms = 29
+def_ms = 71
+[[search]]
+repository = "Kubernetes"
+files = 32126
+grep_ms = 1642
+rg_ms = 223
+redvig_ms = 19
+refs_ms = 23
+def_ms = 17
+redvig_grep_ms = 19
+[[search]]
+repository = "Gradle"
+files = 28491
+rg_ms = 318
+redvig_ms = 22
+refs_ms = 26
+def_ms = 21
+[[search]]
+repository = "vscode"
+title = "VS Code"
+files = 21772
+rg_ms = 165
+redvig_ms = 18
+refs_ms = 25
+def_ms = 15
+[[search]]
+repository = "ThingsBoard"
+files = 14264
+rg_ms = 116
+redvig_ms = 14
+refs_ms = 14
+def_ms = 11
+[[search]]
+repository = "Keycloak"
+files = 13692
+grep_ms = 1078
+rg_ms = 111
+redvig_ms = 13
+refs_ms = 16
+def_ms = 12
+redvig_grep_ms = 13

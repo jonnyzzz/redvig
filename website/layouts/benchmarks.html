@@ -14,21 +14,21 @@
 {{- $total := add $s.runs $before.runs }}{{ range $d.trials }}{{ $total = add $total .runs }}{{ end }}{{ $total = add $total $words.runs }}
     <section class="pricing-hero wrap" aria-labelledby="bench-title">
       <h1 id="bench-title">What we measured, <span class="underlined">losses included.</span></h1>
-      <p>Search commands against ripgrep, and {{ $total }} runs of a coding agent with and without redvig, in four large open-source repositories. The numbers of every run are published, and you can repeat the runs.</p>
+      <p>Search commands against ripgrep in {{ len hugo.Data.speed.search }} open-source repositories, and {{ $total }} runs of a coding agent with and without redvig in four of them. The numbers of every run are published, and you can repeat the runs.</p>
     </section>
     <section class="workflows results wrap" aria-labelledby="short-title">
       <h2 id="short-title">In short.</h2>
       <div class="workflow-grid">
-        <article><p class="figure">{{ partial "percent.html" $new.seconds }} time, {{ partial "percent.html" $new.input_tokens }} tokens</p><h3>For questions about code</h3><p>An agent with redvig {{ hugo.Data.speed.version }}, on six questions such as “who calls this?”. A small trial. <a href="#questions">The trial</a></p></article>
+        <article><p class="figure">{{ partial "percent.html" $new.seconds }} time, {{ partial "percent.html" $new.input_tokens }} tokens</p><h3>For questions about code</h3><p>An agent with redvig {{ hugo.Data.speed.agent }}, on six questions such as “who calls this?”. A small trial. <a href="#questions">The trial</a></p></article>
         <article><p class="figure">{{ partial "percent.html" $s.all.seconds }} time</p><h3>Over 18 mixed tasks, with {{ $release }}</h3><p>Searches, renames, and small changes. As many tasks solved, and no clear difference in input tokens. With 0.8.1 there was no clear gain in either. <a href="#tasks">The benchmark</a></p></article>
         <article>{{- $gain := slice }}{{ range hugo.Data.speed.search }}{{ $gain = $gain | append (div (float .rg_ms) .redvig_ms) }}{{ end }}
-        <p class="figure">{{ math.Min $gain | math.Round }}–{{ math.Max $gain | math.Round }}×</p><h3>Faster than ripgrep for a name</h3><p>In four repositories, with redvig {{ hugo.Data.speed.version }} and a built index. A regex without fixed text can be slower. <a href="{{ "/" | relURL }}#speed">The times</a> · <a href="#commands">Other searches</a></p></article>
+        <p class="figure">{{ math.Min $gain | math.Round }}–{{ math.Max $gain | math.Round }}×</p><h3>Faster than ripgrep for a name</h3><p>In {{ len hugo.Data.speed.search }} repositories, with redvig {{ hugo.Data.speed.version }} and a built index. A regex without fixed text can be slower. <a href="{{ "/" | relURL }}#speed">The times</a> · <a href="#commands">Other searches</a></p></article>
       </div>
     </section>
     <section class="measured wrap" id="questions" aria-labelledby="questions-title">
       <div>
         <h2 id="questions-title">Questions about code.</h2>
-        <p>One agent, Kilo, with redvig {{ hugo.Data.speed.version }} and the open-weights model Qwen4 35B-A3B, answered each question {{ $trial.each }} times without redvig and {{ $trial.each }} times with it. Over all six questions, with redvig:</p>
+        <p>One agent, Kilo, with redvig {{ hugo.Data.speed.agent }} and the open-weights model Qwen4 35B-A3B, answered each question {{ $trial.each }} times without redvig and {{ $trial.each }} times with it. Over all six questions, with redvig:</p>
         <dl class="command-list ratios">
           {{- range slice (dict "t" "Time" "v" $new.seconds) (dict "t" "Input tokens" "v" $new.input_tokens) }}
           <div><dt>{{ .t }}</dt><dd>{{ partial "change.html" .v }}. Likely range: {{ partial "range.html" .v }}.</dd></div>
@@ -37,7 +37,7 @@
         </dl>
         <p>The percentages are geometric means, in which each question counts the same. The table shows the median of three runs, for time and tokens separately. By these medians, redvig was faster on all six, and used fewer input tokens on five.</p>
         <p><strong>Read it with care.</strong> We also used these six questions to improve redvig, so they may flatter it. The <a href="#tasks">18 tasks</a> are the stricter test. We only compared the answers with each other. We had no independent answer key. With redvig 0.9.1 and the model Inkling 2 Mini, <a href="#changes">the gain in time was smaller</a>: {{ partial "percent.html" (index (where $inkling.variants "id" "new") 0).seconds }}. Both the model and redvig changed since, so we cannot tell what made the difference.</p>
-        <p><strong>Where it did not help.</strong> We also gave the agent {{ $words.questions }} descriptions, such as “the function that computes the highest restart counts of a pod”, {{ $words.runs }} runs in all. With redvig {{ hugo.Data.speed.version }} it was not faster, and named the right function in {{ (index $words.variants 1).right }} of {{ (index $words.variants 1).runs }} runs, against {{ (index $words.variants 0).right }} without. A test build with a search by description did no better: {{ (index $words.variants 2).right }}. The differences are too small to tell. <a href="{{ $repo }}/agent/results/descriptions.json">These runs ↗</a></p>
+        <p><strong>Where it did not help.</strong> We also gave the agent {{ $words.questions }} descriptions, such as “the function that computes the highest restart counts of a pod”, {{ $words.runs }} runs in all. With redvig {{ hugo.Data.speed.agent }} it was not faster, and named the right function in {{ (index $words.variants 1).right }} of {{ (index $words.variants 1).runs }} runs, against {{ (index $words.variants 0).right }} without. A test build with a search by description did no better: {{ (index $words.variants 2).right }}. The differences are too small to tell. <a href="{{ $repo }}/agent/results/descriptions.json">These runs ↗</a></p>
         <a href="{{ $repo }}/agent/results/trials.json">All runs and the full questions ↗</a>
       </div>
       {{ partial "trial.html" (dict "trial" $trial "variant" "new") }}
@@ -46,7 +46,7 @@
       <div>
         <h2 id="agents-title">Claude Code and Codex: a first look.</h2>
         {{- $claude := index $d.agents 0 }}{{ $codex := index $d.agents 1 }}
-        <p>The same six questions with redvig {{ hugo.Data.speed.version }}. All {{ $d.agent_runs }} answers were the same as in the trial.</p>
+        <p>The same six questions with redvig {{ hugo.Data.speed.agent }}. All {{ $d.agent_runs }} answers were the same as in the trial.</p>
         <p><strong>Claude Code</strong> answered each question with one call of <code>refs</code> over MCP: {{ $claude.seconds.mcp }} s instead of {{ $claude.seconds.none }} s for all six. One run each.</p>
         <p><strong>Codex</strong> gained when it called <code>redvig</code> in its shell, with six lines of instructions: {{ $codex.seconds.shell }} s instead of {{ $codex.seconds.none }} s. Two runs each. Over MCP it gained nothing: {{ $codex.seconds.mcp }} s and {{ div (float $codex.input_tokens.mcp) 1000 | printf "%.0f" }}k tokens, in one run each. So give Codex the command, not the server. <a href="{{ "/#connect" | relURL }}">How to do it</a></p>
         <p>So few runs are a sign, not a result. We also used these questions to improve redvig, and half of the Codex runs with the command were made after the others.</p>

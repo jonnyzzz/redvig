@@ -14,13 +14,17 @@
   <meta property="og:title" content="{{ .Site.Title }} — {{ .Title }}">
   <meta property="og:description" content="{{ .Description }}">
   <meta property="og:url" content="{{ .Permalink }}">
-  {{- $large := index hugo.Data.speed.search 3 }}
+  {{- $large := index (where hugo.Data.speed.search "repository" "intellij-community") 0 }}
   {{- $card := printf "%s?v=%s" ("assets/preview.png" | absURL) (readFile "static/assets/preview.png" | md5 | truncate 10 "") }}
   <meta property="og:image" content="{{ $card }}">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Finding a name in {{ $large.repository }}: ripgrep {{ lang.FormatNumber 0 $large.rg_ms }} ms, redvig {{ $large.redvig_ms }} ms, with the index built">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:alt" content="redvig: faster coding agents in large repositories. Finding a name in {{ $large.repository }}: ripgrep {{ lang.FormatNumber 0 $large.rg_ms }} ms, redvig {{ $large.redvig_ms }} ms, with the index built">
   <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:site" content="@jonnyzzz">
+  <meta name="twitter:title" content="{{ .Site.Title }} — {{ .Title }}">
+  <meta name="twitter:description" content="{{ .Description }}">
   <meta name="twitter:image" content="{{ $card }}">
   <link rel="icon" href="{{ "assets/favicon.ico" | relURL }}" sizes="16x16 32x32 48x48">
   <link rel="icon" href="{{ "assets/mark.svg" | relURL }}" type="image/svg+xml">

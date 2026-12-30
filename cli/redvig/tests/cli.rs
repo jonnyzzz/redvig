@@ -141,11 +141,11 @@ fn unknown_command_prints_error_and_usage_on_stderr_exits_2() {
 
 #[test]
 fn unknown_install_target_exits_2_with_error_and_usage() {
-    let out = run(&["install", "other"]);
+    let out = run(&["install", "claude"]);
     assert_eq!(out.status.code(), Some(2));
     assert!(out.stdout.is_empty());
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("ERROR: unknown install target: other"), "{stderr}");
+    assert!(stderr.contains("ERROR: unknown install target: claude"), "{stderr}");
     assert!(stderr.contains("Usage:"), "{stderr}");
 }
 

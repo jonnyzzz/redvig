@@ -139,10 +139,12 @@ pre { margin: 0; padding: 12px 14px; border-radius: 5px; background: var(--soft)
 .commands pre { margin-top: 5px; }
 .measured > div > a { display: inline-block; margin-top: 14px; color: var(--action); font-weight: 700; }
 .command-list { margin: 0; border-top: 2px solid var(--action); }
-.command-list > div { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 4px 18px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.command-list > div { display: grid; grid-template-columns: 165px minmax(0, 1fr); gap: 4px 18px; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .command-list dt { font-weight: 700; }
 .command-list dt code { margin-right: 8px; }
 .command-list dd { margin: 0; color: var(--muted); }
+.command-list dd strong { color: var(--ink); }
+.ide-layout > div > figure + figure { margin-top: 24px; }
 .ratios { margin-top: 18px; }
 .ratios > div { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); padding-block: 10px; }
 .ide-layout pre { margin-top: 20px; }
@@ -292,3 +294,15 @@ pre { margin: 0; padding: 12px 14px; border-radius: 5px; background: var(--soft)
 .nav nav .button :is(i, b) { font: inherit; }
 .track { margin: 56px 0 12px; font-size: 26px; }
 .track + .section-lede { margin-bottom: 28px; }
+.names .phone { display: none; }
+@media (max-width: 480px) {
+  .names :is(th, td):is(:nth-child(2), :nth-child(3)), .names .wide { display: none; }
+  .names span.phone { display: inline; }
+  .names small.phone { display: block; font-size: 12px; white-space: nowrap; }
+  .names :is(th, td) { padding-left: 10px; }
+  .names :is(th, td):last-child { padding-right: 10px; }
+  .names tbody th { font-size: 13px; }
+  .names tbody th small { font-size: 12px; }
+  .names .gain { font-size: 17px; font-weight: 700; }
+}
+.bars td:last-child { width: 65%; text-align: left; white-space: normal; }

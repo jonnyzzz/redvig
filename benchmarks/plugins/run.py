@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs Claude Code or Codex with the redvig plugin in a container, with a home of its own and with debug logs.
+"""Runs Codex with the redvig plugin, or Claude Code with the redvig MCP server, in a container, with a home of its own and with debug logs.
 
   run.py build REDVIG                      makes the image with this Linux binary of redvig
   run.py replay AGENT RECORD.json OUT      no network and no model: the answers come from the record
@@ -20,9 +20,9 @@ HERE = pathlib.Path(__file__).parent
 IMAGE, NETWORK = "redvig-plugins", "redvig-plugins"
 VERSIONS = {"CLAUDE": "2.1.358", "CODEX": "0.180.0"}
 AGENTS = {
-    "claude": """redvig install claude 2>/out/install.txt
+    "claude": """claude mcp add --scope user redvig -- ~/.redvig/bin/redvig mcp >/out/install.txt 2>&1
 claude -p "$Q" --output-format stream-json --verbose --debug-file /out/debug.log --effort low --no-session-persistence \
-  --allowedTools 'Bash,Read,Grep,Glob,Skill,mcp__plugin_redvig_redvig' >/out/events.jsonl 2>/out/stderr.txt""",
+  --allowedTools 'Bash,Read,Grep,Glob,Skill,mcp__redvig' >/out/events.jsonl 2>/out/stderr.txt""",
     "codex": """redvig install codex 2>/out/install.txt
 [ -z "$LINES" ] || printf '%s\\n' "$LINES" > ~/.codex/AGENTS.md
 RUST_LOG=codex_core=debug,codex_exec=debug codex exec --json --ephemeral --dangerously-bypass-approvals-and-sandbox "$Q" >/out/events.jsonl 2>/out/debug.log""",

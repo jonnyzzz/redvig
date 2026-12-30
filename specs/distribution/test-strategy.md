@@ -52,7 +52,7 @@ lanes also carry `target_compatible_with`, so no config runs them on another OS.
   development build setting disables updates regardless of the version label.
 - `--help` prints usage on stdout, exits 0. Unknown command prints usage on stderr, exits 2. Bad
   arguments exit 2 with the right message on stderr. `redvig install <x>` for any `x` other than
-  `redvig`, `claude`, and `codex` prints `ERROR: unknown install target: <x>` plus the usage text on stderr and exits 2;
+  `redvig` and `codex` prints `ERROR: unknown install target: <x>` plus the usage text on stderr and exits 2;
   `redvig install` with no argument is a missing-argument usage error (usage on stderr, exit 2).
 - `redvig mcp` negotiates `initialize`, handles `notifications/initialized` silently, answers
   `tools/list` (empty) and `ping`, and returns `-32601` for unknown requests with an ID.

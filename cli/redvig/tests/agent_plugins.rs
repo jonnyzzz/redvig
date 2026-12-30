@@ -1,4 +1,4 @@
-//! `redvig install claude|codex` as a user runs it, without a model: an agent that only writes down how it was called
+//! `redvig install codex` as a user runs it, without a model: an agent that only writes down how it was called
 //! stands on PATH. Then the plugin is used as the agent would use it: its MCP server is started and asked, and
 //! every tool that its instructions name must exist. The home has a space in its name.
 
@@ -76,12 +76,13 @@ fn ok(out: &Output) {
     assert!(out.status.success() && out.stdout.is_empty(), "{out:?}");
 }
 
-fn installs_and_starts(agent: &str, add: &str, remove: &str) {
-    let user = User::with(agent, agent);
-    let folder = user.home.join(".redvig").join("plugins").join(agent);
+#[test]
+fn installs_and_starts() {
+    let user = User::with("codex", "codex");
+    let folder = user.home.join(".redvig").join("plugins").join("codex");
     for _ in 0..2 {
-        ok(&user.run(&["install", agent]));
-        assert_eq!(user.calls(), ["mcp get redvig".to_string(), format!("plugin marketplace add {}", folder.display()), format!("plugin {add} redvig@redvig")]);
+        ok(&user.run(&["install", "codex"]));
+        assert_eq!(user.calls(), ["mcp get redvig".to_string(), format!("plugin marketplace add {}", folder.display()), "plugin add redvig@redvig".into()]);
     }
 
     // The launcher that `redvig install redvig` puts there.
@@ -110,27 +111,20 @@ fn installs_and_starts(agent: &str, add: &str, remove: &str) {
     drop(child.stdin.take());
     assert!(child.wait().unwrap().success());
 
-    ok(&user.run(&["uninstall", agent]));
-    assert_eq!(user.calls(), [format!("plugin {remove} redvig@redvig"), "plugin marketplace remove redvig".into()]);
+    ok(&user.run(&["uninstall", "codex"]));
+    assert_eq!(user.calls(), ["plugin remove redvig@redvig".to_string(), "plugin marketplace remove redvig".into()]);
     assert!(!folder.exists());
 }
 
 #[test]
-fn claude() {
-    installs_and_starts("claude", "install", "uninstall");
-}
-
-#[test]
-fn codex() {
-    installs_and_starts("codex", "add", "remove");
-}
-
-#[test]
-fn without_the_agent() {
-    let user = User::with("codex", "other");
-    let out = user.run(&["install", "claude"]);
+fn without_codex() {
+    let user = User::with("other", "other");
+    let out = user.run(&["install", "codex"]);
     let err = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(1));
-    assert!(err.contains("claude plugin marketplace add") && err.contains("claude is not on PATH"), "{err}");
-    assert_eq!(user.run(&["uninstall", "claude"]).status.code(), Some(1));
+    assert!(err.contains("codex plugin marketplace add") && err.contains("codex is not on PATH"), "{err}");
+    assert_eq!(user.run(&["uninstall", "codex"]).status.code(), Some(1));
+    for other in [&["uninstall", "claude"][..], &["uninstall"], &["install", "codex", "more"]] {
+        assert_eq!(user.run(other).status.code(), Some(2), "{other:?}");
+    }
 }

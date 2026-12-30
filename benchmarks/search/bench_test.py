@@ -73,18 +73,33 @@ class BenchTest(unittest.TestCase):
         data = json.loads((bench.HERE / "results.json").read_text("utf-8"))
         self.assertEqual(bench.render(readme, data), readme, "run bench.py --render results.json")
 
+    def test_search_page_shows_the_committed_results(self):
+        data = json.loads((bench.HERE / "results.json").read_text("utf-8"))
+        shown = tomllib.loads((bench.HERE.parent.parent / "website/data/search_benchmark.toml").read_text("utf-8"))
+        self.assertEqual("redvig " + data["redvig"]["version"].split("-")[0], shown["redvig"])
+        self.assertEqual([r["name"] for r in data["repositories"]], [r["name"] for r in shown["repositories"]])
+        for repository, row in zip(data["repositories"], shown["repositories"]):
+            absent = next(q for q in repository["queries"] if q["args"] == ["-n", "zzzznotfound"])
+            self.assertEqual(row["ripgrep_ms"], round(median(absent["ripgrep_ms"])))
+            self.assertEqual(row["redvig_ms"], round(median(absent["redvig_ms"])))
+            build = repository["index"]["build_ms"]
+            self.assertEqual(row["index_s"], round((median(build) if isinstance(build, list) else build) / 1000, 1))
+
     def test_homepage_shows_the_warm_results(self):
         """The table of the homepage has the medians over the random names of warm.json."""
         warm = json.loads((bench.HERE / "warm.json").read_text("utf-8"))
         shown = tomllib.loads((bench.HERE.parent.parent / "website/data/speed.toml").read_text("utf-8"))
         self.assertEqual(warm["redvig"].split("-")[0], shown["version"])
-        for row, repository in zip(shown["search"], warm["repositories"], strict=True):
+        self.assertEqual(len(shown["search"]), len(warm["repositories"]))
+        for repository in warm["repositories"]:
+            row = next(r for r in shown["search"] if r["repository"].lower() == repository["name"])
             ms = repository["ms"]
             self.assertEqual((row["repository"].lower(), row["files"]), (repository["name"], repository["files"]))
-            self.assertEqual(shown["names_large" if row["repository"] == "intellij-community" else "names"], len(repository["names"]))
+            self.assertEqual(shown["names_large" if row["files"] > 150_000 else "names"], len(repository["names"]))
             self.assertEqual(row["rg_ms"], round(median(ms["word"]["ripgrep"])))
             self.assertEqual(row["redvig_ms"], round(median(ms["word"]["redvig"])))
             self.assertEqual(row["refs_ms"], round(median(ms["refs"]["redvig"])))
+            self.assertEqual(row["def_ms"], round(median(ms["def"]["redvig"])))
             if "grep" in ms:
                 self.assertEqual(row["grep_ms"], round(median(ms["grep"]["grep"])))
                 self.assertEqual(row["redvig_grep_ms"], round(median(ms["grep"]["redvig"])))
