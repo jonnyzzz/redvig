@@ -292,3 +292,4 @@ pre { margin: 0; padding: 12px 14px; border-radius: 5px; background: var(--soft)
 .nav nav .button :is(i, b) { font: inherit; }
 .track { margin: 56px 0 12px; font-size: 26px; }
 .track + .section-lede { margin-bottom: 28px; }
+@media (max-width: 480px) { .names :is(th, td):nth-child(4) { display: none; } }
