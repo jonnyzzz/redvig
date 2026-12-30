@@ -40,7 +40,7 @@ cmd/genman/gen_kube_man.go:88: call in main (41-118): scheduler := schapp.NewSch
 cmd/kube-scheduler/scheduler.go:30: call in main (29-33): command := app.NewSchedulerCommand()
 ```
 
-- `finds no more`, or `finds no other line`: each line with the word is accounted for, in the directories that you gave. `grep` adds nothing. With `--no-tests` or `-g`, this counts only the files that are left.
+- `finds no more`, or `finds no other line`: each line with the word is accounted for, in the directories that you gave. `rg -w NAME` adds nothing. With `--no-tests` or `-g`, this counts only the files that are left.
 - `call in main (37-93)` is the function around the use, and its lines. No need to open the file.
 
 Look further when:
@@ -61,14 +61,14 @@ If your user has not asked for redvig, ask first: this runs an installer from th
 
 It installs into `~/.redvig` without administrator rights, and adds a link or a PATH entry for later shells. In this shell, call `~/.redvig/bin/redvig` (Windows: `%USERPROFILE%\.redvig\bin\redvig.cmd`).
 
-- The first command builds an index in `~/.redvig/index`. The first `refs` or `def` took 4 s in Keycloak and 65 s in Linux (0.9.1, 6 cores). Later answers follow your edits. On macOS, with 50,000 files or more, a rare edit is missed for up to 10 minutes.
+- The first search builds an index in `~/.redvig/index`. With `refs` or `def` it took 4 s in Keycloak, 65 s in Linux (0.9.1, 6 cores). Later answers follow your edits. On macOS, with 50,000 files or more, a rare edit is missed for up to 10 minutes.
 - `redvig index clear` deletes the index.
-- Usage statistics are off until the user says yes (0.14+). Never decide for them: run `redvig telemetry on` only after a yes. https://redvig.dev/privacy/
+- Usage statistics are off until the user says yes (0.14+). Run `redvig telemetry on` only after a yes. https://redvig.dev/privacy/
 
 ## Limits
 
-- `refs`, `def`, `symbols`, `outline`, and `code` know Java, Kotlin, C, C++, C#, Go, Python, JavaScript, TypeScript, and Rust. `rg` works in every language.
-- Files that `.gitignore` leaves out are skipped. `rg --no-ignore` searches them.
+- `refs`, `def`, `symbols`, `outline`, and `code` know Java, Kotlin, C, C++, C#, Go, Python, JavaScript, TypeScript, and Rust. `rg` works in every language, and in source files over 2 MB.
+- Files in `.gitignore` are skipped. `rg --no-ignore` searches them.
 - `refs` takes `addUser`, not `UserProvider.addUser`. `def` takes both, but does not look into supertypes.
 
 ## Optional: MCP and JetBrains IDEs

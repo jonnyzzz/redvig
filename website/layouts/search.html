@@ -7,7 +7,7 @@
     <section class="commands wrap" aria-labelledby="commands-title">
       <div>
         <h2 id="commands-title">Search and read, in two ways.</h2>
-        <p>The command line and the MCP tools run the same code and give the same text. Over MCP, your agent gets <code>rg</code>, the commands for code, and <code>ide</code>, which can run code in your JetBrains IDE; the others stay on the command line, so that the list of tools is short. An answer to an MCP call ends after 60,000 bytes and says so; the command line has no limit. None of the commands changes your files.</p>
+        <p>The command line and the MCP tools run the same code and give the same text. Over MCP, your agent gets <code>rg</code>, the commands for code, and <code>ide</code>, which can run code in your JetBrains IDE; the others stay on the command line, so that the list of tools is short. An answer to an MCP call ends after 60,000 bytes and says so; the command line has no limit. The commands for search and code change none of your files; <code>ide</code> can.</p>
         <p class="code-label">On the command line</p>
         <pre><code>redvig rg -n foo src</code></pre>
         <p class="code-label">The arguments of the <code>rg</code> MCP tool</p>
@@ -44,7 +44,7 @@
       <div class="workflow-grid">
         <article><h3>Checked before every answer</h3><p>Each command first checks which files have changed since the index was built, and reads those from the disk instead. Two rare gaps are left. An edit is not seen when it keeps a file’s size and restores its time stamps. And on macOS, in repositories with 50,000 files or more, redvig asks the system which files changed, and can miss an edit for up to 10 minutes.</p></article>
         <article><h3>Mapped into memory</h3><p>The index is memory-mapped. A command loads only the pages it needs, and parallel commands share them. There is no server to keep running.</p></article>
-        <article><h3>Fast in a new worktree</h3><p>A new Git worktree takes over the matching parts of an index of the same repository. Only the files that differ are read again.</p></article>
+        <article><h3>Fast in a new worktree</h3><p>A new Git worktree takes over the matching parts of an index of the same repository. redvig compares the files, and indexes only the parts that differ.</p></article>
         <article><h3>Kept on your machine</h3><p>The index holds your sources, so it stays in <code>~/.redvig/index</code>, readable only by you.</p></article>
       </div>
     </section>

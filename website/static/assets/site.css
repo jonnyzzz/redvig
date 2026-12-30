@@ -305,3 +305,4 @@ pre { margin: 0; padding: 12px 14px; border-radius: 5px; background: var(--soft)
   .names tbody th small { font-size: 12px; }
   .names .gain { font-size: 17px; font-weight: 700; }
 }
+.bars td:last-child { width: 65%; text-align: left; white-space: normal; }

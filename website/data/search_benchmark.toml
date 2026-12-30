@@ -40,7 +40,7 @@ index_s = 6.8
 # ripgrep's time divided by redvig's, the lowest and the highest of the four repositories.
 [[ratios]]
 query = "Text that is not there"
-ratio = "9 to 86 times faster"
+ratio = "9 to 85 times faster"
 
 [[ratios]]
 query = "A common word, such as TODO"

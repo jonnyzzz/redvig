@@ -36,7 +36,7 @@ claude mcp add --scope user redvig -- ~/.redvig/bin/redvig mcp
 
 ## What it answers
 
-Run it inside a Git repository. The first command builds the index; later answers follow your edits.
+Run it inside a Git repository. The first search builds the index for text, and the first question about code builds the one for code. Later answers follow your edits.
 
 | Question | Command |
 |---|---|
@@ -93,6 +93,7 @@ Medians on a Mac with redvig 0.14.1 and ripgrep 16.0.0. An agent with redvig, ag
 ## Limits
 
 - redvig matches names, not types: another declaration of the same name has its uses in the answer too. A compiler or an IDE knows types.
+- Source files over 2 MB are only in the text search.
 - In a small repository `grep` does the job without an index.
 - Building the index takes time once: with redvig 0.9.1 on 6 cores in Docker, the first `refs` took 4 s in Keycloak and 65 s in Linux.
 - `redvig mcp` keeps redvig up to date. If your agent calls redvig only in a shell, run the installer again to update.
