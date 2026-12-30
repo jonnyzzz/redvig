@@ -14,7 +14,7 @@
 {{- $total := add $s.runs $before.runs }}{{ range $d.trials }}{{ $total = add $total .runs }}{{ end }}{{ $total = add $total $words.runs }}
     <section class="pricing-hero wrap" aria-labelledby="bench-title">
       <h1 id="bench-title">What we measured, <span class="underlined">losses included.</span></h1>
-      <p>Search commands against ripgrep, and {{ $total }} runs of a coding agent with and without redvig, in four large open-source repositories. The numbers of every run are published, and you can repeat the runs.</p>
+      <p>Search commands against ripgrep in {{ len hugo.Data.speed.search }} open-source repositories, and {{ $total }} runs of a coding agent with and without redvig in four of them. The numbers of every run are published, and you can repeat the runs.</p>
     </section>
     <section class="workflows results wrap" aria-labelledby="short-title">
       <h2 id="short-title">In short.</h2>

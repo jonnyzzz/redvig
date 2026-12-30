@@ -4,7 +4,7 @@
 
 **Faster coding agents in large repositories.** Website: **[redvig.dev](https://redvig.dev/)**
 
-[![redvig: faster coding agents in large repositories. Finding a name in intellij-community takes ripgrep 3,518 ms, and redvig 31 ms](website/static/assets/preview.png)](https://redvig.dev/)
+[![redvig: faster coding agents in large repositories. Finding a name in intellij-community takes ripgrep 3,612 ms, and redvig 26 ms](website/static/assets/preview.png)](https://redvig.dev/)
 
 redvig indexes the text, declarations, and uses in your Git repository. Then your agent finds the likely callers of a function with one command, and sees the matching lines. It is a command-line tool and an MCP server, for the agent and the model that you already have. It runs on your machine and needs no IDE and no account.
 
@@ -67,12 +67,21 @@ Finding a name in the whole repository, with the index built and the files in me
 
 | Repository | Files | ripgrep | redvig |
 |---|---|---|---|
-| Linux | 98,261 | 580 ms | 55 ms |
-| Kubernetes | 32,126 | 221 ms | 24 ms |
-| Keycloak | 13,692 | 110 ms | 19 ms |
-| intellij-community | 298,191 | 3,518 ms | 31 ms |
+| Chromium | 526,658 | 6,036 ms | 40 ms |
+| intellij-community | 298,191 | 3,612 ms | 26 ms |
+| LLVM | 196,222 | 1,195 ms | 30 ms |
+| Kotlin | 121,936 | 921 ms | 29 ms |
+| Linux | 98,261 | 568 ms | 25 ms |
+| OpenJDK | 72,406 | 547 ms | 29 ms |
+| .NET runtime | 57,928 | 390 ms | 24 ms |
+| Elasticsearch | 54,466 | 490 ms | 25 ms |
+| Kubernetes | 32,126 | 223 ms | 19 ms |
+| Gradle | 28,491 | 318 ms | 22 ms |
+| VS Code | 21,772 | 165 ms | 18 ms |
+| ThingsBoard | 14,264 | 116 ms | 14 ms |
+| Keycloak | 13,692 | 111 ms | 13 ms |
 
-Medians on a Mac with redvig 0.11.1 and ripgrep 16.0.0. An agent with redvig, against the same agent without it:
+Medians on a Mac with redvig 0.14.1 and ripgrep 16.0.0. An agent with redvig, against the same agent without it:
 
 - **−56% time, −32% input tokens** on six questions such as "who calls this?" (Kilo with Qwen4, redvig 0.11.1). This shows where redvig helps most, and we used these questions to improve it.
 - **−9% time** on 18 mixed tasks with renames and edits, our stricter test (Kilo with Inkling 2 Mini, redvig 0.9.1).

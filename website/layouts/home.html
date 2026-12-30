@@ -58,7 +58,7 @@
           <thead><tr><th scope="col">Repository</th><th scope="col">ripgrep</th><th scope="col">redvig</th><th scope="col">Faster</th></tr></thead>
           <tbody>
             {{- range sort $speed.search "files" "desc" }}
-            <tr><th scope="row">{{ .repository }} <small>{{ lang.FormatNumber 0 .files }} files</small></th><td>{{ lang.FormatNumber 0 .rg_ms }} ms</td><td><strong>{{ .redvig_ms }} ms</strong></td><td>{{ div (float .rg_ms) .redvig_ms | math.Round }}×</td></tr>
+            <tr><th scope="row">{{ .title | default .repository }} <small>{{ lang.FormatNumber 0 .files }} files</small></th><td>{{ lang.FormatNumber 0 .rg_ms }} ms</td><td><strong>{{ .redvig_ms }} ms</strong></td><td>{{ div (float .rg_ms) .redvig_ms | math.Round }}×</td></tr>
             {{- end }}
           </tbody>
         </table>
