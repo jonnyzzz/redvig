@@ -1763,6 +1763,11 @@ pub fn package(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, St
             let declared = all.keys().any(|p| p.is_declared(wanted));
             all.retain(|p, _| if exact { p.is(wanted) } else if declared { p.is_declared(wanted) } else { p.is_in(wanted) });
         }
+        // What is counted and shown must still be there.
+        let shown: Vec<(usize, usize)> = all.values().flatten().copied().collect();
+        shown.into_par_iter().for_each(|(p, f)| {
+            symbols.counts(p, f);
+        });
         // One package, or those of one directory: a Go package and its tests.
         let place = all.keys().next().map(|p| &p.dir);
         let one = all.len() == 1 || place.is_some_and(|d| d.is_some() && all.keys().all(|p| p.dir == *d));

@@ -257,7 +257,7 @@ fn answers_follow_the_journal() {
 fn answers_check_what_the_journal_left_out() {
     let store = |repo: &Repo| fs::read_dir(repo.base.join("home/.redvig/index")).unwrap().next().unwrap().unwrap().path().join("seen");
     let numbers = |seen: &Path| fs::read_to_string(seen).unwrap_or_else(|e| panic!("{}: {e}", seen.display())).split('\n').nth(3).unwrap().to_owned();
-    let calls: [&[&str]; 11] = [
+    let calls: [&[&str]; 14] = [
         &["rg", "-n", "gone_name"],
         &["rg", "-c", "gone_name"],
         &["rg", "--files-without-match", "other_name", "src"],
@@ -269,6 +269,9 @@ fn answers_check_what_the_journal_left_out() {
         &["def", "gone_name"],
         &["symbols", "gone_name"],
         &["refs", "comment_name"],
+        &["package"],
+        &["package", "src"],
+        &["package", "--glob", "s*"],
     ];
     for (number, args) in calls.iter().enumerate() {
         let mut repo = Repo::new(&format!("journal-gap-{number}"));
