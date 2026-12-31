@@ -244,7 +244,7 @@ java/shop/store/Store.java:2: interface shop.store.Store: public interface Store
         repo.same(args);
         assert_eq!(repo.run(args).status.code(), Some(1), "{args:?}");
     }
-    for args in [&["symbols", "("][..], &["symbols", "-k", "thing", "x"], &["symbols", "-t", "cobol", "x"], &["symbols", "x", "absent"], &["symbols"]] {
+    for args in [&["symbols", "("][..], &["symbols", "-k", "thing", "x"], &["symbols", "-t", "cobol", "x"], &["symbols", "x", "absent/"], &["symbols"]] {
         assert_eq!(repo.run(args).status.code(), Some(2), "{args:?}");
     }
     // From a directory below, for the whole repository, with paths that work there.
@@ -1532,18 +1532,17 @@ fn several_names_share_the_paths_and_any_answer_counts() {
 }
 
 #[test]
-fn options_point_to_the_right_call() {
+fn a_kind_in_place_of_a_language_is_a_kind() {
     let repo = Repo::new("agent-options");
-    for kind in ["interface", "class", "method", "function", "field"] {
-        let wrong = repo.run(&["symbols", "Shop", "-t", kind]);
-        assert_eq!(wrong.status.code(), Some(2));
-        let hint = String::from_utf8(wrong.stderr).unwrap();
-        assert!(hint.contains(&format!("-k {kind}")) && hint.lines().count() == 1, "{hint}");
+    repo.write("a.go", "package a\ntype Shop struct{}\nfunc (s Shop) OpenShop() {}\nfunc CloseShop() {}\n");
+    for (kind, count) in [("struct", 1), ("method", 1), ("function", 1), ("func", 2)] {
+        let answer = repo.same(&["symbols", "Shop", "-k", kind]);
+        assert_eq!(answer.lines().count(), count, "{kind}: {answer}");
+        if kind != "func" {
+            assert_eq!(repo.same(&["symbols", "Shop", "-t", kind]), answer);
+        }
     }
-    let wrong = repo.run(&["code", "a($X)", "b($X)"]);
-    assert_eq!(wrong.status.code(), Some(2));
-    let hint = String::from_utf8(wrong.stderr).unwrap();
-    assert!(hint.contains("one call for each pattern") && hint.lines().count() == 1, "{hint}");
+    assert_eq!(repo.same(&["symbols", "Shop", "-t", " Go"]).lines().count(), 3);
     repo.write("main/One.java", "package shared; class One {}\n");
     repo.write("test/Two.java", "package shared; import some.Thing; class Two {}\n");
     assert_eq!(repo.same(&["package", "shared", "main"]), "shared: 1 file\nmain/One.java: 1 declaration\n");

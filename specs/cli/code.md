@@ -10,13 +10,15 @@ redvig code 'if err != nil { return $$$ }' pkg/kubelet
 redvig code '$A.equals($A)'
 ```
 
-Use one call for each pattern. Each argument after the pattern must be a path that exists.
+Several patterns are answered one after the other, each below a line `pattern: PATTERN`. An argument after the first
+pattern is a path when it exists. A lone word, or something with a `/` that does not look like code, is refused: it is a
+path with a mistake, or a name for `refs`. `$$$` at an end of the pattern says nothing, and is left out.
 
 | In a pattern | Stands for |
 |---|---|
 | `$NAME` | one node of the syntax: a name, a call, a block. The same name twice is the same code twice |
 | `$_` | one node, each time any |
-| `$$$`, `$$$NAME` | any number of nodes beside each other, also none. Not at the beginning or the end of a pattern |
+| `$$$`, `$$$NAME` | any number of nodes beside each other, also none. At the beginning or the end of a pattern it says nothing |
 | `\$` | a dollar sign, needed only before a capital letter, `_`, or `$$`: `$name`, `$1`, and `$(` are text of the language |
 | white space | any white space, a line break, a comment, or nothing between two tokens |
 | the rest | itself |

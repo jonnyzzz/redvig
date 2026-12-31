@@ -199,6 +199,39 @@ fn list_tools() -> Vec<Value> {
     TOOLS.iter().filter_map(describe).collect()
 }
 
+/// Arguments that came as one text: a list written as JSON, or words as in a shell. For a command that takes text or code,
+/// a line without an option or a quote is the pattern, with its spaces.
+fn one_line(name: &str, line: &str) -> Result<Vec<std::ffi::OsString>, String> {
+    if let Ok(list) = serde_json::from_str::<Vec<String>>(line) {
+        return Ok(list.into_iter().map(Into::into).collect());
+    }
+    let whole = matches!(name, "rg" | "code") && !line.starts_with(['-', '"', '\'']);
+    if whole {
+        return Ok(vec![line.into()]);
+    }
+    let (mut words, mut word, mut quote) = (vec![], None::<String>, None);
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            None if c.is_whitespace() => words.extend(word.take().map(Into::into)),
+            None if c == '"' || c == '\'' => {
+                quote = Some(c);
+                word.get_or_insert_default();
+            }
+            _ if c == '\\' && quote != Some('\'') && chars.peek().is_some_and(|n| matches!(n, '"' | '\'' | '\\' | '$' | ' ')) => {
+                word.get_or_insert_default().extend(chars.next());
+            }
+            _ => word.get_or_insert_default().push(c),
+        }
+    }
+    if quote.is_some() {
+        return Err("args must be an array of strings: this text has a quote that does not end".into());
+    }
+    words.extend(word.map(Into::into));
+    Ok(words)
+}
+
 /// Runs one tool. The error is for a request that names no tool or has wrong
 /// parameters; a command that fails is a result.
 fn call_tool(params: &Value, index_home: Option<PathBuf>, cache: &Cache, cancel: &Cancel) -> Result<Value, String> {
@@ -211,6 +244,7 @@ fn call_tool(params: &Value, index_home: Option<PathBuf>, cache: &Cache, cancel:
             .iter()
             .map(|a| a.as_str().map(Into::into).ok_or("args must be strings"))
             .collect::<Result<Vec<std::ffi::OsString>, _>>()?,
+        Some(Value::String(line)) => one_line(name, line)?,
         Some(_) => return Err("args must be an array of strings".into()),
     };
     let cwd = match input.get("cwd") {

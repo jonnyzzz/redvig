@@ -178,6 +178,7 @@ const SHORT: [(&str, &[&str]); 8] =
 
 /// The full name of a language, or the message for one that is not known.
 pub fn by_name(name: &str) -> Result<&'static str, String> {
+    let name = &*name.trim().to_lowercase();
     let short = |full: &str| SHORT.iter().find(|s| s.0 == full).map_or(&[][..], |s| s.1);
     if let Some(l) = LANGUAGES.iter().find(|l| l.name == name || short(l.name).contains(&name)) {
         return Ok(l.name);

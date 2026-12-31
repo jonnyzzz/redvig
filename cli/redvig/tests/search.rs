@@ -706,7 +706,12 @@ fn mcp_runs_the_same_commands() {
     assert!(call(&["cat"], "").1, "a call has no standard input");
     let (text, failed) = call(&["cat", "long.txt"], "");
     assert!(!failed && text.len() <= 60_000 && text.contains("[output cut at 60000 bytes"));
-    for (name, arguments) in [("rm", json!({})), ("rg", json!({ "args": "needle" })), ("rg", json!({ "args": [], "cwd": "relative" }))] {
+    // One text in place of a list: words with quotes, a list as JSON, and a pattern with a space.
+    let mut line = |name: &str, args: &str| request("tools/call", json!({ "name": name, "arguments": { "args": args } }))["result"]["content"][0]["text"].as_str().unwrap().to_owned();
+    assert_eq!(line("grep", "-n 'a fresh' src/lib.rs"), "1:a fresh needle\n");
+    assert_eq!(line("grep", r#"["-n", "fresh", "src/lib.rs"]"#), "1:a fresh needle\n");
+    assert_eq!(line("rg", "a fresh"), "src/lib.rs:a fresh needle\n");
+    for (name, arguments) in [("rm", json!({})), ("rg", json!({ "args": 1 })), ("find", json!({ "args": "'src" })), ("rg", json!({ "args": [], "cwd": "relative" }))] {
         assert_eq!(request("tools/call", json!({ "name": name, "arguments": arguments }))["error"]["code"], -32602);
     }
     drop(stdin);

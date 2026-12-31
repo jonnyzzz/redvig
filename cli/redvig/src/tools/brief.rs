@@ -57,7 +57,7 @@ Without a name, list all packages. With one, the files of the package and what t
 args: [\"NAME\", \"DIR\"], [\"org.keycloak.models\"], [\"--glob\", \"org.keycloak.**\"], or a directory, a Go import path, or a Rust module.";
 
 pub const CODE: &str = "\
-Find code by its shape, one call per pattern. White space, line breaks, and comments do not matter.
+Find code by its shape, for one pattern or several. White space, line breaks, and comments do not matter.
 args: [\"foo($X, null)\"], [\"-t\", \"java\", \"catch ($E) { }\", \"PATH\"], [\"if err != nil { return $$$ }\"].
 $NAME is one part of the syntax, and the same name twice is the same code twice; $_ is any one part; $$$ is any number of parts.
 The pattern must be a whole piece of code, with its closing brackets. Also -g GLOB, and -l for file names only.";
