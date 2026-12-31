@@ -35,6 +35,19 @@ common:ci --show_timestamps
 common --enable_platform_specific_config
 build:windows --@rules_rust//rust/settings:extra_rustc_flag=-Ctarget-feature=+crt-static
 
+# The remote cache (specs/build/bazel.md, § Remote cache): `--config=cache-read` takes results from it. This token can
+# only read. CI writes, with a token that is not in the repository. Without the cache, Bazel builds as before.
+common:cache --remote_cache=grpcs://cache.eu-central-a.buildfetch.com
+common:cache --remote_instance_name=reapi/bazel/b9gyax
+common:cache --remote_cache_compression
+common:cache --remote_timeout=20s
+common:cache --remote_local_fallback --incompatible_remote_local_fallback_for_remote_cache
+# One more try, and after many failures none: else each action waits for a cache that is gone.
+common:cache --remote_retries=1 --remote_retry_max_delay=200ms --experimental_circuit_breaker_strategy=failure
+common:cache --remote_upload_local_results=false
+common:cache-read --config=cache
+common:cache-read --remote_cache_header=Authorization='Bearer 2f41dbe4-0bdf-445c-9f8e-0b63e8c30620'
+
 try-import %workspace%/user.bazelrc
 
 # Per-runner CI configs: re-enable only the tags the runner has.
