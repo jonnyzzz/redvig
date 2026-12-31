@@ -1,0 +1,10 @@
+model = "model"
+model_provider = "local"
+model_reasoning_effort = "low"
+# A tool of the OpenAI servers. Other servers refuse the request.
+web_search = "disabled"
+
+[model_providers.local]
+name = "local"
+base_url = "http://model:8000/v1"
+wire_api = "responses"

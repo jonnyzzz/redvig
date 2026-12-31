@@ -34,6 +34,12 @@ To connect redvig as an MCP server to Claude Code:
 claude mcp add --scope user redvig -- ~/.redvig/bin/redvig mcp
 ```
 
+To Codex, as a plugin (`redvig uninstall codex` removes it):
+
+```sh
+~/.redvig/bin/redvig install codex
+```
+
 ## What it answers
 
 Run it inside a Git repository. The first search builds the index for text, and the first question about code builds the one for code. Later answers follow your edits.

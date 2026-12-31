@@ -1334,12 +1334,14 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
     };
     let below: Vec<OsString> = files.paths.iter().map(|p| repo.root.join(bytes_path(p)).into()).collect();
     let mut others = known.and_then(|known| rest::rest(cx, io, &repo.root, &below, what, &known));
+    // `rg` may find more in the files that these leave out.
+    let narrowed = no_tests || files.globs.is_some();
     if let Some(others) = &mut others {
         others.retain(|r| !(no_tests && is_test(&r.path)) && files.globs_keep(&r.path));
     }
     if hits.is_empty() {
         if let Some(others) = others.as_mut().filter(|o| !o.is_empty() && hidden == 0) {
-            io.out.line(format!("no use of {what} that the syntax shows; {}", counted(others, what)).as_bytes());
+            io.out.line(format!("no use of {what} that the syntax shows; {}", counted(others, what, narrowed)).as_bytes());
             if !wanted.is_empty() {
                 others.retain(|r| r.what < rest::NO_CODE);
             }
@@ -1352,7 +1354,7 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
         };
         let mut text = text + &left.summary();
         if !wanted.is_empty() && let Some(others) = &others {
-            text += &format!("; {}", counted(others, what));
+            text += &format!("; {}", counted(others, what, narrowed));
         }
         return Ok(nothing(&symbols, &text, io));
     }
@@ -1368,7 +1370,7 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
     };
     let mut head = head + &left.summary();
     if let Some(others) = &others {
-        head += &format!("; {}", counted(others, what));
+        head += &format!("; {}", counted(others, what, narrowed));
     }
     io.out.line(head.as_bytes());
     print(repo, &symbols, &hits, io);
@@ -1410,10 +1412,11 @@ fn known(symbols: &Symbols, tables: &[Vec<usize>], name: &str) -> Option<Known> 
     Some(places.into_iter().map(lines).collect())
 }
 
-/// How many other lines there are, by what is around the word.
-fn counted(others: &[rest::Rest], name: &str) -> String {
+/// How many other lines there are, by what is around the word. `narrowed`: only in the files that a filter left.
+fn counted(others: &[rest::Rest], name: &str, narrowed: bool) -> String {
+    let place = if narrowed { " in the files that are left" } else { "" };
     if others.is_empty() {
-        return format!("rg -w {name} finds no other line");
+        return format!("rg -w {name} finds no other line{place}");
     }
     if others.len() > rest::MAX_READ {
         return format!("{} other lines have the word, not shown: rg -nw {name}", others.len());
@@ -1421,7 +1424,7 @@ fn counted(others: &[rest::Rest], name: &str) -> String {
     let kinds = WHAT.iter().enumerate().map(|(i, w)| (others.iter().filter(|r| r.what == i).count(), w)).filter(|k| k.0 > 0);
     let kinds: Vec<String> = kinds.map(|(n, w)| format!("{n} {w}")).collect();
     let (lines, have) = if others.len() == 1 { ("line", "has") } else { ("lines", "have") };
-    format!("{} other {lines} {have} the word ({}), and rg -w {name} finds no more", others.len(), kinds.join(", "))
+    format!("{} other {lines} {have} the word ({}), and rg -w {name} finds no more{place}", others.len(), kinds.join(", "))
 }
 
 fn print_rest(repo: &Repository, others: &[rest::Rest], name: &str, io: &mut Io) {
