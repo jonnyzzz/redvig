@@ -51,6 +51,11 @@ jobs:
           bazelisk-cache: true
           disk-cache: ide
           repository-cache: true
+      - name: Use the remote cache
+        shell: bash
+        env:
+          BUILDFETCH_TOKEN: ${{ secrets.BUILDFETCH_TOKEN }}
+        run: tools/remote_cache.sh
       - name: Build redvig and the IDE module
         run: ./bazelw build --config=ci //cli:redvig //intellij:module //intellij:guides_smoke
       # Not cached: a download takes seconds, and restoring a cache of this size takes longer.

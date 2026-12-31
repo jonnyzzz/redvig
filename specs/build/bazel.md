@@ -264,5 +264,17 @@ The IntelliJ plugin is the first JVM code. `MODULE.bazel` adds `rules_java`, `ru
   deploys (`tools/release/check.sh`).
 - Both workflows use `bazel-contrib/setup-bazel` only for its caches (Bazelisk, disk, and repository
   caches). The build itself still goes through `./bazelw`.
-- Later, a remote cache (for example BuildBuddy, EngFlow, or `bazel-remote`) can be added with a
-  `--config=remote` block in `.bazelrc`.
+- `ci.yml` and `ide.yml` also use the remote cache, see below. `release.yml` and `pages.yml` do not: what we publish is not
+  built from the outputs of other workflows.
+
+## Remote cache
+
+[BuildFetch](https://buildfetch.com/docs/buildfetch-cache/bazel-remote-caching) keeps the results of actions and tests for
+CI and for our machines. The settings are in `.bazelrc`.
+
+- **To read**, put `common --config=cache-read` into `user.bazelrc` (git-ignored), or run `tools/remote_cache.sh` once in a
+  new clone. The token in `.bazelrc` can only read. It is not on by default, so that each clone of this public repository does not
+  use up the limits of the cache.
+- **To write**, run `tools/remote_cache.sh` with the token in `BUILDFETCH_TOKEN`. CI has it as a secret of the repository.
+  It must never be in a commit or in a log. GitHub gives secrets to no pull request from a fork: those only read.
+- When the cache cannot be reached, Bazel builds as without it.
