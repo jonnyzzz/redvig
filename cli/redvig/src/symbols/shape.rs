@@ -75,9 +75,11 @@ impl Shape {
         if !items.iter().any(|i| matches!(i, Item::Text(_))) {
             return Err("a pattern needs some text besides the placeholders".into());
         }
-        if matches!(items[0], Item::Many(_)) || matches!(items.last(), Some(Item::Many(_))) {
-            return Err("$$$ needs text on both sides, as in f($$$)".into());
-        }
+        // At an end, any number of parts is also none, so it says nothing: `Rectangle[] $$$` is `Rectangle[]`.
+        let blank = |i: &Item| matches!(i, Item::Many(_)) || matches!(i, Item::Text(t) if t.iter().all(u8::is_ascii_whitespace));
+        let end = items.iter().rposition(|i| !blank(i)).map_or(0, |i| i + 1);
+        items.truncate(end);
+        items.drain(..items.iter().position(|i| !blank(i)).unwrap_or(0));
         Ok(Shape { items, names: names.len(), repeated })
     }
 
@@ -522,11 +524,12 @@ mod tests {
 
     #[test]
     fn patterns_that_cannot_work() {
-        for (pattern, reason) in [("$X", "needs some text"), ("", "needs some text"), ("get$NAME()", "follows a letter"), ("$$$ f()", "both sides"), ("f($$$", "both sides")] {
+        for (pattern, reason) in [("$X", "needs some text"), ("", "needs some text"), ("get$NAME()", "follows a letter"), ("$$$ $$$", "needs some text")] {
             let e = Shape::new(pattern).err().unwrap_or_default();
             assert!(e.contains(reason), "{pattern}: {e}");
         }
         assert_eq!((Shape::new("if ($X) {").unwrap().open_bracket(), Shape::new("f($X)").unwrap().open_bracket()), (Some('{'), None));
+        assert_eq!(Shape::new("$$$ a[] $$$").unwrap().order(), Shape::new("a[]").unwrap().order());
         assert_eq!(Shape::new("a.$b($C, \\$D, $1)").unwrap().names, 1);
         assert_eq!(Shape::new("foo_bar($X, \"it s\")").unwrap().words(), ["foo_bar", "it", "s"]);
     }

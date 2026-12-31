@@ -21,10 +21,10 @@ use crate::symbols::languages::{self, LANGUAGES};
 use crate::symbols::shape::{Code, Shape};
 
 pub const HELP: &str = "\
-Usage: code [OPTIONS] PATTERN [PATH...]
-Use one call for each pattern.
+Usage: code [OPTIONS] PATTERN... [PATH...]
 Code of this shape, in the source files of the working directory or below PATH:
   PATH:LINE: SOURCE LINES
+Several patterns are answered one after the other, each below its own line `pattern: PATTERN`.
 White space, line breaks, and comments do not matter. A placeholder is in capital letters:
   $NAME        one part of the syntax: a name, a call, a block. The same name twice is the same code twice
   $_           one part, and each may differ
@@ -52,7 +52,7 @@ struct Search<'a> {
     words: Vec<RegexMatcher>,
     /// None when the pattern is too long for one.
     order: Option<RegexMatcher>,
-    languages: Vec<&'static str>,
+    languages: &'a [&'static str],
     names_only: bool,
     stop: &'a (dyn Fn() -> bool + Sync),
 }
@@ -67,6 +67,7 @@ pub fn code(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, Strin
             Short('t') | Long("type") => languages.push(languages::by_name(&text(p.value().map_err(e)?)?)?),
             Short('g') | Long("glob") => drop(globs.add(&text(p.value().map_err(e)?)?).map_err(|e| e.to_string())?),
             Short('l') | Long("files-with-matches") => names_only = true,
+            Short('n') | Long("line-number") => {}
             Value(v) => free.push(v),
             other => return Err(unsupported(other)),
         }
@@ -74,65 +75,112 @@ pub fn code(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, Strin
     if free.is_empty() {
         return Err("a pattern is required; see --help".into());
     }
-    let pattern = text(free.remove(0))?;
-    if let Some(path) = free.iter().find(|p| !cx.cwd.join(p).exists()) {
-        return Err(format!("{} is not a path; use one call for each pattern", path.to_string_lossy()));
+    let mut patterns = vec![text(free.remove(0))?];
+    let mut paths = vec![];
+    for arg in free {
+        if cx.cwd.join(&arg).exists() {
+            paths.push(arg);
+            continue;
+        }
+        let arg = text(arg)?;
+        // A path with a mistake must not look like code that is nowhere.
+        if arg.contains('/') && !arg.contains(|c: char| c.is_whitespace() || "$(){};=\"'".contains(c)) {
+            return Err(format!("{arg}: No such file or directory"));
+        }
+        // A lone word is in far too many places.
+        if arg.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            return Err(format!("{arg} is not a path, and as a pattern only a word: redvig refs {arg} finds the uses of a name"));
+        }
+        patterns.push(arg);
     }
-    let shape = Shape::new(&pattern)?;
-    // A word of the pattern is a whole word, or part of a longer one such as `a.b` in a string.
-    let pattern = |w: &String| engine::Pattern { patterns: vec![w.clone()], fixed: true, ..Default::default() };
-    let patterns: Vec<_> = shape.words().iter().map(pattern).collect();
-    let query = patterns.iter().map(|p| p.query()).fold(crate::index::trigram::Query::All, |a, b| a.and(b));
-    let words = patterns.iter().map(|p| p.matcher(true)).collect::<Result<Vec<_>, _>>()?;
-    let order = RegexMatcherBuilder::new().unicode(false).build(&shape.order()).ok();
     let filter = Filter { overrides: globs.build().map_err(|e| e.to_string())?, ..Default::default() };
-
-    let mut failed = false;
-    let err = &mut *io.err;
-    let mut error = |path: &OsStr, e: std::io::Error| {
-        failed = true;
-        let _ = writeln!(err, "code: {}: {}", path.to_string_lossy(), reason(&e));
-    };
-    let mut entries = select(cx, &free, &filter, &Want { query: &query, dirs: false, links: false, text: true }, &mut error);
-    entries.retain(|e| languages::is_source(&path_bytes(&e.abs())));
-    let cancel = io.out.cancel.clone();
-    let stop = move || cancel.cancelled();
-    let search = Search { shape, words, order, languages, names_only, stop: &stop };
-    let (mut matches, mut left_out) = (0, 0);
-    // A window at a time, so that a full output stops the work.
-    'windows: for window in entries.chunks(rayon::current_num_threads() * 64) {
-        let seen: Vec<Seen> = window.par_iter().map_init(Extractor::default, |x, e| search.file(x, e)).collect();
-        if io.out.cancel.cancelled() {
+    let asked = Asked { languages, names_only, paths, filter };
+    if let [pattern] = &patterns[..] {
+        return asked.find(cx, pattern, io);
+    }
+    let mut status = 1;
+    for pattern in &patterns {
+        if !io.out.write(format!("pattern: {pattern}\n").as_bytes()) {
             break;
         }
-        for one in seen {
-            match one {
-                Seen::Nothing => {}
-                Seen::LeftOut => left_out += 1,
-                Seen::Failed(e) => {
-                    failed = true;
-                    let _ = writeln!(io.err, "code: {e}");
-                }
-                Seen::Lines(lines, count) => {
-                    matches += count;
-                    if !io.out.write(&lines) {
-                        break 'windows;
+        // One pattern with a mistake does not take the answers of the others away.
+        let one = asked.find(cx, pattern, io).unwrap_or_else(|e| {
+            let _ = writeln!(io.err, "code: {pattern}: {e}");
+            2
+        });
+        status = match (status, one) {
+            (0, _) | (_, 0) => 0,
+            (a, b) => a.max(b),
+        };
+    }
+    Ok(status)
+}
+
+/// What is the same for each pattern of a call.
+struct Asked {
+    languages: Vec<&'static str>,
+    names_only: bool,
+    paths: Vec<OsString>,
+    filter: Filter,
+}
+
+impl Asked {
+    fn find(&self, cx: &Context, pattern: &str, io: &mut Io) -> Result<i32, String> {
+        let shape = Shape::new(pattern)?;
+        // A word of the pattern is a whole word, or part of a longer one such as `a.b` in a string.
+        let pattern = |w: &String| engine::Pattern { patterns: vec![w.clone()], fixed: true, ..Default::default() };
+        let patterns: Vec<_> = shape.words().iter().map(pattern).collect();
+        let query = patterns.iter().map(|p| p.query()).fold(crate::index::trigram::Query::All, |a, b| a.and(b));
+        let words = patterns.iter().map(|p| p.matcher(true)).collect::<Result<Vec<_>, _>>()?;
+        let order = RegexMatcherBuilder::new().unicode(false).build(&shape.order()).ok();
+
+        let mut failed = false;
+        let err = &mut *io.err;
+        let mut error = |path: &OsStr, e: std::io::Error| {
+            failed = true;
+            let _ = writeln!(err, "code: {}: {}", path.to_string_lossy(), reason(&e));
+        };
+        let mut entries = select(cx, &self.paths, &self.filter, &Want { query: &query, dirs: false, links: false, text: true }, &mut error);
+        entries.retain(|e| languages::is_source(&path_bytes(&e.abs())));
+        let cancel = io.out.cancel.clone();
+        let stop = move || cancel.cancelled();
+        let search = Search { shape, words, order, languages: &self.languages, names_only: self.names_only, stop: &stop };
+        let (mut matches, mut left_out) = (0, 0);
+        // A window at a time, so that a full output stops the work.
+        'windows: for window in entries.chunks(rayon::current_num_threads() * 64) {
+            let seen: Vec<Seen> = window.par_iter().map_init(Extractor::default, |x, e| search.file(x, e)).collect();
+            if io.out.cancel.cancelled() {
+                break;
+            }
+            for one in seen {
+                match one {
+                    Seen::Nothing => {}
+                    Seen::LeftOut => left_out += 1,
+                    Seen::Failed(e) => {
+                        failed = true;
+                        let _ = writeln!(io.err, "code: {e}");
+                    }
+                    Seen::Lines(lines, count) => {
+                        matches += count;
+                        if !io.out.write(&lines) {
+                            break 'windows;
+                        }
                     }
                 }
             }
         }
+        if left_out > 0 {
+            let _ = writeln!(io.err, "code: {left_out} files with these words were not read as code (binary, over 2 MB, or too complicated): search them with rg");
+        }
+        if matches == 0 && !failed {
+            let hint = match search.shape.open_bracket() {
+                Some(b) => format!("the pattern has a {b} without its partner: write a whole piece of code, such as if ($X) {{ $$$ }}"),
+                None => "a pattern must be a whole piece of code, such as a call or a statement; $X is one part, and $$$ any number".into(),
+            };
+            let _ = writeln!(io.err, "code: nothing has this shape; {hint}");
+        }
+        Ok(if failed { 2 } else { i32::from(matches == 0) })
     }
-    if left_out > 0 {
-        let _ = writeln!(io.err, "code: {left_out} files with these words were not read as code (binary, over 2 MB, or too complicated): search them with rg");
-    }
-    if matches == 0 && !failed {
-        let hint = match search.shape.open_bracket() {
-            Some(b) => format!("the pattern has a {b} without its partner: write a whole piece of code, such as if ($X) {{ $$$ }}"),
-            None => "a pattern must be a whole piece of code, such as a call or a statement; $X is one part, and $$$ any number".into(),
-        };
-        let _ = writeln!(io.err, "code: nothing has this shape; {hint}");
-    }
-    Ok(if failed { 2 } else { i32::from(matches == 0) })
 }
 
 impl Search<'_> {

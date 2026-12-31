@@ -101,7 +101,16 @@ impl Options {
         if self.max_count == Some(0) {
             return Ok(1);
         }
-        let matcher = self.pattern.matcher(self.text)?;
+        let matcher = match self.pattern.matcher(self.text) {
+            // `f(x` is no regex, so only the text can be meant, unless it has other signs of a regex.
+            Err(e) if name == "rg" && self.pattern.bracket_in_text(&e) => {
+                self.pattern.fixed = true;
+                let _ = writeln!(io.err, "rg: this is no regex, so it was searched as plain text, as with -F");
+                self.pattern.matcher(self.text)?
+            }
+            m => m?,
+        };
+        let mut asked = self.pattern.patterns.clone();
         let stdin = builtin_paths(&self.paths);
         if stdin && self.paths.len() > 1 {
             return Err("the standard input cannot be mixed with files".into());
@@ -172,7 +181,7 @@ impl Options {
         let query = if all { Query::All } else { self.pattern.query() };
         let search = Search { matcher, searcher, printer, between, text: self.text, quiet: self.quiet, name };
 
-        let mut failed = false;
+        let (mut failed, mut no_path) = (false, false);
         let outcome = if stdin {
             let input = io.stdin.as_mut().ok_or("no standard input here")?;
             let label = if name == "rg" { "<stdin>" } else { "(standard input)" };
@@ -182,11 +191,21 @@ impl Options {
             let err = &mut *io.err;
             let mut error = |path: &OsStr, e: std::io::Error| {
                 failed = true;
+                // A word that is no path was often meant as a second pattern.
+                let word = path.to_string_lossy();
+                if e.kind() == std::io::ErrorKind::NotFound && (!word.contains(['/', '\\', '.']) || word.contains([' ', '*', '(', '|', '"'])) {
+                    no_path = true;
+                    asked.push(word.into_owned());
+                }
                 if !quiet {
                     let _ = writeln!(err, "{name}: {}: {}", path.to_string_lossy(), reason(&e));
                 }
             };
             let entries = select(cx, &self.paths, filter, &Want { query: &query, dirs: false, links: false, text: self.text }, &mut error);
+            if no_path && !quiet {
+                let all: Vec<String> = asked.iter().map(|p| format!("-e '{p}'")).collect();
+                let _ = writeln!(io.err, "{name}: a word that is no option and no first pattern is a path; for lines with any of them: {name} {}", all.join(" "));
+            }
             let mut none = std::io::sink();
             search.run(&entries, &mut io.out, if quiet { &mut none } else { &mut *io.err })
         };

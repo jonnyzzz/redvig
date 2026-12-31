@@ -50,6 +50,12 @@ pub struct Pattern {
 }
 
 impl Pattern {
+    /// Whether the error is about a bracket without its partner, in a text without other signs of a regex.
+    pub fn bracket_in_text(&self, error: &str) -> bool {
+        let text = |p: &String| !["|", "\\", ".*", ".+", "(?", "[^", "^"].iter().any(|sign| p.contains(sign)) && !p.ends_with('$') && p.contains(char::is_alphanumeric);
+        !self.fixed && ["unclosed", "unopened"].iter().any(|e| error.contains(e)) && self.patterns.iter().all(text)
+    }
+
     pub fn matcher(&self, text: bool) -> Result<RegexMatcher, String> {
         let mut b = RegexMatcherBuilder::new();
         b.multi_line(true)
@@ -76,6 +82,8 @@ impl Pattern {
                 "\nredvig uses Rust regex syntax: no look-around, no backreferences"
             } else if text.contains("\\n") && !self.multiline {
                 "\nuse -U to match across lines"
+            } else if ["unclosed", "unopened", "repetition operator missing"].iter().any(|e| text.contains(e)) {
+                "\nfor plain text use -F"
             } else {
                 ""
             };

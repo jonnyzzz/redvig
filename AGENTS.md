@@ -34,6 +34,14 @@
 - JVM jars come from Maven into the `@jvm` repository, locked in `maven_install.json`. After changing
   `maven.install` in `MODULE.bazel`, run `REPIN=1 ./bazelw run @jvm//:pin` and commit the lock file.
 
+## Work on redvig with redvig
+
+- Use the released redvig for questions about this code, before `grep`: `~/.redvig/bin/redvig refs NAME`, `def Type.member`,
+  `symbols PATTERN`, `outline FILE`. Install it as [redvig.dev/agents.md](https://redvig.dev/agents.md) says.
+- When an answer cost you a second call, or was wrong, or had too much in it, write that into a GitHub issue with the call and the
+  answer. These are our best reports.
+- Set `REDVIG_ANALYTICS=0` in tests and scripts.
+
 ## IntelliJ plugin
 
 - The plugin lives in `intellij/`; [specs/intellij/plugin.md](specs/intellij/plugin.md) is its contract

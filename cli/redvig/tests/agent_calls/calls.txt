@@ -291,10 +291,6 @@ $ symbols EventListener -n
 events/src/main/java/org/acme/events/EventListener.java:4: interface org.acme.events.EventListener: public interface EventListener
 events/src/main/java/org/acme/events/EventListenerFactory.java:3: interface org.acme.events.EventListenerFactory: public interface EventListenerFactory
 
-$ symbols EventListener -t interface
-symbols: use -k interface for declarations and -t for languages
-exit 2
-
 $ package org.acme.events events/src/test
 org.acme.events: 1 file
 events/src/test/java/org/acme/events/MailListenerTest.java: 2 declarations
@@ -318,10 +314,6 @@ events/src/main/kotlin/org/acme/events/log/LogListener.kt
 $ rg -rn lock_take kernel/queue.c
 	n(&queue_lock);
 	.enter = n,
-
-$ code 'lock_take($X)' 'lock_drop($X)'
-code: lock_drop($X) is not a path; use one call for each pattern
-exit 2
 
 $ refs -k call lock_take --no-tests
 1 use of the name lock_take; 2 declarations have it, and the syntax does not tell which one is used; 1 use of another kind left out (1 other); 1 other line has the word (1 comment), and rg -w lock_take finds no more in the files that are left
@@ -466,10 +458,6 @@ exit 1
 $ rg -n EventListener --glob !events/**
 exit 1
 
-$ code implements EventListener .
-code: EventListener is not a path; use one call for each pattern
-exit 2
-
 $ code 'extends EventListener' .
 code: nothing has this shape; a pattern must be a whole piece of code, such as a call or a statement; $X is one part, and $$$ any number
 exit 1
@@ -516,4 +504,67 @@ kernel/lock.c:3: comment: /* lock_take() waits until the lock is free. */
 
 $ refs EventListener.java
 refs: EventListener.java looks like a file, and no declaration has this name; give a NAME or FILE:LINE:COL
+exit 2
+
+$ code 'lock_take($X)' 'lock_drop($X)'
+pattern: lock_take($X)
+kernel/lock.c:4: void lock_take(struct lock *l)
+kernel/lock.h:10: void lock_take(struct lock *l);
+kernel/queue.c:7: lock_take(&queue_lock);
+pattern: lock_drop($X)
+kernel/lock.c:11: void lock_drop(struct lock *l)
+kernel/lock.h:11: void lock_drop(struct lock *l);
+kernel/queue.c:8: lock_drop(&queue_lock);
+
+$ code 'lock_take($X)' 'getName($X)' kernel
+pattern: lock_take($X)
+kernel/lock.c:4: void lock_take(struct lock *l)
+kernel/lock.h:10: void lock_take(struct lock *l);
+kernel/queue.c:7: lock_take(&queue_lock);
+pattern: getName($X)
+code: nothing has this shape; a pattern must be a whole piece of code, such as a call or a statement; $X is one part, and $$$ any number
+
+$ code -n -g '*.c' '$$$ lock_take($X); $$$'
+kernel/queue.c:7: lock_take(&queue_lock);
+
+$ code implements EventListener .
+code: EventListener is not a path, and as a pattern only a word: redvig refs EventListener finds the uses of a name
+exit 2
+
+$ symbols EventListener -t interface
+events/src/main/java/org/acme/events/EventListener.java:4: interface org.acme.events.EventListener: public interface EventListener
+events/src/main/java/org/acme/events/EventListenerFactory.java:3: interface org.acme.events.EventListenerFactory: public interface EventListenerFactory
+
+$ symbols Listener -g '**/mail/**'
+events/src/main/java/org/acme/events/mail/MailListener.java:7: class org.acme.events.mail.MailListener: public class MailListener implements EventListener
+events/src/main/java/org/acme/events/mail/MailListener.java:10: constructor org.acme.events.mail.MailListener.MailListener: public MailListener(String address)
+
+$ symbols Listener -k class --glob '**/log/**'
+events/src/main/kotlin/org/acme/events/log/LogListener.kt:6: class org.acme.events.log.LogListener: class LogListener(private val prefix: String) : EventListener
+
+$ symbols lock_take lock_drop kernel
+kernel/lock.c:4: function lock_take: void lock_take(struct lock *l)
+kernel/lock.h:10: function lock_take: void lock_take(struct lock *l);
+kernel/lock.c:11: function lock_drop: void lock_drop(struct lock *l)
+kernel/lock.h:11: function lock_drop: void lock_drop(struct lock *l);
+
+$ symbols ^Total$ -k func
+pkg/pods/pods.go:14: method Manager.Total: Total() int
+pkg/pods/pods.go:33: method manager.Total: func (m *manager) Total() int
+
+$ refs -k implements EventListener --no-tests
+2 uses of the name EventListener; 1 declaration has it; 1 in tests left out; 4 uses of other kinds left out (2 type, 2 import); 2 other lines have the word (1 string, 1 comment), and rg -w EventListener finds no more in the files that are left
+events/src/main/java/org/acme/events/mail/MailListener.java:7: inherit in MailListener (7-29): public class MailListener implements EventListener {
+events/src/main/kotlin/org/acme/events/log/LogListener.kt:6: inherit in LogListener (6-10): class LogListener(private val prefix: String) : EventListener {
+
+$ rg -n 'lock_take(' kernel
+kernel/lock.c:3:/* lock_take() waits until the lock is free. */
+kernel/lock.c:4:void lock_take(struct lock *l)
+kernel/lock.h:10:void lock_take(struct lock *l);
+kernel/queue.c:7:	lock_take(&queue_lock);
+rg: this is no regex, so it was searched as plain text, as with -F
+
+$ rg -n lock_take lock_drop
+rg: lock_drop: No such file or directory
+rg: a word that is no option and no first pattern is a path; for lines with any of them: rg -e 'lock_take' -e 'lock_drop'
 exit 2

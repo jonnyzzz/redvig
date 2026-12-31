@@ -35,7 +35,7 @@ The package and the declarations of source files, nested, each with its lines:
 Read from the syntax, so a file with errors or unusual macros can lack some.
 ";
 pub const SYMBOLS_HELP: &str = "\
-Usage: symbols [OPTIONS] PATTERN [PATH...]
+Usage: symbols [OPTIONS] PATTERN... [PATH...]
 Declarations whose name matches, in the whole Git repository or below PATH:
   PATH:LINE: KIND QUALIFIED.NAME: SIGNATURE
   -e           PATTERN is a regex, as for rg, and matches a part of the name (this is the default)
@@ -43,6 +43,7 @@ Declarations whose name matches, in the whole Git repository or below PATH:
                * and ? stay in one part, ** goes over dots; with a dot it is for the qualified name
   --camel      PATTERN has the beginnings of words: UsProv finds UserProvider, wUP wake_up_process
   --qualified  match a regex against the qualified name
+  -g GLOB      only these files, as in rg: -g '*.java' -g '!gen/'; so does --glob 'GLOB' after PATTERN
   -n           line numbers are always shown
   -i           ignore case
   -k KIND,...  class interface enum record annotation struct union trait type
@@ -1073,8 +1074,15 @@ fn value(parser: &mut lexopt::Parser) -> Answer<OsString> {
 
 /// A list of kinds, as in `-k call,type`.
 fn kinds<K: Copy>(value: OsString, all: &[K], name: fn(K) -> &'static str) -> Answer<Vec<K>> {
+    // In Go and Rust, a method is a `func` or a `fn` too.
     let value = text(value)?;
+    let value = value.split(',').map(|k| if matches!(k.trim(), "func" | "fn") { "function,method" } else { k }).collect::<Vec<_>>().join(",");
     let one = |k: &str| {
+        let k = match k.trim() {
+            "implement" | "implements" | "extend" | "extends" => "inherit",
+            "calls" => "call",
+            k => k,
+        };
         let known = || all.iter().map(|k| name(*k)).collect::<Vec<_>>().join(", ");
         all.iter().copied().find(|a| name(*a) == k).ok_or_else(|| format!("unknown kind {k}: use {}", known()))
     };
@@ -1449,12 +1457,26 @@ fn print_rest(repo: &Repository, others: &[rest::Rest], name: &str, io: &mut Io)
 
 pub fn symbols(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String> {
     let mut parser = lexopt::Parser::from_args(args);
-    let (mut pattern, mut paths, mut wanted, mut files) = (None, Vec::new(), Vec::new(), Files::default());
+    let (mut free, mut globs, mut wanted, mut files) = (Vec::new(), Vec::new(), Vec::new(), Files::default());
     let (mut form, mut ignore_case, mut qualified) = (Form::Regex, false, false);
     while let Some(a) = parser.next().map_err(|e| e.to_string())? {
         match a {
             Short('e') | Long("regex") => form = Form::Regex,
-            Long("glob") => form = Form::Glob,
+            Short('g') => globs.push(text(value(&mut parser)?)?),
+            // After the pattern, a glob is for files, as in rg.
+            Long("glob") => match parser.optional_value() {
+                Some(glob) => globs.push(text(glob)?),
+                None if free.is_empty() => form = Form::Glob,
+                None => match parser.next().map_err(|e| e.to_string())? {
+                    Some(Value(v)) if v.to_string_lossy().contains(['*', '?', '{', '!']) => globs.push(text(v)?),
+                    Some(Value(v)) => {
+                        form = Form::Glob;
+                        free.push(v);
+                    }
+                    None => form = Form::Glob,
+                    Some(_) => return Err("--glob after the PATTERN needs a glob for files, as in --glob 'src/**'".into()),
+                },
+            },
             Long("camel") => form = Form::Camel,
             Long("qualified") => qualified = true,
             Short('i') | Long("ignore-case") => ignore_case = true,
@@ -1463,25 +1485,32 @@ pub fn symbols(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, St
             Short('t') | Long("type") => {
                 let language = value(&mut parser)?;
                 if let Some(kind) = language.to_str().filter(|k| k.split(',').all(|a| Kind::named(a).is_some())) {
-                    return Err(format!("use -k {kind} for declarations and -t for languages"));
+                    wanted = kinds(kind.into(), Kind::ALL, Kind::text)?;
+                } else {
+                    files.set_language(language)?;
                 }
-                files.set_language(language)?;
             }
             Short('n') => {}
-            Value(v) if pattern.is_none() => pattern = Some(text(v)?),
-            Value(v) => paths.push(v),
+            Value(v) => free.push(v),
             other => return Err(unsupported(other)),
         }
     }
-    let pattern = Pattern::new(pattern.ok_or("a PATTERN is missing")?, form, qualified, ignore_case)?;
+    if free.is_empty() {
+        return Err("a PATTERN is missing".into());
+    }
+    let (patterns, paths) = split_args(cx, free)?;
     let repo = Repository::around(cx, &cx.cwd);
     files.paths = paths.iter().map(|p| repo.relative(cx, p)).collect::<Answer<_>>()?;
-    let (symbols, hits) = repo.ask(cx, io, |symbols| matching(symbols, &pattern, &wanted, &files))?;
-    if hits.is_empty() {
-        return Ok(nothing(&symbols, &format!("symbols: no declaration matches {}", pattern.text), io));
-    }
-    print(&repo, &symbols, &hits, io);
-    Ok(0)
+    files.set_globs(cx, &repo.root, &globs)?;
+    each_name(patterns, |pattern| {
+        let pattern = Pattern::new(pattern, form, qualified, ignore_case)?;
+        let (symbols, hits) = repo.ask(cx, io, |symbols| matching(symbols, &pattern, &wanted, &files))?;
+        if hits.is_empty() {
+            return Ok(nothing(&symbols, &format!("symbols: no declaration matches {}", pattern.text), io));
+        }
+        print(&repo, &symbols, &hits, io);
+        Ok(0)
+    })
 }
 
 fn matching(symbols: &Symbols, pattern: &Pattern, wanted: &[Kind], files: &Files) -> Vec<Hit> {
