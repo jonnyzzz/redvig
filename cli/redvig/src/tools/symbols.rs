@@ -103,7 +103,7 @@ const MAX_KNOWN: usize = 5000;
 /// The most lines that `refs` shows of those that are no use.
 const MAX_REST: usize = 60;
 /// With more uses than this, `refs` does not look for the declaration of each.
-const MAX_NUMBERED: usize = 1000;
+const MAX_NUMBERED: usize = 5000;
 /// With more declarations of a name than this, `refs` only counts them.
 const MAX_DECLARED: usize = 8;
 
@@ -1436,6 +1436,7 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
         (_, 1) if prototypes > 0 => format!("{uses} of the name {what}; 1 definition has it, with {prototypes} prototype{}", if prototypes == 1 { "" } else { "s" }),
         (_, 1) => format!("{uses} of the name {what}; 1 declaration has it"),
         (_, n) if listed.is_empty() => format!("{uses} of the name {what}; {n} declarations have it (redvig def {what}), and the syntax does not tell which one is used"),
+        (_, n) if hits.len() > MAX_NUMBERED => format!("{uses} of the name {what}; {n} declarations have it; with a path or -g, each use gets the number of its own where the syntax tells it"),
         (_, n) if numbered == 0 => format!("{uses} of the name {what}; {n} declarations have it, and the syntax does not tell which one is used"),
         (_, n) if numbered == hits.len() => format!("{uses} of the name {what}; {n} declarations have it, and each use has the number of its own"),
         (_, n) => format!("{uses} of the name {what}; {n} declarations have it, and the number of its own stands at {numbered} of the uses: for the others the syntax does not tell it"),
@@ -1486,7 +1487,8 @@ fn number(symbols: &Symbols, listed: &[Hit], hits: &mut [Hit]) -> usize {
         let (path, text) = (part.path(hits[0].file), part.text(hits[0].file).to_vec());
         let Some(language) = languages::of(&path, &text) else { return 0 };
         let Some(parsed) = extractor.parse(language, &text) else { return 0 };
-        let tree = if members(language) { extractor.tree(language, &text) } else { None };
+        // Only few files need it, and it costs as much as all the rest.
+        let mut tree: Option<Option<tree_sitter::Tree>> = None;
         let mut place = Place { path, language, text, parsed, name: 0..0, kind: None };
         let mut count = 0;
         for hit in hits {
@@ -1505,7 +1507,7 @@ fn number(symbols: &Symbols, listed: &[Hit], hits: &mut [Hit]) -> usize {
             let found = match named[..] {
                 [f] => f,
                 [] if alone && bound.is_empty() && !contradicted => {
-                    match in_scope(&place, tree.as_ref(), around, &all) {
+                    match in_scope(&place, &mut || tree.get_or_insert_with(|| extractor.tree(language, &place.text)).clone(), around, &all) {
                         Some(f) => f,
                         None => continue,
                     }
@@ -1562,7 +1564,7 @@ fn inherits(parsed: &Parsed, text: &[u8], decl: u32) -> bool {
 
 /// The declaration that a name without anything before it means by the scopes around it; `None` in doubt. `around`: the
 /// declaration that the name is in.
-fn in_scope<'a>(place: &Place, tree: Option<&tree_sitter::Tree>, around: u32, all: &'a [(usize, Found)]) -> Option<&'a Found> {
+fn in_scope<'a>(place: &Place, tree: &mut dyn FnMut() -> Option<tree_sitter::Tree>, around: u32, all: &'a [(usize, Found)]) -> Option<&'a Found> {
     let decls = &place.parsed.decls;
     let only = |found: Vec<&'a Found>| if let [f] = found[..] { Some(f) } else { None };
     let own = |f: &Found| decls.iter().find(|d| d.name.start == f.decl.name_start);
@@ -1582,16 +1584,7 @@ fn in_scope<'a>(place: &Place, tree: Option<&tree_sitter::Tree>, around: u32, al
         return None;
     }
     if members(place.language) {
-        // The body of an anonymous class, and a lambda of Kotlin with a receiver, bring names of a type that is not here.
-        let mut node = tree?.root_node().descendant_for_byte_range(place.name.start, place.name.end);
-        while let Some(n) = node {
-            let parent = n.parent();
-            let anonymous = n.kind() == "class_body" && parent.is_some_and(|p| matches!(p.kind(), "object_creation_expression" | "enum_constant"));
-            if anonymous || matches!(n.kind(), "lambda_literal" | "object_literal") {
-                return None;
-            }
-            node = parent;
-        }
+        let mut member = None;
         for scope in &scopes {
             let d = &decls[*scope as usize];
             // `fun Door.f() { shut() }`
@@ -1606,8 +1599,23 @@ fn in_scope<'a>(place: &Place, tree: Option<&tree_sitter::Tree>, around: u32, al
             }
             let found: Vec<&Found> = here().filter(|f| own(f).is_some_and(|o| o.parent == *scope)).collect();
             if !found.is_empty() {
-                return only(found);
+                member = Some(only(found)?);
+                break;
             }
+        }
+        // The body of an anonymous class, and a lambda of Kotlin with a receiver, bring names of a type that is not here.
+        let tree = tree()?;
+        let mut node = tree.root_node().descendant_for_byte_range(place.name.start, place.name.end);
+        while let Some(n) = node {
+            let parent = n.parent();
+            let anonymous = n.kind() == "class_body" && parent.is_some_and(|p| matches!(p.kind(), "object_creation_expression" | "enum_constant"));
+            if anonymous || matches!(n.kind(), "lambda_literal" | "object_literal") {
+                return None;
+            }
+            node = parent;
+        }
+        if member.is_some() {
+            return member;
         }
         // A companion object.
         if language == "kotlin" && here().any(|f| f.chain.len() > 1) {

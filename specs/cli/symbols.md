@@ -173,7 +173,7 @@ With `-k call`, a field in Java and Rust is not counted as a declaration of the 
 method, function, or field is not. The first line says how many were left out.
 
 The first line says how many uses have a number. The others have none: `realms.getRealmByName()` needs the type of a variable.
-With more than 1,000 uses there are no numbers. More than 8 declarations are only counted.
+With more than 5,000 uses there are no numbers, and the first line says so. More than 8 declarations are only counted.
 
 `-k inherit` alone says that all levels are in the answer. Without that sentence, agents asked for the types below each type.
 
