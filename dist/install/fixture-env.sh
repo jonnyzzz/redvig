@@ -113,6 +113,7 @@ start_server() {
   python3 - "$WORK_DIR" <<'PY' &
 import http.server
 import os
+import socketserver
 import sys
 import ssl
 
@@ -133,7 +134,16 @@ ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 ctx.load_cert_chain(certfile=certfile, keyfile=keyfile)
 
 os.chdir(fixtures)
-listener = http.server.ThreadingHTTPServer(("0.0.0.0", 0), Handler)
+
+
+class Server(http.server.ThreadingHTTPServer):
+    def server_bind(self):
+        # The one of HTTPServer asks the DNS for the name of this computer, which can take 30 seconds in a new VM.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "localhost", self.server_address[1]
+
+
+listener = Server(("0.0.0.0", 0), Handler)
 port = listener.server_address[1]
 with open(port_file, "w") as f:
     f.write(str(port))
