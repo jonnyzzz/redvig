@@ -169,6 +169,9 @@ A wrong number is worse than none. So there is none inside of a type with a supe
 the name, in an anonymous class, in a lambda or an extension of Kotlin, and in a class or a namespace of C++. `Shop.open()`
 has none when `Shop` has a supertype and the language has overloads. In the other languages, a name alone is never a method.
 
+With `-k call`, a field in Java and Rust is not counted as a declaration of the name, and with `-k type` or `-k inherit` a
+method, function, or field is not. The first line says how many were left out.
+
 The first line says how many uses have a number. The others have none: `realms.getRealmByName()` needs the type of a variable.
 With more than 1,000 uses there are no numbers. More than 8 declarations are only counted.
 

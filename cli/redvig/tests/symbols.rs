@@ -1610,6 +1610,20 @@ fn uses_have_the_number_of_their_declaration() {
     assert_eq!(numbers(&answer), expected, "{answer}");
 }
 
+/// `-k call` does not ask for a field of this name.
+#[test]
+fn a_kind_of_use_leaves_out_what_it_cannot_mean() {
+    let repo = Repo::new("numbered-by-kind");
+    repo.write("a.rs", "pub struct Table { tally: usize }\npub struct Book;\nimpl Book { pub fn tally(&self) -> usize { 1 } }\nfn f(b: &Book, t: &Table) -> usize { b.tally() + t.tally }\n");
+    let head = |args: &[&str]| repo.same(args).lines().next().unwrap().to_owned();
+    let answer = head(&["refs", "tally", "-k", "call"]);
+    assert!(answer.starts_with("1 use of the name tally; 1 declaration has it, besides 1 that cannot be called;"), "{answer}");
+    assert!(head(&["refs", "tally"]).starts_with("2 uses of the name tally; 2 declarations have it"));
+    repo.write("B.java", "class Tally {}\nclass B { void Tally() {} Tally t; }\n");
+    let answer = head(&["refs", "Tally", "-k", "type"]);
+    assert!(answer.starts_with("1 use of the name Tally; 1 declaration has it, besides 1 that is no type;"), "{answer}");
+}
+
 /// A number that is wrong is worse than none.
 #[test]
 fn a_use_has_no_number_where_its_scope_leaves_a_doubt() {

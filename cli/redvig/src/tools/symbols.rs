@@ -1217,7 +1217,7 @@ fn by_last(asked: &str, last: &str, (same, all): (usize, usize)) -> String {
 
 /// `asked` is the qualified name, when the name is only its last part.
 fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Names, Option<String>), files: &Files, wanted: &[RefKind], no_tests: bool) -> Answer<i32> {
-    let (symbols, (hits, used, (declared, prototypes, listed, numbered), hidden, left, known)) = repo.ask(cx, io, |symbols| {
+    let (symbols, (hits, used, (declared, unfit, prototypes, listed, numbered), hidden, left, known)) = repo.ask(cx, io, |symbols| {
         // The references by the names `found` in one table.
         // `[Old]` in C# is a use of `OldAttribute`.
         let short = match &wanted_names {
@@ -1276,7 +1276,7 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
             (hits, left)
         };
         let mut tables: Vec<Vec<usize>> = vec![Vec::new(); symbols.parts.len()];
-        let (mut listed, mut prototypes) = (Vec::new(), 0);
+        let (mut listed, mut prototypes, mut unfit) = (Vec::new(), 0, 0);
         let declared = match &wanted_names {
             Names::One(name) => {
                 tables.iter_mut().zip(&symbols.parts).for_each(|(t, part)| t.extend(part.table.find(name.as_bytes())));
@@ -1292,6 +1292,18 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
                 if found.len() > 1 && bodies == 1 && found.iter().all(plain) && found.iter().all(c) {
                     prototypes = found.len() - 1;
                     found.retain(|f| f.decl.flags & BODY != 0);
+                }
+                // `-k call` asks for no field, where only a method can be called, and `-k type` for no method.
+                let java_or_rust = |f: &Found| symbols.parts[f.part].table.file(f.file).language.is_some_and(|l| matches!(LANGUAGES[l].name, "java" | "rust"));
+                let fits = |f: &Found| match wanted {
+                    [RefKind::Call] => f.decl.kind != Kind::Field || !java_or_rust(f),
+                    [RefKind::Type | RefKind::Inherit, ..] if !wanted.iter().any(|k| !matches!(k, RefKind::Type | RefKind::Inherit)) => !f.decl.kind.is_callable() && f.decl.kind != Kind::Field,
+                    _ => true,
+                };
+                if found.iter().any(&fits) {
+                    unfit = found.len();
+                    found.retain(&fits);
+                    unfit -= found.len();
                 }
                 // With several, an agent has to know which ones: it asked `def` or grep for them.
                 if (2..=MAX_DECLARED).contains(&found.len()) {
@@ -1360,14 +1372,14 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
         } else {
             0
         };
-        (hits, used, (declared, prototypes, listed, numbered), hidden, left, known)
+        (hits, used, (declared, unfit, prototypes, listed, numbered), hidden, left, known)
     })?;
     if let (Names::One(last), Some(asked)) = (&wanted_names, &asked) {
         let same = declarations(&symbols, asked).len();
         if same == 0 && declared == 0 && languages::is_source(asked.as_bytes()) {
             return Err(format!("{asked} looks like a file, and no declaration has this name; give a NAME or FILE:LINE:COL"));
         }
-        io.out.line(by_last(asked, last, (same, declared)).as_bytes());
+        io.out.line(by_last(asked, last, (same, declared + unfit)).as_bytes());
     }
     let what = match &wanted_names {
         Names::One(name) => name,
@@ -1414,6 +1426,10 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
         (_, n) => format!("{uses} of the name {what}; {n} declarations have it, and the number of its own stands at {numbered} of the uses: for the others the syntax does not tell it"),
     };
     let mut head = head;
+    if unfit > 0 {
+        let what = if wanted[0] == RefKind::Call { "cannot be called" } else if unfit == 1 { "is no type" } else { "are no types" };
+        head += &format!(", besides {unfit} that {what}");
+    }
     if let (Names::One(_), [RefKind::Inherit]) = (&wanted_names, wanted) {
         // Without this, an agent asks for the types below each type of the answer.
         head += &match hits.iter().filter(|h| h.label.contains(" through ")).count() {
