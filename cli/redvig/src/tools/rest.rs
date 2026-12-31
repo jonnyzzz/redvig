@@ -62,13 +62,20 @@ pub fn rest(cx: &Context, io: &Io, root: &std::path::Path, paths: &[OsString], n
             return None;
         }
         let abs = entry.abs();
-        let content = match &entry.indexed {
+        let mut content = match &entry.indexed {
             Some((index, i)) => Cow::Borrowed(index.content(*i as usize)),
             None => Cow::Owned(read_regular(&abs).ok()?),
         };
         // Most candidates do not have the word: nothing else may come before this.
         if !matcher.is_match(&content).ok()? {
             return Some(Vec::new());
+        }
+        if entry.stale() {
+            content = match read_regular(&abs) {
+                Ok(bytes) => Cow::Owned(bytes),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(Vec::new()),
+                Err(_) => return None,
+            };
         }
         // As rg: a binary file ends at its first NUL byte.
         let content = &content[..content.iter().position(|b| *b == 0).unwrap_or(content.len())];

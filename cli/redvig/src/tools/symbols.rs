@@ -18,7 +18,7 @@ use super::names::{self, Form, Pattern};
 use super::rest::{self, Known, WHAT, is_test, line_start};
 use super::{Context, Io, reason, text, tree, unsupported};
 use crate::index::manifest::order;
-use crate::index::{bytes_path, git_root, path_bytes};
+use crate::index::{Look, bytes_path, git_root, path_bytes};
 use crate::symbols::extract::{Extractor, Parsed};
 use crate::symbols::languages::{self, Imports, LANGUAGES};
 use crate::symbols::table::{self, Around, BODY, Kind, LEFT_OUT, NONE, PRIVATE, RefKind, WILDCARD};
@@ -146,9 +146,10 @@ impl Repository {
         let cancel = io.out.cancel.clone();
         let stop = move || cancel.cancelled();
         let git = self.root.join(".git").exists();
+        let mut look = Look::Shown;
         for attempt in 0..3 {
             // What stays damaged is answered from the disk.
-            let snapshot = if git && attempt < 2 { cx.snapshot(&self.root, b"") } else { None };
+            let snapshot = if git && attempt < 2 { cx.snapshot(&self.root, b"", look) } else { None };
             let symbols = match Symbols::open(&self.root, snapshot.as_deref(), &stop) {
                 Ok(s) => s,
                 Err(e) if e.kind() == ErrorKind::Interrupted => return Err(e.to_string()),
@@ -156,6 +157,10 @@ impl Repository {
                 Err(e) => return Err(reason(&e)),
             };
             let answer = ask(&symbols);
+            if symbols.stale() {
+                look = Look::All;
+                continue;
+            }
             if !symbols.damaged() {
                 return Ok((symbols, answer));
             }

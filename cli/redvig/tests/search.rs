@@ -250,6 +250,58 @@ fn answers_follow_the_journal() {
     assert_eq!(repo.ok(&["rg", "-l", "after the damage"]), "src/quick0.txt\n");
 }
 
+/// The journal names a file that had two names by either of them, so a file can disappear or change without a word. An
+/// answer must not show what is gone. The test moves the mark in the journal behind the change, as if nothing was said.
+#[cfg(target_os = "macos")]
+#[test]
+fn answers_check_what_the_journal_left_out() {
+    let store = |repo: &Repo| fs::read_dir(repo.base.join("home/.redvig/index")).unwrap().next().unwrap().unwrap().path().join("seen");
+    let numbers = |seen: &Path| fs::read_to_string(seen).unwrap_or_else(|e| panic!("{}: {e}", seen.display())).split('\n').nth(3).unwrap().to_owned();
+    let calls: [&[&str]; 11] = [
+        &["rg", "-n", "gone_name"],
+        &["rg", "-c", "gone_name"],
+        &["rg", "--files-without-match", "other_name", "src"],
+        &["rg", "--files", "src"],
+        &["grep", "-rn", "gone_name", "."],
+        &["find", "src"],
+        &["code", "gone_name($X)"],
+        &["refs", "gone_name"],
+        &["def", "gone_name"],
+        &["symbols", "gone_name"],
+        &["refs", "comment_name"],
+    ];
+    for (number, args) in calls.iter().enumerate() {
+        let mut repo = Repo::new(&format!("journal-gap-{number}"));
+        repo.journal = "always";
+        for file in ["gone", "changed", "stays"] {
+            repo.write(&format!("src/{file}.c"), &format!("int gone_name(int x) {{ return x; }}\nint {file}(void) {{ return gone_name(1); }}\n// comment_name\n"));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        for _ in 0..3 {
+            repo.run(args);
+        }
+        fs::remove_file(repo.root.join("src/gone.c")).unwrap();
+        repo.write("src/changed.c", "int first;\nint changed(void) { return gone_name(2); }\n");
+        // Another repository, looked at now, has the present moment of the same journal.
+        let mut later = Repo::new(&format!("journal-later-{number}"));
+        later.journal = "always";
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        for _ in 0..3 {
+            later.ok(&["rg", "-l", "needle one"]);
+        }
+        let seen = store(&repo);
+        let (mine, now) = (numbers(&seen), numbers(&store(&later)));
+        let (mine_parts, now_parts): (Vec<&str>, Vec<&str>) = (mine.split(' ').collect(), now.split(' ').collect());
+        let moved = [mine_parts[0], mine_parts[1], now_parts[2], mine_parts[3]].join(" ");
+        fs::write(&seen, fs::read_to_string(&seen).unwrap().replace(&mine, &moved)).unwrap();
+        for again in ["first", "again"] {
+            let (index, disk) = (repo.run(args), repo.on_disk(args));
+            assert_eq!(String::from_utf8_lossy(&index.stdout), String::from_utf8_lossy(&disk.stdout), "{args:?} {again}");
+            assert_eq!(index.status.code(), disk.status.code(), "{args:?} {again}: {index:?}");
+        }
+    }
+}
+
 /// The journal names real paths. A home directory behind a link must not make each command wait for one that never comes.
 #[cfg(target_os = "macos")]
 #[test]

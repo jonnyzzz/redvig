@@ -151,6 +151,10 @@ impl Search<'_> {
         if !self.words.iter().all(|w| w.is_match(&content).unwrap_or(true)) {
             return Seen::Nothing;
         }
+        if entry.stale() {
+            // Without the index this comes to an end: the entry has nothing to doubt.
+            return if entry.abs().symlink_metadata().is_ok() { self.file(extractor, &entry.on_disk()) } else { Seen::Nothing };
+        }
         let Some(language) = languages::of(&path_bytes(&entry.abs()), &content) else { return Seen::Nothing };
         if !self.languages.is_empty() && !self.languages.contains(&LANGUAGES[language].name) {
             return Seen::Nothing;

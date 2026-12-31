@@ -16,7 +16,7 @@ use rayon::prelude::*;
 use super::Context;
 use crate::index::manifest::{BINARY, LINK, LIVE, SHOWN, SPECIAL, order};
 use crate::index::trigram::Query;
-use crate::index::{Index, Shown, Snapshot, bytes_path, git_root, join, path_bytes};
+use crate::index::{Index, Look, Shown, Snapshot, bytes_path, git_root, join, path_bytes};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -41,6 +41,8 @@ pub struct Entry {
     pub kind: Kind,
     /// The index has the current contents.
     pub indexed: Option<(Arc<Index>, u32)>,
+    /// They can be older than the file: see `stale`.
+    unsure: bool,
 }
 
 impl Entry {
@@ -54,6 +56,14 @@ impl Entry {
     }
     pub fn abs(&self) -> PathBuf {
         join(&self.scope.abs, &self.rel)
+    }
+    /// Whether the index has other contents than the disk. To ask before anything from them is shown.
+    pub fn stale(&self) -> bool {
+        self.unsure && self.indexed.as_ref().is_some_and(|(index, i)| index.stale(*i as usize))
+    }
+    /// The same file, to be read from the disk.
+    pub fn on_disk(&self) -> Entry {
+        Entry { scope: self.scope.clone(), rel: self.rel.clone(), kind: self.kind, indexed: None, unsure: false }
     }
     /// Named as an argument, not found below one.
     pub fn explicit(&self) -> bool {
@@ -168,7 +178,7 @@ pub fn select(
             },
             Ok(_) => {
                 let scope = Arc::new(Scope { abs: path, prefix: path_bytes(Path::new(arg)) });
-                out.push(Entry { scope, rel: vec![], kind: Kind::File, indexed: None });
+                out.push(Entry { scope, rel: vec![], kind: Kind::File, indexed: None, unsure: false });
             }
         }
     }
@@ -189,7 +199,7 @@ pub fn real_path(path: &Path) -> std::io::Result<PathBuf> {
 
 fn below(cx: &Context, scope: Arc<Scope>, filter: &Filter, want: &Want, out: &mut Vec<Entry>) {
     if want.dirs {
-        out.push(Entry { scope: scope.clone(), rel: vec![], kind: Kind::Dir, indexed: None });
+        out.push(Entry { scope: scope.clone(), rel: vec![], kind: Kind::Dir, indexed: None, unsure: false });
     }
     if filter.max_depth == Some(0) {
         return;
@@ -225,7 +235,8 @@ fn kind(flags: u32) -> Kind {
 fn from_index(cx: &Context, scope: &Arc<Scope>, filter: &Filter, want: &Want, out: &mut Vec<Entry>) -> bool {
     let Some(root) = git_root(&scope.abs) else { return false };
     let Ok(dir) = scope.abs.strip_prefix(root).map(path_bytes) else { return false };
-    let Some(snapshot) = cx.snapshot(root, &dir) else { return false };
+    let look = if matches!(want.query, Query::All) { Look::Names } else { Look::Shown };
+    let Some(snapshot) = cx.snapshot(root, &dir, look) else { return false };
     let Snapshot { index, changes } = &*snapshot;
     let m = &index.manifest;
     // Ignored, new, or inside `.git`: the disk knows.
@@ -287,7 +298,7 @@ fn from_index(cx: &Context, scope: &Arc<Scope>, filter: &Filter, want: &Want, ou
         m.write_path(i, &mut path);
         if filter.keep(&scope.abs, &path[cut..], false, m.flags(i) & SHOWN != 0) {
             let indexed = (!on_disk).then(|| (index.clone(), i as u32));
-            out.push(Entry { scope: scope.clone(), rel: path[cut..].to_vec(), kind, indexed });
+            out.push(Entry { scope: scope.clone(), rel: path[cut..].to_vec(), kind, indexed, unsure: changes.by_journal });
         }
     };
     let apart = if want.text { LIVE | BINARY } else { LIVE };
@@ -313,13 +324,13 @@ fn from_index(cx: &Context, scope: &Arc<Scope>, filter: &Filter, want: &Want, ou
         let rel = &path[cut..];
         let kind = kind(*flags);
         if want.takes(kind) && keep_new(rel) && filter.keep(&scope.abs, rel, false, flags & SHOWN != 0) {
-            out.push(Entry { scope: scope.clone(), rel: rel.to_vec(), kind, indexed: None });
+            out.push(Entry { scope: scope.clone(), rel: rel.to_vec(), kind, indexed: None, unsure: false });
         }
     }
     if want.dirs {
         let gone: std::collections::HashSet<_> = changes.dirs_gone.iter().map(|i| *i as usize).collect();
         let mut dir_entry = |rel: &[u8]| {
-            out.push(Entry { scope: scope.clone(), rel: rel.to_vec(), kind: Kind::Dir, indexed: None });
+            out.push(Entry { scope: scope.clone(), rel: rel.to_vec(), kind: Kind::Dir, indexed: None, unsure: false });
         };
         for i in m.dirs_below(&dir).filter(|i| !gone.contains(i)) {
             if keep_dir(i, &mut known, &one, &parent) {
@@ -375,7 +386,7 @@ fn from_disk(scope: &Arc<Scope>, filter: &Filter, want: &Want, out: &mut Vec<Ent
                 Kind::Special
             };
             if want.takes(kind) && let Ok(rel) = entry.path().strip_prefix(&scope.abs) {
-                let entry = Entry { scope: scope.clone(), rel: path_bytes(rel), kind, indexed: None };
+                let entry = Entry { scope: scope.clone(), rel: path_bytes(rel), kind, indexed: None, unsure: false };
                 found.lock().unwrap_or_else(|e| e.into_inner()).push(entry);
             }
             WalkState::Continue
