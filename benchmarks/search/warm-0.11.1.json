@@ -1,0 +1,455 @@
+{
+ "redvig": "0.11.1-g5014c3c51184",
+ "ripgrep": "16.0.0",
+ "machine": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+ "cpus": 18,
+ "runs": 3,
+ "repositories": [
+  {
+   "name": "linux",
+   "files": 98261,
+   "commit": "e6b0eb46651d498776aabd3d00e438187db6f289",
+   "names": [
+    "etdm_con_reg",
+    "sun4v_wdt_stop",
+    "nvkm_fb_func",
+    "execute_cb",
+    "cpuidle_device",
+    "gic_quirk",
+    "acpi_os_get_page_size",
+    "da9052_bat_check_status",
+    "xe_survivability_mode_runtime_enable",
+    "dccg31_disable_symclk32_se",
+    "binfmt_misc_ops",
+    "platform_device"
+   ],
+   "ms": {
+    "word": {
+     "ripgrep": [
+      580.2,
+      584.1,
+      579.3,
+      580.4,
+      578.4,
+      581.3,
+      565.0,
+      580.4,
+      578.6,
+      584.2,
+      565.1,
+      579.3
+     ],
+     "redvig": [
+      54.2,
+      56.1,
+      54.2,
+      68.1,
+      74.5,
+      54.7,
+      54.4,
+      54.3,
+      54.4,
+      55.1,
+      58.6,
+      76.9
+     ]
+    },
+    "absent": {
+     "ripgrep": [
+      555.4,
+      557.3,
+      555.9,
+      558.5,
+      556.1,
+      558.6,
+      557.8,
+      553.8,
+      556.7,
+      554.6,
+      551.7,
+      555.9
+     ],
+     "redvig": [
+      53.2,
+      53.4,
+      52.9,
+      53.3,
+      53.2,
+      53.5,
+      52.7,
+      53.3,
+      52.6,
+      53.4,
+      56.7,
+      52.9
+     ]
+    },
+    "grep": {
+     "grep": [
+      11775.4,
+      8155.1,
+      10393.1
+     ],
+     "redvig": [
+      53.0,
+      53.2,
+      55.1
+     ]
+    },
+    "refs": {
+     "redvig": [
+      56.0,
+      55.3,
+      57.8,
+      78.4,
+      71.9,
+      58.1,
+      75.0,
+      58.0,
+      71.4,
+      55.6,
+      72.2,
+      70.8
+     ]
+    },
+    "def": {
+     "redvig": [
+      54.1,
+      54.4,
+      54.8,
+      55.1,
+      54.4,
+      53.9,
+      54.3,
+      54.7,
+      55.2,
+      55.0,
+      54.9,
+      55.5
+     ]
+    }
+   }
+  },
+  {
+   "name": "kubernetes",
+   "files": 32126,
+   "commit": "ba09f9d4fb2456aba0c32ba9f06bc1a740aa5838",
+   "names": [
+    "ensureObjectMetaApplyConfigurationExists",
+    "TestListStreamingMetrics",
+    "CloseStream",
+    "NewBalancedAllocation",
+    "ExtractSingleBoolCommentTag",
+    "GetResetFields",
+    "MergeAndCleanupTeamcityReports",
+    "ShortNames",
+    "GetNamespace",
+    "newConverterMetricFactory",
+    "newBytesWritten",
+    "OpenAPIModelName"
+   ],
+   "ms": {
+    "word": {
+     "ripgrep": [
+      221.3,
+      221.5,
+      217.9,
+      223.0,
+      220.5,
+      217.7,
+      221.2,
+      221.2,
+      219.8,
+      219.8,
+      222.3,
+      222.1
+     ],
+     "redvig": [
+      22.4,
+      21.5,
+      25.0,
+      22.9,
+      28.3,
+      25.0,
+      21.9,
+      24.0,
+      30.0,
+      26.8,
+      23.5,
+      24.4
+     ]
+    },
+    "absent": {
+     "ripgrep": [
+      220.1,
+      221.2,
+      220.1,
+      220.5,
+      221.5,
+      220.3,
+      219.4,
+      219.4,
+      220.0,
+      219.6,
+      220.2,
+      221.6
+     ],
+     "redvig": [
+      22.4,
+      22.0,
+      22.4,
+      21.5,
+      22.3,
+      21.1,
+      26.3,
+      22.8,
+      22.5,
+      23.0,
+      21.0,
+      21.5
+     ]
+    },
+    "grep": {
+     "grep": [
+      2999.0,
+      1712.6,
+      1569.8
+     ],
+     "redvig": [
+      22.3,
+      23.8,
+      25.1
+     ]
+    },
+    "refs": {
+     "redvig": [
+      28.2,
+      25.1,
+      28.2,
+      28.4,
+      28.1,
+      35.5,
+      23.3,
+      49.4,
+      40.2,
+      23.6,
+      22.0,
+      47.4
+     ]
+    },
+    "def": {
+     "redvig": [
+      22.4,
+      21.1,
+      21.4,
+      21.0,
+      21.9,
+      22.2,
+      22.4,
+      22.3,
+      23.5,
+      22.6,
+      21.4,
+      23.0
+     ]
+    }
+   }
+  },
+  {
+   "name": "keycloak",
+   "files": 13692,
+   "commit": "ce60841c614732531770409d53d214b48e085335",
+   "names": [
+    "category",
+    "Attribute",
+    "SAMLArtifactResolutionServiceParser",
+    "configure",
+    "getLogger",
+    "ServerConfig",
+    "protoEntity",
+    "setupConfiguration",
+    "InfinispanUserCacheProviderFactory",
+    "getLogger",
+    "estimateSize",
+    "configure"
+   ],
+   "ms": {
+    "word": {
+     "ripgrep": [
+      111.4,
+      109.0,
+      111.9,
+      110.2,
+      110.8,
+      110.4,
+      107.8,
+      106.7,
+      110.6,
+      108.2,
+      109.4,
+      109.7
+     ],
+     "redvig": [
+      17.7,
+      22.6,
+      17.1,
+      21.9,
+      24.7,
+      21.2,
+      17.4,
+      18.9,
+      17.5,
+      19.3,
+      18.2,
+      21.1
+     ]
+    },
+    "absent": {
+     "ripgrep": [
+      108.5,
+      110.3,
+      109.2,
+      108.5,
+      108.5,
+      109.9,
+      108.1,
+      108.2,
+      107.2,
+      106.9,
+      108.5,
+      106.6
+     ],
+     "redvig": [
+      16.2,
+      16.4,
+      15.9,
+      15.7,
+      16.1,
+      16.5,
+      15.7,
+      16.2,
+      16.0,
+      16.9,
+      16.0,
+      15.5
+     ]
+    },
+    "grep": {
+     "grep": [
+      985.0,
+      793.1,
+      879.5
+     ],
+     "redvig": [
+      19.6,
+      22.5,
+      17.0
+     ]
+    },
+    "refs": {
+     "redvig": [
+      71.4,
+      70.9,
+      17.8,
+      29.2,
+      23.1,
+      21.0,
+      17.5,
+      24.8,
+      17.6,
+      24.2,
+      19.3,
+      28.6
+     ]
+    },
+    "def": {
+     "redvig": [
+      16.3,
+      16.2,
+      16.0,
+      18.0,
+      18.7,
+      17.2,
+      16.0,
+      17.0,
+      17.0,
+      17.2,
+      15.6,
+      17.6
+     ]
+    }
+   }
+  },
+  {
+   "name": "intellij-community",
+   "files": 298191,
+   "commit": "356390830f4c1a2fc7c8187322122c30688d0607",
+   "names": [
+    "checkPreviewAndInvoke",
+    "KaModuleWithDebugData",
+    "getPackageName",
+    "getFamilyName",
+    "RenameFileFix",
+    "createFileViewProvider"
+   ],
+   "ms": {
+    "word": {
+     "ripgrep": [
+      3527.8,
+      3543.1,
+      3558.0,
+      3508.3,
+      3445.2,
+      3472.4
+     ],
+     "redvig": [
+      27.2,
+      26.3,
+      58.1,
+      31.2,
+      37.1,
+      31.2
+     ]
+    },
+    "absent": {
+     "ripgrep": [
+      3233.8,
+      3548.8,
+      3678.2,
+      3485.6,
+      3551.9,
+      3572.2
+     ],
+     "redvig": [
+      23.7,
+      24.7,
+      23.8,
+      23.8,
+      24.1,
+      22.8
+     ]
+    },
+    "refs": {
+     "redvig": [
+      28.0,
+      26.2,
+      92.0,
+      155.9,
+      38.5,
+      65.5
+     ]
+    },
+    "def": {
+     "redvig": [
+      22.8,
+      22.8,
+      23.9,
+      29.7,
+      22.3,
+      23.3
+     ]
+    }
+   }
+  }
+ ]
+}

@@ -10,6 +10,7 @@
 {{- $release := index (split $series.redvig "-") 0 }}
 {{- $speed := hugo.Data.speed }}
 {{- $large := index (where $speed.search "repository" "intellij-community") 0 }}
+{{- $head := $speed.headline }}
     <section class="hero wrap" aria-labelledby="hero-title">
       <div>
         <h1 id="hero-title">Faster coding agents in <span class="underlined">large repositories.</span></h1>
@@ -24,11 +25,11 @@
       </nav>
       <div class="proof">
         <dl class="in-short" aria-label="Benchmarks, in short">
-          <div><dt>{{ div (float $large.rg_ms) $large.redvig_ms | math.Round }}× search</dt><dd>{{ $large.redvig_ms }} ms to find a name in {{ $large.repository }}. ripgrep needs {{ div (float $large.rg_ms) 1000 | printf "%.1f" }} s.</dd></div>
+          <div><dt>{{ div (float $head.rg_ms) $head.redvig_ms | math.Round }}× search</dt><dd>{{ $head.redvig_ms }} ms to find a name in {{ $head.repository }}. ripgrep needs {{ div (float $head.rg_ms) 1000 | printf "%.1f" }} s.</dd></div>
           <div><dt>{{ partial "percent.html" $new.seconds }} time</dt><dd>and {{ partial "percent.html" $new.input_tokens }} input tokens, for an agent on six questions such as “who calls this?”</dd></div>
           <div><dt>{{ partial "percent.html" $series.all.seconds }} time</dt><dd>for an agent on {{ len $series.tasks }} mixed tasks, with renames and edits: our stricter test.</dd></div>
         </dl>
-        <p class="hero-next in-short-note">With the index built. The first two show where redvig helps most, and we used the six questions to improve it. Search: redvig {{ $speed.version }} on a Mac. Agent: Kilo, for the six questions with Qwen4 and redvig {{ $speed.agent }}, for the 18 tasks with Inkling 2 Mini and redvig 0.9.1. <a href="{{ "benchmarks/" | relURL }}">All benchmarks, and their limits</a></p>
+        <p class="hero-next in-short-note">With the index built. The first two show where redvig helps most, and we used the six questions to improve it. Search: redvig {{ $head.redvig }} on a Mac, median of {{ $head.names }} names. Agent: Kilo, for the six questions with Qwen4 and redvig {{ $speed.agent }}, for the 18 tasks with Inkling 2 Mini and redvig 0.9.1. <a href="{{ "benchmarks/" | relURL }}">All benchmarks, and their limits</a> · <a href="https://github.com/jonnyzzz/redvig/blob/main/benchmarks/NUMBERS.md">Where each number comes from</a></p>
       </div>
     </section>
     <section class="measured wrap has-case" id="example" aria-labelledby="example-title">
@@ -112,7 +113,7 @@
             {{- end }}
           </tbody>
         </table>
-        <figcaption>On a Mac, with the index built and the files in memory. Medians over {{ $speed.names }} names of at least eight letters from random source files, {{ $speed.names_large }} in repositories with more than 150,000 files. Both text searches gave the same lines. <code>redvig refs</code> took the same names, and it also says what each use is and which function it is in: ripgrep has no command for that<span class="phone">, so its time is that of the text search</span>. {{ with index (where $speed.search "repository" "Linux") 0 }}The <code>grep -r</code> of macOS took {{ div (float .grep_ms) 1000 | printf "%.0f" }} s in Linux, for three of the names.{{ end }} <a href="{{ "search/" | relURL }}">Where redvig gains less</a></figcaption>
+        <figcaption>On a Mac, with the index built and the files in memory. Medians over {{ $speed.names }} names of at least eight letters from random source files, {{ $speed.names_large }} in repositories with more than 150,000 files. Both text searches gave the same lines. <code>redvig refs</code> took the same names, and it also says what each use is and which function it is in: ripgrep has no command for that<span class="phone">, so its time is that of the text search</span>. {{ with index (where $speed.search "repository" "Linux") 0 }}The <code>grep -r</code> of macOS took {{ div (float .grep_ms) 1000 | printf "%.0f" }} s in Linux, for three of the names.{{ end }} The {{ div (float $head.rg_ms) $head.redvig_ms | math.Round }}× at the top is an earlier run in {{ $head.repository }}, with redvig {{ $head.redvig }} and other names. <a href="{{ "search/" | relURL }}">Where redvig gains less</a></figcaption>
       </figure>
     </section>
     <section class="install-band" id="install" aria-labelledby="install-title">
