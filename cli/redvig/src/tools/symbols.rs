@@ -144,10 +144,13 @@ impl Repository {
     /// Asks the symbols. `ask` must not print: a damaged index is built again,
     /// and then it is asked again.
     fn ask<T>(&self, cx: &Context, io: &Io, ask: impl Fn(&Symbols) -> T) -> Answer<(Symbols, T)> {
+        self.ask_looking(cx, io, Look::Shown, ask)
+    }
+
+    fn ask_looking<T>(&self, cx: &Context, io: &Io, mut look: Look, ask: impl Fn(&Symbols) -> T) -> Answer<(Symbols, T)> {
         let cancel = io.out.cancel.clone();
         let stop = move || cancel.cancelled();
         let git = self.root.join(".git").exists();
-        let mut look = Look::Shown;
         for attempt in 0..3 {
             // What stays damaged is answered from the disk.
             let snapshot = if git && attempt < 2 { cx.snapshot(&self.root, b"", look) } else { None };
@@ -1748,7 +1751,9 @@ pub fn package(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, St
         }
     };
     let wanted = name.as_ref().filter(|_| pattern.is_none()).map(|n| n.trim_end_matches('/').as_bytes().to_vec());
-    let (symbols, (all, details)) = repo.ask(cx, io, |symbols| {
+    // A list of packages only counts files: a directory that lost one differs. The files of one package are checked.
+    let look = if wanted.is_none() { Look::Names } else { Look::Shown };
+    let (symbols, (all, details)) = repo.ask_looking(cx, io, look, |symbols| {
         let files: Vec<(usize, usize)> = symbols.files().filter(|(p, f)| only.keep(symbols, *p, *f)).collect();
         let packages = files.into_iter().filter_map(|(p, f)| Some((symbols.package(p, f)?, (p, f))));
         let mut all: BTreeMap<Package, Vec<(usize, usize)>> = BTreeMap::new();
@@ -1763,8 +1768,7 @@ pub fn package(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, St
             let declared = all.keys().any(|p| p.is_declared(wanted));
             all.retain(|p, _| if exact { p.is(wanted) } else if declared { p.is_declared(wanted) } else { p.is_in(wanted) });
         }
-        // What is counted and shown must still be there.
-        let shown: Vec<(usize, usize)> = all.values().flatten().copied().collect();
+        let shown: Vec<(usize, usize)> = if wanted.is_some() { all.values().flatten().copied().collect() } else { Vec::new() };
         shown.into_par_iter().for_each(|(p, f)| {
             symbols.counts(p, f);
         });
