@@ -13,6 +13,16 @@ worktree_next_ms = 36
 # What the index of Linux has: redvig index status, at the commit of benchmarks/search.
 linux_declarations = 5890494
 linux_uses = 23257969
+# The number at the top of the homepage, on /investors/, and on the card for links: the measurement that we published first,
+# from benchmarks/search/warm-0.11.1.json. The table is a later run with other names. benchmarks/NUMBERS.md explains both.
+[headline]
+repository = "intellij-community"
+measured = "2026-12-28"
+redvig = "0.11.1"
+files = 298191
+names = 6
+rg_ms = 3518
+redvig_ms = 31
 [[search]]
 repository = "Chromium"
 files = 526658

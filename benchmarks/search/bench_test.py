@@ -105,5 +105,23 @@ class BenchTest(unittest.TestCase):
                 self.assertEqual(row["redvig_grep_ms"], round(median(ms["grep"]["redvig"])))
 
 
+    def test_headline_is_the_published_measurement(self):
+        """The number at the top of the homepage and on the card is the run with 0.11.1, not the later table."""
+        root = bench.HERE.parent.parent
+        shown = tomllib.loads((root / "website/data/speed.toml").read_text("utf-8"))["headline"]
+        warm = json.loads((bench.HERE / f"warm-{shown['redvig']}.json").read_text("utf-8"))
+        self.assertEqual(shown["redvig"], warm["redvig"].split("-")[0])
+        repository = next(r for r in warm["repositories"] if r["name"] == shown["repository"])
+        word = repository["ms"]["word"]
+        self.assertEqual((shown["files"], shown["names"]), (repository["files"], len(repository["names"])))
+        self.assertEqual(shown["rg_ms"], round(median(word["ripgrep"])))
+        self.assertEqual(shown["redvig_ms"], round(median(word["redvig"])))
+        times = round(shown["rg_ms"] / shown["redvig_ms"])
+        card = (root / "brand/assets/social-card.svg").read_text("utf-8")
+        for text in (f"{times}×", f"{shown['rg_ms']:,} ms", f">{shown['redvig_ms']} ms<", f"redvig {shown['redvig']}"):
+            self.assertIn(text, card)
+            self.assertIn(text.strip("<>"), (bench.HERE.parent / "NUMBERS.md").read_text("utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main(argv=sys.argv[:1])

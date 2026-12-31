@@ -140,6 +140,7 @@ that the source code declares, from random files with a fixed seed, and compares
 the `grep -rnw` of the system, line by line. It also times names that do not exist, `redvig refs`, and `redvig def`.
 The slow `grep` ran in three repositories only. Repositories with more than 150,000 files get half of the names.
 `warm.json` has the medians of three runs for each name; the table on the homepage shows the median over the names.
+`warm-0.11.1.json` is the run of 2026-12-28 behind the 113× at the top of the homepage: [NUMBERS.md](../NUMBERS.md).
 
 ```sh
 python3 benchmarks/search/warm.py REDVIG RIPGREP warm.json linux=~/bench-repos/linux ...

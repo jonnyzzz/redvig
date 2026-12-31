@@ -2,7 +2,7 @@
 {{- $trial := index hugo.Data.agent_benchmark.trials 3 }}
 {{- $new := index (where $trial.variants "id" "new") 0 }}
 {{- $series := index hugo.Data.agent_benchmark.series 0 }}
-{{- $large := index (where hugo.Data.speed.search "repository" "intellij-community") 0 }}
+{{- $large := hugo.Data.speed.headline }}
 {{- $mail := "mailto:poc@redvig.dev?subject=redvig%20investment" }}
     <section class="pricing-hero investors-hero wrap" aria-labelledby="investors-title">
       <p class="eyebrow">For investors</p>
@@ -17,11 +17,11 @@
     <section class="workflows investors wrap" aria-labelledby="works-title">
       <h2 id="works-title">What works today.</h2>
       <div class="workflow-grid speed">
-        <article><p class="figure">{{ div (float $large.rg_ms) $large.redvig_ms | math.Round }}×</p><h3>Faster search</h3><p>{{ $large.redvig_ms }} ms to find a name in {{ $large.repository }}, with {{ lang.FormatNumber 0 $large.files }} files. ripgrep needs {{ lang.FormatNumber 0 $large.rg_ms }} ms. {{- $gain := slice }}{{ range hugo.Data.speed.search }}{{ $gain = $gain | append (div (float .rg_ms) .redvig_ms) }}{{ end }} In all {{ len hugo.Data.speed.search }} repositories that we tested, the gain was {{ math.Min $gain | math.Round }} to {{ math.Max $gain | math.Round }} times.</p></article>
+        <article><p class="figure">{{ div (float $large.rg_ms) $large.redvig_ms | math.Round }}×</p><h3>Faster search</h3><p>{{ $large.redvig_ms }} ms to find a name in {{ $large.repository }}, with {{ lang.FormatNumber 0 $large.files }} files. ripgrep needs {{ lang.FormatNumber 0 $large.rg_ms }} ms. {{- $gain := slice }}{{ range hugo.Data.speed.search }}{{ $gain = $gain | append (div (float .rg_ms) .redvig_ms) }}{{ end }} In a later run in {{ len hugo.Data.speed.search }} repositories, with redvig {{ hugo.Data.speed.version }}, the gain was {{ math.Min $gain | math.Round }} to {{ math.Max $gain | math.Round }} times.</p></article>
         <article><p class="figure">{{ partial "percent.html" $new.seconds }}</p><h3>Time of an agent, in a small trial</h3><p>Six questions such as “who calls this?”. All answers with redvig were complete. We also used the questions to improve it.</p></article>
         <article><p class="figure">{{ partial "percent.html" $series.all.seconds }}</p><h3>Time of an agent, in the stricter test</h3><p>{{ len $series.tasks }} mixed tasks with renames and edits, {{ $series.each }} runs each way. {{ $series.solved.b }} were solved with redvig, and {{ $series.solved.a }} without. The effect on input tokens was not clear.</p></article>
       </div>
-      <p class="section-lede">All with a built index. The search: redvig {{ hugo.Data.speed.version }}. The small trial: redvig {{ hugo.Data.speed.agent }}, with the agent Kilo and the model Qwen4 35B-A3B. The 18 mixed tasks: redvig 0.9.1, Kilo, and Inkling 2 Mini. <a href="{{ "benchmarks/" | relURL }}">Every run, also where redvig did not help</a></p>
+      <p class="section-lede">All with a built index. The search: redvig {{ $large.redvig }}, and {{ hugo.Data.speed.version }} for the later run. The small trial: redvig {{ hugo.Data.speed.agent }}, with the agent Kilo and the model Qwen4 35B-A3B. The 18 mixed tasks: redvig 0.9.1, Kilo, and Inkling 2 Mini. <a href="{{ "benchmarks/" | relURL }}">Every run, also where redvig did not help</a></p>
     </section>
     <section class="workflows investors wrap" aria-labelledby="plan-title">
       <h2 id="plan-title">From a tool to a service.</h2>

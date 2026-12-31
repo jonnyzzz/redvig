@@ -4,7 +4,7 @@
 
 **Faster coding agents in large repositories.** Website: **[redvig.dev](https://redvig.dev/)**
 
-[![redvig: faster coding agents in large repositories. Finding a name in intellij-community takes ripgrep 3,612 ms, and redvig 26 ms](website/static/assets/preview.png)](https://redvig.dev/)
+[![redvig: faster coding agents in large repositories. Finding a name in intellij-community takes ripgrep 3,518 ms, and redvig 31 ms](website/static/assets/preview.png)](https://redvig.dev/)
 
 redvig indexes the text, declarations, and uses in your Git repository. Then your agent finds the likely callers of a function with one command, and sees the matching lines. It is a command-line tool and an MCP server, for the agent and the model that you already have. It runs on your machine and needs no IDE and no account.
 
@@ -89,7 +89,7 @@ Finding a name in the whole repository, with the index built and the files in me
 | ThingsBoard | 14,264 | 116 ms | 14 ms | 14 ms |
 | Keycloak | 13,692 | 111 ms | 13 ms | 16 ms |
 
-Medians on a Mac with redvig 0.14.1 and ripgrep 16.0.0. An agent with redvig, against the same agent without it:
+Medians on a Mac with redvig 0.14.1 and ripgrep 16.0.0. The picture at the top shows an earlier run with redvig 0.11.1 and other names: 3,518 ms and 31 ms, 113×. [Where each number comes from](benchmarks/NUMBERS.md). An agent with redvig, against the same agent without it:
 
 - **−56% time, −32% input tokens** on six questions such as "who calls this?" (Kilo with Qwen4, redvig 0.11.1). This shows where redvig helps most, and we used these questions to improve it.
 - **−9% time** on 18 mixed tasks with renames and edits, our stricter test (Kilo with Inkling 2 Mini, redvig 0.9.1).

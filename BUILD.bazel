@@ -24,6 +24,12 @@ exports_files([
 # //website:site_test compares it with the site.
 exports_files(["README.md"])
 
+# //benchmarks/search:bench_test compares the published numbers in them with the raw data.
+exports_files([
+    "benchmarks/NUMBERS.md",
+    "brand/assets/social-card.svg",
+])
+
 # //cli:telemetry_end_to_end compares the event in it with the one that redvig sends.
 exports_files(["specs/cli/telemetry.md"])
 
