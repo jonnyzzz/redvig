@@ -1,4 +1,4 @@
-package None, partial true
+package None, partial false
 import <linux/list.h>
 import "local.h"
 5-6 macro LIMIT: #define LIMIT 10
@@ -24,6 +24,7 @@ import "local.h"
 24-24 function add: int add(int a, int b);
 25-28 variable first body private: static const struct node first =
 30-46 function node_open body private: static int __init node_open(struct node *n, int mode)
+49-53 function node body: SYSCALL_DEFINE2(node, int, a, int, b)
 56-56 function name body: char *name(const char *(*get)(void), handler h)
 9 type node in ""
 11 type node in "handler"
@@ -49,15 +50,8 @@ import "local.h"
 40 other count in "node_open"
 45 other a in "node_open"
 48 other CONFIG_SMP in ""
-49 call SYSCALL_DEFINE2 in ""
-49 other node in ""
-49 other int in ""
-49 other a in ""
-49 other int in ""
-49 other b in ""
-51 call add in ""
-51 other a in ""
-51 other b in ""
+49 call SYSCALL_DEFINE2 in "node"
+51 call add in "node"
 56 type handler in "name"
 56 call get in "name"
 6 local a to 8
@@ -74,6 +68,8 @@ import "local.h"
 33 local copy to 46
 35 local i to 36
 39 local inner to 41
+49 local a to 53
+49 local b to 53
 51 local ret to 53
 56 local get to 56
 56 local h to 56

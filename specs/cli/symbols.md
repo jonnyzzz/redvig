@@ -177,6 +177,17 @@ With more than 1,000 uses there are no numbers. More than 8 declarations are onl
 
 `-k inherit` alone says that all levels are in the answer. Without that sentence, agents asked for the types below each type.
 
+## The Linux kernel
+
+Its macros are not of the language C, so the parser is helped, and each byte stays at its place:
+
+- Annotations between the type and the name, as in `static void __sched notrace __schedule(int mode)`, are hidden from the
+  parser, unless one of them can be the type (`static __wsum fold(…)`), or lines with macros stand before.
+- `SYSCALL_DEFINE4(openat, int, dfd, …)` and `COMPAT_SYSCALL_DEFINE…` declare the function `openat`. `def sys_openat` finds it too.
+- `for_each_node(id) free(id);` in a function is a use of `free` and declares nothing.
+
+`def NAME` lists definitions first, then prototypes, then fields.
+
 ## Local variables
 
 `refs` leaves out the uses of a local variable or a parameter: they are of no use to other files. A name is a local only

@@ -206,6 +206,9 @@ impl Language {
         if self.name == "csharp" {
             return super::branches::between(text);
         }
+        if self.name == "c" {
+            return super::kernel::annotations(text);
+        }
         let mut out = Vec::new();
         let patterns = match self.name {
             "cpp" => &CPP_MACROS[..],

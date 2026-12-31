@@ -38,6 +38,11 @@ pub struct Rest {
     pub text: String,
 }
 
+/// Whether these are too many to be read: then only their number is known.
+pub fn unread(all: &[Rest]) -> bool {
+    all.first().is_some_and(|r| r.line == 0)
+}
+
 /// The start of the line around an offset.
 pub fn line_start(text: &[u8], offset: usize) -> usize {
     text[..offset.min(text.len())].iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1)
@@ -116,6 +121,10 @@ pub fn rest(cx: &Context, io: &Io, root: &std::path::Path, paths: &[OsString], n
     };
     let found: Option<Vec<Vec<Rest>>> = entries.par_iter().map_init(Extractor::default, one).collect();
     let mut found: Vec<Rest> = found?.into_iter().flatten().collect();
+    // Either all of them were read, or none counts as read: a filter can leave few of many.
+    if found.len() > MAX_READ {
+        found.iter_mut().for_each(|r| r.line = 0);
+    }
     // The files are in the order of their paths already.
     found.sort_by_key(|r| r.what);
     Some(found)

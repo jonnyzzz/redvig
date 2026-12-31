@@ -1610,6 +1610,36 @@ fn uses_have_the_number_of_their_declaration() {
     assert_eq!(numbers(&answer), expected, "{answer}");
 }
 
+/// Macros of the Linux kernel, which are no part of the language C.
+#[test]
+fn the_kernel_declares_functions_with_macros() {
+    let repo = Repo::new("kernel-macros");
+    repo.write("core.c", "struct ops { void (*tick)(void); };\nstatic void __sched notrace tick(int mode)\n{\n\tint cpu;\n\tfor_each_node(cpu)\n\t\tdrop(cpu);\n\tif (mode)\n\t\treturn;\n#ifdef DEBUG\n\tdrop(1);\n#endif\n}\nvoid drop(int cpu)\n{\n}\nSYSCALL_DEFINE2(shut, int, fd, unsigned long, how)\n{\n\tdrop(fd);\n\treturn 0;\n}\n");
+    repo.write("core.h", "void tick(int mode);\nlong sys_shut(int fd, unsigned long how);\n");
+    let lines = |args: &[&str]| repo.same(args).lines().map(str::to_owned).collect::<Vec<_>>();
+    // The function, its prototype, and then the field.
+    assert_eq!(lines(&["def", "tick"])[1..], [
+        "core.c:2: function tick: static void __sched notrace tick(int mode)", "core.h:1: function tick: void tick(int mode);", "core.c:1: field ops.tick: void (*tick)(void);",
+    ]);
+    assert_eq!(lines(&["symbols", "^(drop|__sched|notrace|DEBUG|if)$"]), ["core.c:13: function drop: void drop(int cpu)"]);
+    let uses = lines(&["refs", "drop", "-k", "call"]);
+    assert!(uses[0].starts_with("3 uses of the name drop; 1 declaration has it"), "{uses:?}");
+    assert_eq!(uses[1..].iter().map(|l| l.split(" (").next().unwrap()).collect::<Vec<_>>(), ["core.c:6: call in tick", "core.c:10: call in tick", "core.c:18: call in shut"]);
+    assert_eq!(lines(&["def", "shut"])[1..], ["core.c:16: function shut: SYSCALL_DEFINE2(shut, int, fd, unsigned long, how)"]);
+    assert_eq!(lines(&["def", "sys_shut"]).len(), 3);
+}
+
+/// A word that is in too many lines is only counted, also when a filter leaves few of them.
+#[test]
+fn refs_print_no_line_that_was_not_read() {
+    let repo = Repo::new("many-other-lines");
+    repo.write("a.rs", "pub fn plenty() {}\nfn f() { plenty(); }\n");
+    repo.write("notes.txt", &"plenty of words\n".repeat(400));
+    repo.write("b.rs", "macro_rules! m { () => { plenty } }\n");
+    let answer = repo.same(&["refs", "plenty", "-k", "call"]);
+    assert!(answer.contains("not shown: rg -nw plenty") && !answer.contains(":0:"), "{answer}");
+}
+
 /// `-k call` does not ask for a field of this name.
 #[test]
 fn a_kind_of_use_leaves_out_what_it_cannot_mean() {

@@ -7,6 +7,7 @@
 
 mod branches;
 pub mod extract;
+mod kernel;
 pub mod languages;
 pub mod packages;
 pub mod shape;

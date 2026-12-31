@@ -989,11 +989,26 @@ fn definition(cx: &Context, io: &mut Io, arg: &str, paths: &[OsString], globs: &
     let (symbols, hits) = repo.ask(cx, io, |symbols| match &target {
         Target::Name(name) => {
             let mut found = declarations(symbols, name);
+            // The kernel calls it `sys_openat` and declares it as `SYSCALL_DEFINE4(openat, …`.
+            let call = ["__x64_sys_", "__arm64_sys_", "compat_sys_", "sys_"].iter().find_map(|p| name.strip_prefix(p));
+            if let Some(call) = call {
+                let defined = |f: &Found| {
+                    let text = symbols.parts[f.part].text(f.file);
+                    let line = &text[line_start(text, f.decl.name_start)..];
+                    line.starts_with(b"SYSCALL_DEFINE") || line.starts_with(b"COMPAT_SYSCALL_DEFINE")
+                };
+                found.extend(declarations(symbols, call).into_iter().filter(defined));
+            }
             found.retain(|f| keep(symbols, f));
-            // Definitions before the prototypes of the same function.
+            // Definitions before the prototypes of the same function, and fields last: many structures have a `read`.
             found.sort_by_cached_key(|f| {
                 let path = symbols.parts[f.part].path(f.file).into_iter().map(|b| if b == b'/' { 0 } else { u16::from(b) + 1 });
-                (f.decl.kind == Kind::Function && f.decl.flags & BODY == 0, path.collect::<Vec<_>>(), f.decl.name_start)
+                let class = match f.decl.kind {
+                    Kind::Field => 2,
+                    Kind::Function if f.decl.flags & BODY == 0 => 1,
+                    _ => 0,
+                };
+                (class, path.collect::<Vec<_>>(), f.decl.name_start)
             });
             found.iter().map(|f| f.hit(symbols, "")).collect::<Vec<_>>()
         }
@@ -1652,7 +1667,7 @@ fn counted(others: &[rest::Rest], name: &str, narrowed: bool) -> String {
     if others.is_empty() {
         return format!("rg -w {name} finds no other line{place}");
     }
-    if others.len() > rest::MAX_READ {
+    if rest::unread(others) {
         return format!("{} other lines have the word, not shown: rg -nw {name}", others.len());
     }
     let kinds = WHAT.iter().enumerate().map(|(i, w)| (others.iter().filter(|r| r.what == i).count(), w)).filter(|k| k.0 > 0);
@@ -1662,7 +1677,7 @@ fn counted(others: &[rest::Rest], name: &str, narrowed: bool) -> String {
 }
 
 fn print_rest(repo: &Repository, others: &[rest::Rest], name: &str, io: &mut Io) {
-    if others.len() > rest::MAX_READ {
+    if rest::unread(others) {
         return;
     }
     for r in others.iter().take(MAX_REST) {
