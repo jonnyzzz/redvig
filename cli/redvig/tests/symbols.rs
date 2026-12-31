@@ -599,7 +599,7 @@ java/shop/store/Store.java:2: type in Store.open: public interface Store { Store
     // The local variables called `size` and `count` are no uses of the field and the method.
     let size = repo.same(&["refs", "size", "java"]);
     let size: Vec<&str> = size.lines().filter(|l| !l.contains(": declaration [")).collect();
-    assert_eq!(size.get(1).copied(), Some("java/shop/Shop.java:9: call in Shop.sell (8-13): int size = item.size();"));
+    assert_eq!(size.get(1).copied(), Some("java/shop/Shop.java:9: call [2] in Shop.sell (8-13): int size = item.size();"));
     assert!(size.iter().skip(2).all(|l| l.contains(": code: ") || l.contains(": comment: ")), "{size:?}");
     assert!(repo.same(&["refs", &repo.place("java/shop/model/Item.java", "size")]).starts_with("3 uses of the name size; "));
     assert!(repo.same(&["refs", &repo.place("java/shop/Shop.java", "item)")]).contains("local variable or parameter item"));
@@ -1665,20 +1665,20 @@ fn a_use_has_no_number_where_its_scope_leaves_a_doubt() {
         assert_eq!(uses, expected, "{answer}");
     };
     repo.write("b/Base.java", "package b;\npublic class Base {\n  public void close() {}\n  public void close(int n) {}\n  public static void unlock() {}\n  public static class Entry {}\n}\n");
-    // `Main` inherits `close`, and `Helper` has nothing to do with it.
+    // `Main` inherits `close`, and `Helper` has nothing to do with it. The number of arguments tells the overload.
     repo.write("a/Main.java", "package a;\nimport b.Base;\npublic class Main extends Base {\n  void stop() { close(); }\n}\nclass Helper {\n  void close() {}\n  void end() { close(); }\n  class Inner { void f() { close(); } }\n  class Heir extends Base { void f() { close(); } }\n  Base g() { return new Base() { void f() { close(); } }; }\n  Runnable h() { return () -> close(); }\n}\n");
     repo.write("a/Over.java", "package a;\nclass Over extends b.Base {\n  public void close() {}\n  void f() { close(1); }\n}\n");
     check("close", &[
-        "a/Main.java:4: call in Main.stop", "a/Main.java:8: call [1] in Helper.end", "a/Main.java:9: call [1] in Helper.Inner.f",
-        "a/Main.java:10: call in Helper.Heir.f", "a/Main.java:11: call in Helper.g.f", "a/Main.java:12: call [1] in Helper.h", "a/Over.java:4: call in Over.f",
+        "a/Main.java:4: call [3] in Main.stop", "a/Main.java:8: call [1] in Helper.end", "a/Main.java:9: call [1] in Helper.Inner.f",
+        "a/Main.java:10: call [3] in Helper.Heir.f", "a/Main.java:11: call in Helper.g.f", "a/Main.java:12: call [1] in Helper.h", "a/Over.java:4: call [4] in Over.f",
     ]);
     // An inherited nested type hides the one of the package. The header of a type is outside of it.
     repo.write("a/Entry.java", "package a;\nclass Entry {}\n");
     repo.write("a/Uses.java", "package a;\nclass Uses extends b.Base { Entry e; }\nclass Plain { Entry e; }\nclass Below extends Entry {}\n");
     check("Entry", &["a/Uses.java:2: type in Uses.e", "a/Uses.java:3: type [1] in Plain.e", "a/Uses.java:4: inherit [1] in Below"]);
-    // `Shop.unlock()` is the one of `Base`.
+    // `Shop.unlock()` is the one of `Base`: that of `Shop` has a parameter.
     repo.write("a/Shop.java", "package a;\nclass Shop extends b.Base { static void unlock(int n) {} }\nclass Buyer { void f() { Shop.unlock(); } }\n");
-    check("unlock", &["a/Shop.java:3: call in Buyer.f"]);
+    check("unlock", &["a/Shop.java:3: call [2] in Buyer.f"]);
     // In Python, a name alone is never a method.
     repo.write("py/file.py", "class File:\n    def load(self): pass\n\ndef f(p):\n    return load(p)\n");
     repo.write("py/plain.py", "class Other:\n    def load(self):\n        return load(1)\n\ndef load(p): pass\n");
@@ -1686,6 +1686,78 @@ fn a_use_has_no_number_where_its_scope_leaves_a_doubt() {
     // The receiver of a lambda and of an extension comes first in Kotlin.
     repo.write("kt/Room.kt", "package kt\nclass Door { fun shut() {} }\nclass Room {\n  fun shut() {}\n  fun f(d: Door) { with(d) { shut() } }\n  fun Door.g() { shut() }\n  fun h() { shut() }\n}\n");
     check("shut", &["kt/Room.kt:5: call in Room.f", "kt/Room.kt:6: call in Room.g", "kt/Room.kt:7: call [2] in Room.h"]);
+}
+
+/// The numbers of the uses, as `FILE:LINE: call [2] in f`.
+fn numbers(repo: &Repo, args: &[&str]) -> Vec<String> {
+    let answer = repo.same(args);
+    let line = |l: &str| l.split(": ").take(2).collect::<Vec<_>>().join(": ").split(" (").next().unwrap().to_owned();
+    answer.lines().filter(|l| l.split(": ").nth(1).is_some_and(|k| k.contains(" in ")) && !l.contains("declaration [")).map(line).collect()
+}
+
+#[test]
+fn the_name_of_a_field_is_not_the_function_of_that_name() {
+    let repo = Repo::new("numbered-fields");
+    repo.write("a.rs", "struct Info { exact: Option<u32> }\nfn exact() -> u32 { 1 }\nfn f() -> Info {\n    Info { // c\n        exact: None }\n}\nfn g(i: Info) {\n    let Info { exact } = i;\n}\nfn h() -> Info {\n    Info { exact: Some(\n        exact()) }\n}\nstruct Other { inner: Info }\nfn k() -> Other {\n    Other { inner: Info { exact: None } }\n}\n");
+    assert_eq!(numbers(&repo, &["refs", "exact"]), ["a.rs:5: other [1] in f", "a.rs:8: other [1] in g", "a.rs:11: other [1] in h", "a.rs:12: call [2] in h", "a.rs:16: other [1] in k"]);
+    repo.write("b.go", "package p\ntype Conf struct { Size int }\nfunc Size() int { return 1 }\nfunc f() Conf {\n\treturn Conf{Size:\n\t\tSize()}\n}\nfunc g() map[string]int {\n\treturn []Conf{{Size: 1}}\n}\n");
+    assert_eq!(numbers(&repo, &["refs", "Size"]), ["b.go:5: other [1] in f", "b.go:6: call [2] in f", "b.go:9: other in g"]);
+    // The short form is a use of the function, but not where it takes the field out of an object.
+    repo.write("d.ts", "export function colour() { return 1 }\nexport interface Paint { colour: number }\nexport function f() { return { colour: 2 } }\nexport function g() { return { colour } }\nexport function h(p: Paint) { const { colour } = p; }\n");
+    assert_eq!(numbers(&repo, &["refs", "colour"]), ["d.ts:3: other in f", "d.ts:4: other [1] in g", "d.ts:5: other in h"]);
+    repo.write("e.py", "def width(): return 1\ndef draw(width=0): pass\ndef f(): return draw(width=2)\n");
+    repo.write("g.py", "def width(): return 2\n");
+    assert_eq!(numbers(&repo, &["refs", "width"]), ["e.py:3: other in f"]);
+    repo.write("F.cs", "class A {\n  int Speed() { return 1; }\n  void Go(int Speed) {}\n  void F() { Go(Speed: 1); }\n  void G() { new B { Speed = 1 }; }\n}\nclass B { public int Speed; }\n");
+    assert_eq!(numbers(&repo, &["refs", "Speed"]), ["F.cs:4: other in A.F", "F.cs:5: other in A.G"]);
+    repo.write("g.c", "struct ops { int (*reset)(void); };\nstatic int reset(void) { return 1; }\nstruct ops o = { .reset =\n  reset };\n");
+    assert_eq!(numbers(&repo, &["refs", "reset"]), ["g.c:3: other in o", "g.c:4: other [2] in o"]);
+}
+
+#[test]
+fn a_member_of_java_has_the_number_of_its_type() {
+    let repo = Repo::new("numbered-by-type");
+    repo.write("m/Session.java", "package m;\npublic interface Session extends AutoCloseable { Realms realms(); <T> T any(); }\n");
+    repo.write("m/Realms.java", "package m;\npublic interface Realms { Realm byName(String name); Realm byName(String name, int n); }\n");
+    repo.write("m/Realm.java", "package m;\npublic interface Realm extends Roles { String title(); }\n");
+    repo.write("m/Roles.java", "package m;\npublic interface Roles { void grant(String role); }\n");
+    repo.write("m/Jpa.java", "package m;\npublic class Jpa implements Realms {\n  public Realm byName(String name) { return null; }\n  public Realm byName(String name, int n) { return null; }\n}\n");
+    repo.write("m/Task.java", "package m;\npublic interface Task { void run(Session s); }\n");
+    repo.write("o/Other.java", "package o;\npublic class Other { public String byName(String name) { return name; } public void grant(String r) {} }\n");
+    let uses = [
+        "package a;", "import m.*;", "import o.Other;", "import java.util.function.Consumer;", "class Uses {",
+        "  Session session; Other[] others;",
+        "  static void with(Task t) {} static void each(Consumer<Session> c) {}",
+        "  void field() { session.realms().byName(\"a\"); }",
+        "  void local(Other o) { var r = this.session.realms(); r.byName(\"a\"); o.byName(\"a\"); }",
+        "  void lambda() { with(s -> s.realms().byName(\"a\")); each(s -> s.realms().byName(\"a\")); }",
+        "  void two(Jpa jpa) { jpa.byName(\"a\", 1); others[0].byName(\"a\"); }",
+        "  void doubt(java.util.List<Realms> all) { all.get(0).byName(\"a\"); session.any().byName(\"a\"); }",
+        "  void hidden(Realms session) { new Object() { Other session; void f() { session.byName(\"a\"); } }; }",
+        "  void grants(Realm realm, Other o) { realm.grant(\"a\"); o.grant(\"a\"); }",
+        "}",
+    ];
+    repo.write("a/Uses.java", &uses.join("\n"));
+    // [1] and [2] Jpa, [3] and [4] Realms, [5] Other
+    let u = |line: usize, n: &str, within: &str| format!("a/Uses.java:{line}: call{n} in Uses.{within}");
+    assert_eq!(numbers(&repo, &["refs", "byName"]), [
+        u(8, " [3]", "field"), u(9, " [3]", "local"), u(9, " [5]", "local"), u(10, " [3]", "lambda"), u(10, " [3]", "lambda"),
+        u(11, " [2]", "two"), u(11, " [5]", "two"), u(12, "", "doubt"), u(12, "", "doubt"), u(13, "", "hidden.f"),
+    ]);
+    // With its type, what can never be this method is left out, and what can or is not known stays.
+    assert_eq!(numbers(&repo, &["refs", "Other.byName"]), [u(9, " [5]", "local"), u(11, " [5]", "two"), u(12, "", "doubt"), u(12, "", "doubt"), u(13, "", "hidden.f")]);
+    let answer = repo.same(&["refs", "Realms.byName"]);
+    assert!(answer.starts_with("Realms.byName: 2 uses of byName left out") && answer.contains("jpa.byName"), "{answer}");
+    assert_eq!(numbers(&repo, &["refs", "Realm.grant"]), [u(14, " [1]", "grants")]);
+    assert!(repo.same(&["refs", "Realm.grant"]).starts_with("Realm.grant, which a type above declares: 1 use of grant left out"));
+    // `Low` is a `Realms` by a class of Kotlin.
+    repo.write("k/Mid.kt", "package k\nabstract class Mid : m.Realms\n");
+    repo.write("k/Low.java", "package k;\nclass Low extends Mid { public m.Realm byName(String name) { return null; } }\nclass Asks { void f(Low low) { low.byName(\"a\"); } }\n");
+    assert!(repo.same(&["refs", "Realms.byName"]).contains("low.byName"));
+    // What the compiler adds to an enum and to a record.
+    repo.write("e/Kinds.java", "package e;\ninterface Named { static Object[] values() { return null; } String label(); }\nenum Kind implements Named { A; public String label() { return null; } }\nrecord Tag(String label) implements Named {}\nclass F { void f(Tag t, Kind k) { Kind.values(); t.label(); k.label(); } }\nclass G { static void values() {} }\n");
+    assert_eq!(numbers(&repo, &["refs", "values"]), ["e/Kinds.java:5: call in F.f"]);
+    assert_eq!(numbers(&repo, &["refs", "label", "-k", "call"]).len(), 2);
 }
 
 #[test]

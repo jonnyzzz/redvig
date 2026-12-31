@@ -23,11 +23,11 @@ pkg/pods/pods.go:36: call in manager.Total (33-39): total += PodRequests(pod)
 pkg/pods/pods_test.go:10: call in TestTotal (5-13): if m.Total() != 2 || PodRequests(&Pod{Requests: 3}) != 3 {
 
 $ refs onEvent
-1 use of the name onEvent; 3 declarations have it, and the syntax does not tell which one is used; rg -w onEvent finds no other line
+1 use of the name onEvent; 3 declarations have it, and each use has the number of its own; rg -w onEvent finds no other line
 events/src/main/java/org/acme/events/EventListener.java:5: declaration [1]: method org.acme.events.EventListener.onEvent: void onEvent(Event event);
 events/src/main/java/org/acme/events/mail/MailListener.java:15: declaration [2]: method org.acme.events.mail.MailListener.onEvent: public void onEvent(Event event)
 events/src/main/kotlin/org/acme/events/log/LogListener.kt:7: declaration [3]: method org.acme.events.log.LogListener.onEvent: override fun onEvent(event: Event)
-events/src/test/java/org/acme/events/MailListenerTest.java:8: call in MailListenerTest.sends (6-9): listener.onEvent(new Event("login"));
+events/src/test/java/org/acme/events/MailListenerTest.java:8: call [1] in MailListenerTest.sends (6-9): listener.onEvent(new Event("login"));
 
 $ refs EventListener --no-tests
 6 uses of the name EventListener; 1 declaration has it; 1 in tests left out; 2 other lines have the word (1 string, 1 comment), and rg -w EventListener finds no more in the files that are left
@@ -280,11 +280,11 @@ kernel/queue.c:17: other in ops (16-19): .add = queue_add,
 kernel/queue.c:23: call in queue_run (21-26): queue_add(1);
 
 $ refs onEvent -n
-1 use of the name onEvent; 3 declarations have it, and the syntax does not tell which one is used; rg -w onEvent finds no other line
+1 use of the name onEvent; 3 declarations have it, and each use has the number of its own; rg -w onEvent finds no other line
 events/src/main/java/org/acme/events/EventListener.java:5: declaration [1]: method org.acme.events.EventListener.onEvent: void onEvent(Event event);
 events/src/main/java/org/acme/events/mail/MailListener.java:15: declaration [2]: method org.acme.events.mail.MailListener.onEvent: public void onEvent(Event event)
 events/src/main/kotlin/org/acme/events/log/LogListener.kt:7: declaration [3]: method org.acme.events.log.LogListener.onEvent: override fun onEvent(event: Event)
-events/src/test/java/org/acme/events/MailListenerTest.java:8: call in MailListenerTest.sends (6-9): listener.onEvent(new Event("login"));
+events/src/test/java/org/acme/events/MailListenerTest.java:8: call [1] in MailListenerTest.sends (6-9): listener.onEvent(new Event("login"));
 
 $ def lock_take PodRequests
 2 candidates by the name lock_take
@@ -357,11 +357,11 @@ events/src/main/java/org/acme/events/mail/MailListener.java:        public Event
 events/src/test/java/org/acme/events/MailListenerTest.java:        EventListener listener = new MailListener("a@example.com");
 
 $ refs Missing onEvent
-1 use of the name onEvent; 3 declarations have it, and the syntax does not tell which one is used; rg -w onEvent finds no other line
+1 use of the name onEvent; 3 declarations have it, and each use has the number of its own; rg -w onEvent finds no other line
 events/src/main/java/org/acme/events/EventListener.java:5: declaration [1]: method org.acme.events.EventListener.onEvent: void onEvent(Event event);
 events/src/main/java/org/acme/events/mail/MailListener.java:15: declaration [2]: method org.acme.events.mail.MailListener.onEvent: public void onEvent(Event event)
 events/src/main/kotlin/org/acme/events/log/LogListener.kt:7: declaration [3]: method org.acme.events.log.LogListener.onEvent: override fun onEvent(event: Event)
-events/src/test/java/org/acme/events/MailListenerTest.java:8: call in MailListenerTest.sends (6-9): listener.onEvent(new Event("login"));
+events/src/test/java/org/acme/events/MailListenerTest.java:8: call [1] in MailListenerTest.sends (6-9): listener.onEvent(new Event("login"));
 refs: no use of Missing in REPO
 
 $ def Missing queue_add
@@ -496,11 +496,11 @@ events/src/main/java/org/acme/events/EventListener.java:3: comment: /** Gets eac
 
 $ refs MailListener.onEvent
 MailListener.onEvent: these are the uses of the name onEvent, which 2 other declarations have too
-1 use of the name onEvent; 3 declarations have it, and the syntax does not tell which one is used; rg -w onEvent finds no other line
+1 use of the name onEvent; 3 declarations have it, and each use has the number of its own; rg -w onEvent finds no other line
 events/src/main/java/org/acme/events/EventListener.java:5: declaration [1]: method org.acme.events.EventListener.onEvent: void onEvent(Event event);
 events/src/main/java/org/acme/events/mail/MailListener.java:15: declaration [2]: method org.acme.events.mail.MailListener.onEvent: public void onEvent(Event event)
 events/src/main/kotlin/org/acme/events/log/LogListener.kt:7: declaration [3]: method org.acme.events.log.LogListener.onEvent: override fun onEvent(event: Event)
-events/src/test/java/org/acme/events/MailListenerTest.java:8: call in MailListenerTest.sends (6-9): listener.onEvent(new Event("login"));
+events/src/test/java/org/acme/events/MailListenerTest.java:8: call [1] in MailListenerTest.sends (6-9): listener.onEvent(new Event("login"));
 
 $ refs java.util.List
 java.util.List: these are the uses of the name List; no declaration here is java.util.List

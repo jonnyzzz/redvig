@@ -172,7 +172,20 @@ has none when `Shop` has a supertype and the language has overloads. In the othe
 With `-k call`, a field in Java and Rust is not counted as a declaration of the name, and with `-k type` or `-k inherit` a
 method, function, or field is not. The first line says how many were left out.
 
-The first line says how many uses have a number. The others have none: `realms.getRealmByName()` needs the type of a variable.
+- in Java, the type of what stands before it has the member: `session.realms().getRealmByName()`. The type comes from the
+  declarations of variables, fields, methods, and supertypes, and for a parameter of a lambda from the method that takes the
+  lambda. A call has as many arguments as the method has parameters.
+
+There is none where the type is a parameter of a generic, where two methods have as many parameters, where a supertype is not in
+the repository and could have the method too, and for what the compiler adds to an enum.
+
+The name in `Info { exact: None }`, `draw(width=1)`, and `{ name: 1 }` is a field or a parameter, and never the function of that
+name. In Rust and Go it has the number of the field, when the name of the structure is there.
+
+`refs RealmProvider.getRealmByName` leaves out the uses in Java that are surely of a type that is neither above nor below
+`RealmProvider`, and counts them. A use whose type is not known stays. The type can also have the member from a type above it.
+
+The first line says how many uses have a number.
 With more than 5,000 uses there are no numbers, and the first line says so. More than 8 declarations are only counted.
 
 `-k inherit` alone says that all levels are in the answer. Without that sentence, agents asked for the types below each type.
