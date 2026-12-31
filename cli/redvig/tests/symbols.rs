@@ -1610,6 +1610,40 @@ fn uses_have_the_number_of_their_declaration() {
     assert_eq!(numbers(&answer), expected, "{answer}");
 }
 
+/// A number that is wrong is worse than none.
+#[test]
+fn a_use_has_no_number_where_its_scope_leaves_a_doubt() {
+    let repo = Repo::new("numbered-by-scope");
+    let check = |name: &str, expected: &[&str]| {
+        let answer = repo.same(&["refs", name]);
+        let line = |l: &str| l.split(": ").take(2).collect::<Vec<_>>().join(": ").split(" (").next().unwrap().to_owned();
+        let uses: Vec<String> = answer.lines().skip(1).filter(|l| !l.contains(": declaration [")).map(line).collect();
+        assert_eq!(uses, expected, "{answer}");
+    };
+    repo.write("b/Base.java", "package b;\npublic class Base {\n  public void close() {}\n  public void close(int n) {}\n  public static void unlock() {}\n  public static class Entry {}\n}\n");
+    // `Main` inherits `close`, and `Helper` has nothing to do with it.
+    repo.write("a/Main.java", "package a;\nimport b.Base;\npublic class Main extends Base {\n  void stop() { close(); }\n}\nclass Helper {\n  void close() {}\n  void end() { close(); }\n  class Inner { void f() { close(); } }\n  class Heir extends Base { void f() { close(); } }\n  Base g() { return new Base() { void f() { close(); } }; }\n  Runnable h() { return () -> close(); }\n}\n");
+    repo.write("a/Over.java", "package a;\nclass Over extends b.Base {\n  public void close() {}\n  void f() { close(1); }\n}\n");
+    check("close", &[
+        "a/Main.java:4: call in Main.stop", "a/Main.java:8: call [1] in Helper.end", "a/Main.java:9: call [1] in Helper.Inner.f",
+        "a/Main.java:10: call in Helper.Heir.f", "a/Main.java:11: call in Helper.g.f", "a/Main.java:12: call [1] in Helper.h", "a/Over.java:4: call in Over.f",
+    ]);
+    // An inherited nested type hides the one of the package. The header of a type is outside of it.
+    repo.write("a/Entry.java", "package a;\nclass Entry {}\n");
+    repo.write("a/Uses.java", "package a;\nclass Uses extends b.Base { Entry e; }\nclass Plain { Entry e; }\nclass Below extends Entry {}\n");
+    check("Entry", &["a/Uses.java:2: type in Uses.e", "a/Uses.java:3: type [1] in Plain.e", "a/Uses.java:4: inherit [1] in Below"]);
+    // `Shop.unlock()` is the one of `Base`.
+    repo.write("a/Shop.java", "package a;\nclass Shop extends b.Base { static void unlock(int n) {} }\nclass Buyer { void f() { Shop.unlock(); } }\n");
+    check("unlock", &["a/Shop.java:3: call in Buyer.f"]);
+    // In Python, a name alone is never a method.
+    repo.write("py/file.py", "class File:\n    def load(self): pass\n\ndef f(p):\n    return load(p)\n");
+    repo.write("py/plain.py", "class Other:\n    def load(self):\n        return load(1)\n\ndef load(p): pass\n");
+    check("load", &["py/file.py:5: call in f", "py/plain.py:3: call [3] in Other.load"]);
+    // The receiver of a lambda and of an extension comes first in Kotlin.
+    repo.write("kt/Room.kt", "package kt\nclass Door { fun shut() {} }\nclass Room {\n  fun shut() {}\n  fun f(d: Door) { with(d) { shut() } }\n  fun Door.g() { shut() }\n  fun h() { shut() }\n}\n");
+    check("shut", &["kt/Room.kt:5: call in Room.f", "kt/Room.kt:6: call in Room.g", "kt/Room.kt:7: call [2] in Room.h"]);
+}
+
 #[test]
 fn inherit_says_that_all_levels_are_there() {
     let repo = Repo::new("levels-in-the-first-line");
@@ -1617,4 +1651,13 @@ fn inherit_says_that_all_levels_are_there() {
     assert!(repo.same(&["refs", "Top", "-k", "inherit"]).contains("; all levels are here, 1 of them through another type"));
     assert!(repo.same(&["refs", "Middle", "-k", "inherit"]).contains("; nothing inherits from these types in turn"));
     assert!(repo.same(&["refs", "Middle", "-k", "inherit", "--no-tests"]).contains("; the types below them were searched too"));
+    // The supertype has a name with a package or an outer type.
+    repo.write("b/Outer.java", "package b;\npublic class Outer { public interface Part<T> {} public static class Whole {} }\n");
+    repo.write("a/Uses.java", "package a;\nclass One implements b.Outer.Part<String> {}\nclass Two extends b.Outer.Whole {}\nclass Three extends Two {}\n");
+    let answer = repo.same(&["refs", "Part", "-k", "inherit"]);
+    assert!(answer.contains("a/Uses.java:2: inherit in One"), "{answer}");
+    let answer = repo.same(&["refs", "Whole", "-k", "inherit"]);
+    assert!(answer.contains("a/Uses.java:3: inherit in Two") && answer.contains("in Three"), "{answer}");
+    let answer = repo.same(&["refs", "Outer"]);
+    assert!(!answer.contains("inherit"), "{answer}");
 }

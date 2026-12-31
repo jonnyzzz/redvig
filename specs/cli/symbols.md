@@ -162,8 +162,12 @@ its own. A type and its constructors count as one declaration, and so do a funct
 
 - an import names it, or the module or package before it: `strings.commonPrefixLength`;
 - the type before it: `ExceptionsHelper.useOrSuppress`, where the file knows one type of this name that has it;
-- nothing is before it, and one declaration of the name is in the file, or else in the package (types in Java, Kotlin, and
-  C#; everything in Go).
+- nothing is before it, and the scopes around it lead to one declaration: of a type around it, of the file, or of the package
+  (types in Java, Kotlin, and C#; everything in Go).
+
+A wrong number is worse than none. So there is none inside of a type with a supertype (Java, Kotlin, C#), which can inherit
+the name, in an anonymous class, in a lambda or an extension of Kotlin, and in a class or a namespace of C++. `Shop.open()`
+has none when `Shop` has a supertype and the language has overloads. In the other languages, a name alone is never a method.
 
 The first line says how many uses have a number. The others have none: `realms.getRealmByName()` needs the type of a variable.
 With more than 1,000 uses there are no numbers. More than 8 declarations are only counted.

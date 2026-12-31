@@ -56,8 +56,18 @@
 (type_pattern (identifier) @local)
 (record_pattern_component (identifier) @local)
 
-(superclass [(type_identifier) @inherit.member (generic_type (type_identifier) @inherit.member)])
-(type_list [(type_identifier) @inherit.member (generic_type (type_identifier) @inherit.member)])
+(superclass [
+  (type_identifier) @inherit.member
+  (generic_type (type_identifier) @inherit.member)
+  (scoped_type_identifier (type_identifier) @inherit.member .)
+  (generic_type (scoped_type_identifier (type_identifier) @inherit.member .))
+])
+(type_list [
+  (type_identifier) @inherit.member
+  (generic_type (type_identifier) @inherit.member)
+  (scoped_type_identifier (type_identifier) @inherit.member .)
+  (generic_type (scoped_type_identifier (type_identifier) @inherit.member .))
+])
 (method_invocation name: (identifier) @call.member)
 (method_reference (_) (identifier) @call.member .)
 (object_creation_expression type: [(type_identifier) @call.member (generic_type (type_identifier) @call.member)])

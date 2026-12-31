@@ -1435,20 +1435,29 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
 }
 
 /// Writes into the label of each use the number of the declaration that it means, where the file itself tells it: by an
-/// import of the name or of its module, by the type before it as in `Shop.open`, or since a name without anything before
-/// it is declared in this file or package.
+/// import of the name or of its module, by the type before it as in `Shop.open`, or by the scopes around a name without
+/// anything before it. In doubt there is no number.
 /// Returns how many have one.
 fn number(symbols: &Symbols, listed: &[Hit], hits: &mut [Hit]) -> usize {
     let files: Vec<&mut [Hit]> = hits.chunk_by_mut(|a, b| (a.part, a.file) == (b.part, b.file)).collect();
+    // Whether the type around a declaration can inherit another one of this name.
+    let heirs: Vec<bool> = listed.par_iter().map_init(Extractor::default, |extractor, h| {
+        let part = &symbols.parts[h.part];
+        let (path, text) = (part.path(h.file), part.text(h.file));
+        let parsed = languages::of(&path, text).and_then(|l| extractor.parse(l, text));
+        parsed.is_none_or(|p| p.decls.iter().find(|d| d.name.start == h.offset).is_none_or(|d| inherits(&p, text, d.parent)))
+    }).collect();
     let one = |extractor: &mut Extractor, hits: &mut [Hit]| -> usize {
         let part = &symbols.parts[hits[0].part];
         let (path, text) = (part.path(hits[0].file), part.text(hits[0].file).to_vec());
         let Some(language) = languages::of(&path, &text) else { return 0 };
         let Some(parsed) = extractor.parse(language, &text) else { return 0 };
+        let tree = if members(language) { extractor.tree(language, &text) } else { None };
         let mut place = Place { path, language, text, parsed, name: 0..0, kind: None };
         let mut count = 0;
         for hit in hits {
             let Some(r) = place.parsed.refs.iter().find(|r| r.name.start == hit.offset) else { continue };
+            let around = r.parent;
             (place.name, place.kind) = (r.name.clone(), Some(r.kind));
             let bound = bound(&place);
             let (mut all, contradicted) = candidates(symbols, &place, &bound);
@@ -1456,21 +1465,15 @@ fn number(symbols: &Symbols, listed: &[Hit], hits: &mut [Hit]) -> usize {
             all.retain(|c| listed.iter().any(|h| same(&c.1, h)));
             let named: Vec<&Found> = all.iter().map(|c| &c.1).filter(|f| bound.iter().any(|b| b.names(symbols, &place, f))).collect();
             let before = place.text[..place.name.start].trim_ascii_end();
-            let alone = ![&b"."[..], b"->", b"::", b"?.", b"#"].iter().any(|s| before.ends_with(s));
+            // `->` is a member in C, and the start of a body elsewhere.
+            let arrow = LANGUAGES[language].imports == Imports::Files && before.ends_with(b"->");
+            let alone = !arrow && ![&b"."[..], b"::", b"#"].iter().any(|s| before.ends_with(s));
             let found = match named[..] {
                 [f] => f,
                 [] if alone && bound.is_empty() && !contradicted => {
-                    // A package sees its own types, and in Go all that is declared beside a file.
-                    let near = all.iter().map(|c| c.0).min().unwrap_or(4);
-                    let package = |f: &Found| match LANGUAGES[language].imports {
-                        Imports::Packages => f.chain.len() == 1 && f.decl.kind.is_type(),
-                        Imports::Directories => f.chain.len() == 1,
-                        _ => false,
-                    };
-                    let mut here = all.iter().filter(|c| c.0 == near && (near == 0 || (near <= 2 && package(&c.1))));
-                    match (here.next(), here.next()) {
-                        (Some((_, f)), None) => f,
-                        _ => continue,
+                    match in_scope(&place, tree.as_ref(), around, &all) {
+                        Some(f) => f,
+                        None => continue,
                     }
                 }
                 [] => {
@@ -1492,6 +1495,10 @@ fn number(symbols: &Symbols, listed: &[Hit], hits: &mut [Hit]) -> usize {
                 _ => continue,
             };
             let Some(i) = listed.iter().position(|h| same(found, h)) else { continue };
+            // `Shop.open(1)` can be an `open` that `Shop` inherits.
+            if !alone && named.is_empty() && overloads(language) && heirs[i] {
+                continue;
+            }
             let end = hit.label.find(' ').unwrap_or(hit.label.len());
             hit.label.insert_str(end, &format!(" [{}]", i + 1));
             count += 1;
@@ -1499,6 +1506,95 @@ fn number(symbols: &Symbols, listed: &[Hit], hits: &mut [Hit]) -> usize {
         count
     };
     files.into_par_iter().map_init(Extractor::default, one).sum()
+}
+
+/// Whether a name without anything before it can be a member of a type around it.
+fn members(language: usize) -> bool {
+    matches!(LANGUAGES[language].name, "java" | "kotlin" | "csharp")
+}
+
+/// Whether one type can have several methods of one name.
+fn overloads(language: usize) -> bool {
+    members(language) || LANGUAGES[language].name == "cpp"
+}
+
+/// Whether a type has members that are not in it. Unknown where the type is elsewhere, as for a method of C++ outside of it.
+fn inherits(parsed: &Parsed, text: &[u8], decl: u32) -> bool {
+    let Some(d) = parsed.decls.get(decl as usize) else { return true };
+    // The other parts of a `partial class` in C# can name a base.
+    let partial = text[d.range.start..d.name.start].split(|b| b.is_ascii_whitespace()).any(|w| w == b"partial");
+    partial || parsed.refs.iter().any(|r| r.kind == RefKind::Inherit && r.parent == decl)
+}
+
+/// The declaration that a name without anything before it means by the scopes around it; `None` in doubt. `around`: the
+/// declaration that the name is in.
+fn in_scope<'a>(place: &Place, tree: Option<&tree_sitter::Tree>, around: u32, all: &'a [(usize, Found)]) -> Option<&'a Found> {
+    let decls = &place.parsed.decls;
+    let only = |found: Vec<&'a Found>| if let [f] = found[..] { Some(f) } else { None };
+    let own = |f: &Found| decls.iter().find(|d| d.name.start == f.decl.name_start);
+    let here = || all.iter().filter(|c| c.0 == 0).map(|c| &c.1);
+    // What the header of a type names is not looked for in the type.
+    let first = if place.kind == Some(RefKind::Inherit) { decls.get(around as usize).map_or(NONE, |d| d.parent) } else { around };
+    let mut scopes = Vec::new();
+    let mut at = first;
+    while let Some(d) = decls.get(at as usize) {
+        scopes.push(at);
+        at = d.parent;
+    }
+    let (language, imports) = (LANGUAGES[place.language].name, LANGUAGES[place.language].imports);
+    // A function in a function.
+    let nested = |f: &Found| own(f).is_none_or(|d| scopes.contains(&d.parent) && !decls[d.parent as usize].kind.is_type());
+    if here().any(nested) {
+        return None;
+    }
+    if members(place.language) {
+        // The body of an anonymous class, and a lambda of Kotlin with a receiver, bring names of a type that is not here.
+        let mut node = tree?.root_node().descendant_for_byte_range(place.name.start, place.name.end);
+        while let Some(n) = node {
+            let parent = n.parent();
+            let anonymous = n.kind() == "class_body" && parent.is_some_and(|p| matches!(p.kind(), "object_creation_expression" | "enum_constant"));
+            if anonymous || matches!(n.kind(), "lambda_literal" | "object_literal") {
+                return None;
+            }
+            node = parent;
+        }
+        for scope in &scopes {
+            let d = &decls[*scope as usize];
+            // `fun Door.f() { shut() }`
+            if language == "kotlin" && place.text[..d.name.start].trim_ascii_end().ends_with(b".") {
+                return None;
+            }
+            if !d.kind.is_type() {
+                continue;
+            }
+            if inherits(&place.parsed, &place.text, *scope) {
+                return None;
+            }
+            let found: Vec<&Found> = here().filter(|f| own(f).is_some_and(|o| o.parent == *scope)).collect();
+            if !found.is_empty() {
+                return only(found);
+            }
+        }
+        // A companion object.
+        if language == "kotlin" && here().any(|f| f.chain.len() > 1) {
+            return None;
+        }
+    } else if scopes.iter().any(|s| {
+        let d = &decls[*s as usize];
+        d.kind == Kind::Module || (language == "cpp" && (d.kind.is_type() || d.owner.is_some()))
+    }) || (language == "python" && decls.get(first as usize).is_some_and(|d| d.kind.is_type()))
+    {
+        return None;
+    }
+    // A package sees its own types, and in Go all that is declared beside a file.
+    let package = |f: &Found| imports == Imports::Directories || (imports == Imports::Packages && f.decl.kind.is_type());
+    let top: Vec<&(usize, Found)> = all.iter().filter(|c| c.0 <= 2 && c.1.chain.len() == 1).collect();
+    // In Kotlin, another file of the package can have the function with other parameters.
+    if overloads(place.language) && top.len() > 1 && top.iter().any(|c| c.1.decl.kind.is_callable()) {
+        return None;
+    }
+    let near = top.iter().map(|c| c.0).min()?;
+    only(top.iter().filter(|c| c.0 == near && (near == 0 || (near == 2 && package(&c.1)))).map(|c| &c.1).collect())
 }
 
 /// The lines that have a use or a declaration of a name; `None` when they are too many.
