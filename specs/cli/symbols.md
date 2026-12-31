@@ -155,6 +155,39 @@ matched, not types, so it says when several types have the name in the middle.
 `--no-tests` leaves out tests by the usual names of directories and files, such as `src/test/`, `x_test.go`, `UserTest.java`, and
 `a.spec.ts`, and says how many uses that were.
 
+## Which declaration
+
+When 2 to 8 declarations have the name, `refs` lists them first, as `declaration [1]: …`. Agents asked for them in a call of
+its own. A type and its constructors count as one declaration, and so do a function in C and its prototypes. A use has the number of its declaration, as in `call [2] in main`, when its file tells it:
+
+- an import names it, or the module or package before it: `strings.commonPrefixLength`;
+- the type before it: `ExceptionsHelper.useOrSuppress`, where the file knows one type of this name that has it;
+- nothing is before it, and the scopes around it lead to one declaration: of a type around it, of the file, or of the package
+  (types in Java, Kotlin, and C#; everything in Go).
+
+A wrong number is worse than none. So there is none inside of a type with a supertype (Java, Kotlin, C#), which can inherit
+the name, in an anonymous class, in a lambda or an extension of Kotlin, and in a class or a namespace of C++. `Shop.open()`
+has none when `Shop` has a supertype and the language has overloads. In the other languages, a name alone is never a method.
+
+With `-k call`, a field in Java and Rust is not counted as a declaration of the name, and with `-k type` or `-k inherit` a
+method, function, or field is not. The first line says how many were left out.
+
+The first line says how many uses have a number. The others have none: `realms.getRealmByName()` needs the type of a variable.
+With more than 5,000 uses there are no numbers, and the first line says so. More than 8 declarations are only counted.
+
+`-k inherit` alone says that all levels are in the answer. Without that sentence, agents asked for the types below each type.
+
+## The Linux kernel
+
+Its macros are not of the language C, so the parser is helped, and each byte stays at its place:
+
+- Annotations between the type and the name, as in `static void __sched notrace __schedule(int mode)`, are hidden from the
+  parser, unless one of them can be the type (`static __wsum fold(…)`), or lines with macros stand before.
+- `SYSCALL_DEFINE4(openat, int, dfd, …)` and `COMPAT_SYSCALL_DEFINE…` declare the function `openat`. `def sys_openat` finds it too.
+- `for_each_node(id) free(id);` in a function is a use of `free` and declares nothing.
+
+`def NAME` lists definitions first, then prototypes, then fields.
+
 ## Local variables
 
 `refs` leaves out the uses of a local variable or a parameter: they are of no use to other files. A name is a local only

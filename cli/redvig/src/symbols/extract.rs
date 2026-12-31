@@ -14,7 +14,7 @@ use super::languages::{Capture, LANGUAGES};
 use super::table::{Kind, NONE, RefKind};
 
 /// Raise it when this file, or the macros in languages.rs, read the same source in another way.
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 14;
 
 /// Larger files are generated tables: 59 of the 65 489 C files of Linux, with a
 /// quarter of all its bytes.
@@ -144,6 +144,17 @@ fn blank<'a>(text: &'a [u8], hidden: &[Range<usize>]) -> Cow<'a, [u8]> {
     seen
 }
 
+/// The text as the parser sees it: each byte of it is at its own place.
+fn language_text<'a>(language: &super::languages::Language, text: &'a [u8], hidden: &[Range<usize>]) -> Cow<'a, [u8]> {
+    let mut seen = blank(text, hidden);
+    if language.name == "c" {
+        for (at, byte) in super::kernel::system_calls(text) {
+            seen.to_mut()[at] = byte;
+        }
+    }
+    seen
+}
+
 /// When the work on a file is given up.
 struct Limit {
     /// The clock is cheap to ask. The time of the processor is never ahead of it.
@@ -210,7 +221,7 @@ impl Extractor {
             return None;
         }
         let language = LANGUAGES.get(language)?;
-        let seen = blank(text, &language.hidden(text));
+        let seen = language_text(language, text, &language.hidden(text));
         let limit = Limit::new(text);
         self.read(&language.compiled()?.language, &seen, &|| limit.go_on())
     }
@@ -228,7 +239,7 @@ impl Extractor {
         let compiled = language.compiled()?;
         let hidden = language.hidden(text);
         let source = text;
-        let seen = blank(text, &hidden);
+        let seen = language_text(language, text, &hidden);
         let text = &seen[..];
         let limit = Limit::new(text);
         let go_on = || limit.go_on();
@@ -289,9 +300,18 @@ impl Extractor {
                 at += name.len();
             }
         }
+        // The macro is still used where it was read as a type.
+        if language.name == "c" {
+            for (at, byte) in super::kernel::system_calls(source) {
+                if byte == b'i' && (at == 0 || source[at - 1] == b'\n') {
+                    let len = source[at..].iter().take_while(|b| word(**b)).count();
+                    self.marks.push((at, std::cmp::Reverse(at + len), usize::MAX, Capture::Ref(RefKind::Call, true)));
+                }
+            }
+        }
         let partial = tree.root_node().has_error() || self.cursor.did_exceed_match_limit();
         self.marks.sort_by_key(|m| (m.0, m.1, m.2));
-        Some(read(&self.marks, source, partial))
+        Some(read(&self.marks, source, partial, matches!(language.name, "c" | "cpp")))
     }
 }
 
@@ -302,7 +322,30 @@ struct Meaning {
     local: bool,
 }
 
-fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
+/// Whether what looks like a declaration of a function, up to its name, is none. `nested`: it stands in a block.
+fn macro_call(text: &[u8], range: Range<usize>, nested: bool) -> bool {
+    let line = text[..range.start].iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+    let head = &text[range];
+    let word = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_';
+    let first = &head[..head.iter().take_while(|b| word(b)).count()];
+    let name = &head[head.len() - head.iter().rev().take_while(|b| word(b)).count()..];
+    let control = |name: &[u8]| ["if", "for", "while", "switch", "return", "else", "do", "sizeof", "goto", "break"].iter().any(|k| k.as_bytes() == name);
+    if control(name) {
+        return true;
+    }
+    // A type stands before the name. After an error, a macro and the next function can be one declaration for the parser:
+    // `for_each_node(id) sum += id; } int next(void)`.
+    let before = head[..head.len() - name.len()].trim_ascii_end();
+    let untyped = before.is_empty() || before.ends_with(b")") || before.ends_with(b";") || before.ends_with(b"{") || before.ends_with(b"}");
+    let types = ["typeof", "__typeof__", "__typeof", "decltype", "__attribute__", "alignas", "_Alignas", "_Atomic", "__declspec", "explicit", "noexcept"];
+    // `#ifdef DEBUG` and then `free(id);`: the parser takes `DEBUG` for the type.
+    let directive = before == first && text[line..].trim_ascii_start().starts_with(b"#");
+    // A constructor in a class of C++ has nothing before its name either, but it is in no block.
+    (nested && (directive || (untyped && !types.iter().any(|t| t.as_bytes() == first)))) || (untyped && control(first))
+}
+
+/// `macros`: the language has the preprocessor of C.
+fn read(marks: &[Mark], text: &[u8], partial: bool, macros: bool) -> Parsed {
     let mut out = Parsed { partial, ..Parsed::default() };
     // A declaration without a name yet has the kind `None`.
     let mut decls: Vec<(Option<Kind>, Decl)> = Vec::new();
@@ -389,6 +432,12 @@ fn read(marks: &[Mark], text: &[u8], partial: bool) -> Parsed {
                     foreign.insert((scope, &text[start..end]), true);
                 }
                 let (named, d) = &mut decls[*decl];
+                // `for_each_node(id) free(id);` in a function: a macro and a call, and after an error `if (…)`.
+                let nested = || open.iter().any(|r| matches!(r.kind, Capture::Scope(_)) && r.start < d.range.start);
+                if macros && *kind == Kind::Function && macro_call(text, d.range.start..end, nested()) {
+                    refs.push((Ref { name: start..end, kind: RefKind::Call, parent: d.parent }, true));
+                    continue;
+                }
                 if named.is_none() {
                     (*named, d.name) = (Some(*kind), start..end);
                 } else {
