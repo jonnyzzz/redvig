@@ -288,11 +288,11 @@ fn names_by_pattern() {
     assert!(found.contains(": type UserProviders in UserProvider.all: "), "{found}");
     assert!(found.starts_with("1 use of 1 name that matches User*; "), "{found}");
     // One name by a pattern has the uses of that name.
-    let places = |a: String| a.lines().skip(1).map(|l| l.split(": ").next().unwrap().to_string()).collect::<Vec<_>>();
+    let places = |a: String| a.lines().skip(1).filter(|l| !l.contains(": declaration [")).map(|l| l.split(": ").next().unwrap().to_string()).collect::<Vec<_>>();
     for pattern in [&["-e", "^Item$"][..], &["--glob", "Item"], &["-e", "-i", "^ITEM$"]] {
         assert_eq!(places(repo.same(&[&["refs"], pattern].concat())), places(repo.same(&["refs", "Item"])), "{pattern:?}");
     }
-    assert_eq!(repo.same(&["refs", "-p", "shop.store", "Item"]).lines().count(), 2);
+    assert_eq!(repo.same(&["refs", "-p", "shop.store", "Item"]).lines().count(), 4);
     assert_eq!(repo.same(&["refs", "-t", "c", "-e", "."]).lines().filter(|l| l.contains("java")).count(), 0);
 
     assert_eq!(repo.same(&["package", "--glob", "shop.**"]), "shop.model: 1 file\nshop.store: 1 file\n");
@@ -586,18 +586,21 @@ fn namespaces_are_in_the_names() {
 fn refs_and_packages() {
     let repo = Repo::new("refs");
     let expected = "\
-3 uses of the name Item; 2 declarations have it, and the syntax does not tell which one is used; rg -w Item finds no other line
-java/shop/Shop.java:3: import: import shop.model.Item;
-java/shop/Shop.java:8: type in Shop.sell (8-13): public void sell(Item item) {
+3 uses of the name Item; 2 declarations have it, and the number of its own stands at 2 of the uses: for the others the syntax does not tell it; rg -w Item finds no other line
+java/other/Item.java:2: declaration [1]: class other.Item: class Item
+java/shop/model/Item.java:2: declaration [2]: class shop.model.Item: public class Item
+java/shop/Shop.java:3: import [2]: import shop.model.Item;
+java/shop/Shop.java:8: type [2] in Shop.sell (8-13): public void sell(Item item) {
 java/shop/store/Store.java:2: type in Store.open: public interface Store { Store open(shop.model.Item item); }
 ";
     assert_eq!(repo.same(&["refs", "Item"]), expected);
-    assert_eq!(repo.same(&["refs", "-k", "call", "audit"]).lines().count(), 2);
+    assert_eq!(repo.same(&["refs", "-k", "call", "audit"]).lines().filter(|l| l.contains(": call")).count(), 1);
     assert_eq!(repo.run(&["refs", "-k", "inherit", "audit"]).status.code(), Some(1));
     // The local variables called `size` and `count` are no uses of the field and the method.
     let size = repo.same(&["refs", "size", "java"]);
-    assert_eq!(size.lines().nth(1), Some("java/shop/Shop.java:9: call in Shop.sell (8-13): int size = item.size();"));
-    assert!(size.lines().skip(2).all(|l| l.contains(": code: ") || l.contains(": comment: ")), "{size}");
+    let size: Vec<&str> = size.lines().filter(|l| !l.contains(": declaration [")).collect();
+    assert_eq!(size.get(1).copied(), Some("java/shop/Shop.java:9: call in Shop.sell (8-13): int size = item.size();"));
+    assert!(size.iter().skip(2).all(|l| l.contains(": code: ") || l.contains(": comment: ")), "{size:?}");
     assert!(repo.same(&["refs", &repo.place("java/shop/model/Item.java", "size")]).starts_with("3 uses of the name size; "));
     assert!(repo.same(&["refs", &repo.place("java/shop/Shop.java", "item)")]).contains("local variable or parameter item"));
     assert_eq!(repo.run(&["refs", "main"]).status.code(), Some(1));
@@ -848,7 +851,7 @@ fn no_use_is_taken_for_a_local() {
         // Without the lines that the answer adds because they have the word.
         let line = |l: &str| {
             let (line, label) = l.strip_prefix(path)?.strip_prefix(':')?.split_once(": ")?;
-            let other = ["macro", "code", "not parsed", "string", "comment", "text"].iter().any(|w| label.starts_with(&format!("{w}: ")));
+            let other = ["macro", "code", "not parsed", "string", "comment", "text"].iter().any(|w| label.starts_with(&format!("{w}: "))) || label.starts_with("declaration [");
             (!other).then(|| line.to_string())
         };
         let found = answer.lines().filter_map(line).collect::<Vec<_>>().join(" ");
@@ -1385,7 +1388,7 @@ imports example.org/app/pkg/plan in 1 file
 
     let found = |package: &str| repo.same(&["symbols", "-p", package, "-t", "go", "^Run"]);
     assert_eq!(["example.org/app", "staging/lib", "plan", "example.org/ap"].map(|p| found(p).lines().count()), [1, 1, 2, 0]);
-    assert_eq!(repo.same(&["refs", "-p", "plan_test", "Run"]).lines().count(), 2);
+    assert_eq!(repo.same(&["refs", "-p", "plan_test", "Run"]).lines().filter(|l| !l.contains(": declaration [")).count(), 2);
 
     // The import path tells the two directories with the name `plan` apart.
     let def = repo.same(&["def", &repo.place("main.go", "Run()")]);
@@ -1506,7 +1509,7 @@ fn several_names_share_the_paths_and_any_answer_counts() {
     for command in ["refs", "def"] {
         let one = repo.same(&[command, "alpha", "src"]);
         let two = repo.same(&[command, "beta", "src"]);
-        assert!(!one.is_empty() && !two.is_empty() && !one.contains("other.py"));
+        assert!(!one.is_empty() && !two.is_empty() && !one.lines().any(|l| l.starts_with("other.py") && !l.contains(": declaration [")));
         assert_eq!(repo.same(&[command, "beta", "alpha", "src"]), format!("{two}{one}"));
         let mixed = repo.run(&[command, "Absent", "alpha", "src"]);
         assert!(mixed.status.success());
@@ -1575,4 +1578,43 @@ fn outline_from_the_index_is_that_of_the_file() {
     }
     assert!(cold[1].contains("ring") && cold[0].contains("Ring"));
     assert!(repo.same(&["outline", "C.java:3"]).contains("class C"));
+}
+
+#[test]
+fn uses_have_the_number_of_their_declaration() {
+    let repo = Repo::new("numbered");
+    repo.write("web/strings.ts", "export function prefix(a: string) { return a; }\n");
+    repo.write("web/arrays.ts", "export function prefix(a: string[]) { return a; }\nprefix([]);\n");
+    repo.write("web/named.ts", "import { prefix } from './strings';\nprefix('');\n");
+    repo.write("web/module.ts", "import * as arrays from './arrays.js';\narrays.prefix([]);\nother.prefix([]);\n");
+    repo.write("web/elsewhere.ts", "import { prefix } from 'library';\nprefix('');\n");
+    let answer = repo.same(&["refs", "prefix", "-k", "call"]);
+    let numbers = |answer: &str| -> Vec<String> {
+        let line = |l: &str| l.split(": ").take(2).collect::<Vec<_>>().join(": ").split(" in ").next().unwrap().to_owned();
+        answer.lines().skip(1).filter(|l| !l.contains(": code: ")).map(line).collect()
+    };
+    let expected = [
+        "web/arrays.ts:1: declaration [1]", "web/strings.ts:1: declaration [2]", "web/arrays.ts:2: call [1]", "web/elsewhere.ts:2: call",
+        "web/module.ts:2: call [1]", "web/module.ts:3: call", "web/named.ts:2: call [2]",
+    ];
+    assert_eq!(numbers(&answer), expected, "{answer}");
+    assert!(answer.contains("2 declarations have it, and the number of its own stands at 3 of the uses"), "{answer}");
+
+    repo.write("a/Help.java", "package a;\nclass Help { static void shut() {} }\n");
+    repo.write("b/Help.java", "package b;\npublic class Help { public static void shut() {} }\n");
+    repo.write("a/Near.java", "package a;\nclass Near { void f() { Help.shut(); } }\n");
+    repo.write("a/Far.java", "package a;\nimport b.Help;\nclass Far { void f(Door door) { Help.shut(); door.shut(); } }\n");
+    repo.write("a/Foreign.java", "package a;\nimport other.Help;\nclass Foreign { void f() { Help.shut(); } }\n");
+    let answer = repo.same(&["refs", "shut", "-k", "call"]);
+    let expected = ["a/Help.java:2: declaration [1]", "b/Help.java:2: declaration [2]", "a/Far.java:3: call [2]", "a/Far.java:3: call", "a/Foreign.java:3: call", "a/Near.java:2: call [1]"];
+    assert_eq!(numbers(&answer), expected, "{answer}");
+}
+
+#[test]
+fn inherit_says_that_all_levels_are_there() {
+    let repo = Repo::new("levels-in-the-first-line");
+    repo.write("A.java", "interface Top {}\ninterface Middle extends Top {}\nclass Low implements Middle {}\nclass Other implements Top {}\n");
+    assert!(repo.same(&["refs", "Top", "-k", "inherit"]).contains("; all levels are here, 1 of them through another type"));
+    assert!(repo.same(&["refs", "Middle", "-k", "inherit"]).contains("; nothing inherits from these types in turn"));
+    assert!(repo.same(&["refs", "Middle", "-k", "inherit", "--no-tests"]).contains("; the types below them were searched too"));
 }

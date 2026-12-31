@@ -102,6 +102,10 @@ const MAX_CANDIDATES: usize = 20;
 const MAX_KNOWN: usize = 5000;
 /// The most lines that `refs` shows of those that are no use.
 const MAX_REST: usize = 60;
+/// With more uses than this, `refs` does not look for the declaration of each.
+const MAX_NUMBERED: usize = 1000;
+/// With more declarations of a name than this, `refs` only counts them.
+const MAX_DECLARED: usize = 8;
 
 /// A command that answered, or why it could not.
 type Answer<T> = Result<T, String>;
@@ -1200,7 +1204,7 @@ impl LeftOut {
 /// What the answer for the last part of the qualified name `asked` has, before the answer itself.
 fn by_last(asked: &str, last: &str, (same, all): (usize, usize)) -> String {
     let head = format!("{asked}: these are the uses of the name {last}");
-    match all - same {
+    match all.saturating_sub(same) {
         _ if same == 0 => format!("{head}; no declaration here is {asked}"),
         0 => head,
         1 => format!("{head}, which 1 other declaration has too"),
@@ -1210,7 +1214,7 @@ fn by_last(asked: &str, last: &str, (same, all): (usize, usize)) -> String {
 
 /// `asked` is the qualified name, when the name is only its last part.
 fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Names, Option<String>), files: &Files, wanted: &[RefKind], no_tests: bool) -> Answer<i32> {
-    let (symbols, (hits, used, declared, hidden, left, known)) = repo.ask(cx, io, |symbols| {
+    let (symbols, (hits, used, (declared, prototypes, listed, numbered), hidden, left, known)) = repo.ask(cx, io, |symbols| {
         // The references by the names `found` in one table.
         // `[Old]` in C# is a use of `OldAttribute`.
         let short = match &wanted_names {
@@ -1269,10 +1273,30 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
             (hits, left)
         };
         let mut tables: Vec<Vec<usize>> = vec![Vec::new(); symbols.parts.len()];
+        let (mut listed, mut prototypes) = (Vec::new(), 0);
         let declared = match &wanted_names {
             Names::One(name) => {
                 tables.iter_mut().zip(&symbols.parts).for_each(|(t, part)| t.extend(part.table.find(name.as_bytes())));
-                declarations(symbols, name).len()
+                let mut found = declarations(symbols, name);
+                // A type and its constructors are one thing.
+                let types: HashSet<_> = found.iter().filter(|f| f.decl.kind.is_type()).map(|f| (f.part, f.file, f.chain.clone())).collect();
+                let own = |f: &Found| types.contains(&(f.part, f.file, f.chain[..f.chain.len() - 1].to_vec()));
+                found.retain(|f| f.decl.kind != Kind::Constructor || !own(f));
+                // And so are a function in C and its prototypes.
+                let bodies = found.iter().filter(|f| f.decl.flags & BODY != 0).count();
+                let plain = |f: &Found| f.decl.kind == Kind::Function && f.decl.parent.is_none() && f.decl.flags & PRIVATE == 0;
+                let c = |f: &Found| symbols.parts[f.part].table.file(f.file).language.is_some_and(|l| LANGUAGES[l].name == "c");
+                if found.len() > 1 && bodies == 1 && found.iter().all(plain) && found.iter().all(c) {
+                    prototypes = found.len() - 1;
+                    found.retain(|f| f.decl.flags & BODY != 0);
+                }
+                // With several, an agent has to know which ones: it asked `def` or grep for them.
+                if (2..=MAX_DECLARED).contains(&found.len()) {
+                    listed = found.iter().map(|f| f.hit(symbols, "")).collect();
+                    sort(symbols, &mut listed);
+                    listed.iter_mut().zip(1..).for_each(|(h, i)| h.label.insert_str(0, &format!("declaration [{i}]: ")));
+                }
+                found.len()
             }
             Names::All(pattern) => {
                 names(symbols, pattern).collect::<Vec<_>>().into_iter().for_each(|(p, n)| tables[p].push(n));
@@ -1309,6 +1333,7 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
             }
         }
         sort(symbols, &mut hits);
+        let numbered = if !listed.is_empty() && hits.len() <= MAX_NUMBERED { number(symbols, &listed, &mut hits) } else { 0 };
         let known = match &wanted_names {
             Names::One(name) if files.package.is_none() && files.language.is_none() => known(symbols, &tables, name),
             _ => None,
@@ -1332,7 +1357,7 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
         } else {
             0
         };
-        (hits, used, declared, hidden, left, known)
+        (hits, used, (declared, prototypes, listed, numbered), hidden, left, known)
     })?;
     if let (Names::One(last), Some(asked)) = (&wanted_names, &asked) {
         let same = declarations(&symbols, asked).len();
@@ -1378,14 +1403,28 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
         (Names::All(_), _) if used == 1 => format!("{uses} of 1 name that matches {what}; the syntax does not tell which declaration of a name is used"),
         (Names::All(_), _) => format!("{uses} of {used} names that match {what}; the syntax does not tell which declaration of a name is used"),
         (_, 0) => format!("{uses} of the name {what}; no declaration here has it"),
+        (_, 1) if prototypes > 0 => format!("{uses} of the name {what}; 1 definition has it, with {prototypes} prototype{}", if prototypes == 1 { "" } else { "s" }),
         (_, 1) => format!("{uses} of the name {what}; 1 declaration has it"),
-        (_, n) => format!("{uses} of the name {what}; {n} declarations have it, and the syntax does not tell which one is used"),
+        (_, n) if listed.is_empty() => format!("{uses} of the name {what}; {n} declarations have it (redvig def {what}), and the syntax does not tell which one is used"),
+        (_, n) if numbered == 0 => format!("{uses} of the name {what}; {n} declarations have it, and the syntax does not tell which one is used"),
+        (_, n) if numbered == hits.len() => format!("{uses} of the name {what}; {n} declarations have it, and each use has the number of its own"),
+        (_, n) => format!("{uses} of the name {what}; {n} declarations have it, and the number of its own stands at {numbered} of the uses: for the others the syntax does not tell it"),
     };
-    let mut head = head + &left.summary();
+    let mut head = head;
+    if let (Names::One(_), [RefKind::Inherit]) = (&wanted_names, wanted) {
+        // Without this, an agent asks for the types below each type of the answer.
+        head += &match hits.iter().filter(|h| h.label.contains(" through ")).count() {
+            0 if files.narrow() || no_tests => "; the types below them were searched too".to_string(),
+            0 => "; nothing inherits from these types in turn".to_string(),
+            n => format!("; all levels are here, {n} of them through another type"),
+        };
+    }
+    head += &left.summary();
     if let Some(others) = &others {
         head += &format!("; {}", counted(others, what, narrowed));
     }
     io.out.line(head.as_bytes());
+    print(repo, &symbols, &listed, io);
     print(repo, &symbols, &hits, io);
     let mut others = others.unwrap_or_default();
     if !wanted.is_empty() {
@@ -1393,6 +1432,73 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
     }
     print_rest(repo, &others, what, io);
     Ok(0)
+}
+
+/// Writes into the label of each use the number of the declaration that it means, where the file itself tells it: by an
+/// import of the name or of its module, by the type before it as in `Shop.open`, or since a name without anything before
+/// it is declared in this file or package.
+/// Returns how many have one.
+fn number(symbols: &Symbols, listed: &[Hit], hits: &mut [Hit]) -> usize {
+    let files: Vec<&mut [Hit]> = hits.chunk_by_mut(|a, b| (a.part, a.file) == (b.part, b.file)).collect();
+    let one = |extractor: &mut Extractor, hits: &mut [Hit]| -> usize {
+        let part = &symbols.parts[hits[0].part];
+        let (path, text) = (part.path(hits[0].file), part.text(hits[0].file).to_vec());
+        let Some(language) = languages::of(&path, &text) else { return 0 };
+        let Some(parsed) = extractor.parse(language, &text) else { return 0 };
+        let mut place = Place { path, language, text, parsed, name: 0..0, kind: None };
+        let mut count = 0;
+        for hit in hits {
+            let Some(r) = place.parsed.refs.iter().find(|r| r.name.start == hit.offset) else { continue };
+            (place.name, place.kind) = (r.name.clone(), Some(r.kind));
+            let bound = bound(&place);
+            let (mut all, contradicted) = candidates(symbols, &place, &bound);
+            let same = |f: &Found, h: &Hit| (h.part, h.file, h.offset) == (f.part, f.file, f.decl.name_start);
+            all.retain(|c| listed.iter().any(|h| same(&c.1, h)));
+            let named: Vec<&Found> = all.iter().map(|c| &c.1).filter(|f| bound.iter().any(|b| b.names(symbols, &place, f))).collect();
+            let before = place.text[..place.name.start].trim_ascii_end();
+            let alone = ![&b"."[..], b"->", b"::", b"?.", b"#"].iter().any(|s| before.ends_with(s));
+            let found = match named[..] {
+                [f] => f,
+                [] if alone && bound.is_empty() && !contradicted => {
+                    // A package sees its own types, and in Go all that is declared beside a file.
+                    let near = all.iter().map(|c| c.0).min().unwrap_or(4);
+                    let package = |f: &Found| match LANGUAGES[language].imports {
+                        Imports::Packages => f.chain.len() == 1 && f.decl.kind.is_type(),
+                        Imports::Directories => f.chain.len() == 1,
+                        _ => false,
+                    };
+                    let mut here = all.iter().filter(|c| c.0 == near && (near == 0 || (near <= 2 && package(&c.1))));
+                    match (here.next(), here.next()) {
+                        (Some((_, f)), None) => f,
+                        _ => continue,
+                    }
+                }
+                [] => {
+                    // `Shop.open`, where this file knows one `Shop` that has it.
+                    let word = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'$' || *b >= 0x80;
+                    let Some(rest) = before.strip_suffix(b".").or_else(|| before.strip_suffix(b"::")) else { continue };
+                    let owner = &rest[rest.len() - rest.iter().rev().take_while(|b| word(b)).count()..];
+                    let of: Vec<_> = all.iter().filter(|c| c.0 <= 3 && c.1.chain.len() > 1 && c.1.chain[c.1.chain.len() - 2].as_bytes() == owner).collect();
+                    // An import of this very name says which one it is, also when that one is not in the repository.
+                    let last = |i: &crate::symbols::extract::Import| place.text[i.path.clone()].rsplit(|b| !word(b)).next() == Some(owner);
+                    let imported = place.parsed.imports.iter().any(|i| !i.wildcard && last(i));
+                    let near = if imported { 1 } else { of.iter().map(|c| c.0).min().unwrap_or(4) };
+                    let mut of = of.into_iter().filter(|c| c.0 == near);
+                    match (of.next(), of.next()) {
+                        (Some((_, f)), None) => f,
+                        _ => continue,
+                    }
+                }
+                _ => continue,
+            };
+            let Some(i) = listed.iter().position(|h| same(found, h)) else { continue };
+            let end = hit.label.find(' ').unwrap_or(hit.label.len());
+            hit.label.insert_str(end, &format!(" [{}]", i + 1));
+            count += 1;
+        }
+        count
+    };
+    files.into_par_iter().map_init(Extractor::default, one).sum()
 }
 
 /// The lines that have a use or a declaration of a name; `None` when they are too many.

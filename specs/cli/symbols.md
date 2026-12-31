@@ -155,6 +155,21 @@ matched, not types, so it says when several types have the name in the middle.
 `--no-tests` leaves out tests by the usual names of directories and files, such as `src/test/`, `x_test.go`, `UserTest.java`, and
 `a.spec.ts`, and says how many uses that were.
 
+## Which declaration
+
+When 2 to 8 declarations have the name, `refs` lists them first, as `declaration [1]: …`. Agents asked for them in a call of
+its own. A type and its constructors count as one declaration, and so do a function in C and its prototypes. A use has the number of its declaration, as in `call [2] in main`, when its file tells it:
+
+- an import names it, or the module or package before it: `strings.commonPrefixLength`;
+- the type before it: `ExceptionsHelper.useOrSuppress`, where the file knows one type of this name that has it;
+- nothing is before it, and one declaration of the name is in the file, or else in the package (types in Java, Kotlin, and
+  C#; everything in Go).
+
+The first line says how many uses have a number. The others have none: `realms.getRealmByName()` needs the type of a variable.
+With more than 1,000 uses there are no numbers. More than 8 declarations are only counted.
+
+`-k inherit` alone says that all levels are in the answer. Without that sentence, agents asked for the types below each type.
+
 ## Local variables
 
 `refs` leaves out the uses of a local variable or a parameter: they are of no use to other files. A name is a local only
