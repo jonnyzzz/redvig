@@ -16,7 +16,8 @@ use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use rayon::prelude::*;
 
@@ -49,6 +50,10 @@ pub struct Symbols {
     /// Files of the index that the disk part has, or that are gone.
     changed: HashSet<usize>,
     packages: Packages,
+    /// Whether `counts` looks at the files (`Changes::by_journal`), those it looked at, and whether one was another.
+    unsure: bool,
+    looked: Mutex<HashSet<usize>>,
+    stale: AtomicBool,
 }
 
 /// An older table, and for each file of the new one its number there when it is the same.
@@ -223,7 +228,7 @@ impl Symbols {
         let Some(Snapshot { index, changes }) = snapshot else {
             let files = index::walk(root, root).files.into_iter().filter(|f| f.2 & LINK == 0);
             let part = disk_part(root, files.map(|(path, stat, _)| (path, stat.size)).collect(), stop)?;
-            return Ok(Symbols { parts: part.into_iter().collect(), changed: HashSet::new(), packages: Packages::new(root) });
+            return Ok(Symbols { parts: part.into_iter().collect(), changed: HashSet::new(), packages: Packages::new(root), unsure: false, looked: Mutex::default(), stale: AtomicBool::new(false) });
         };
         let m = &index.manifest;
         let mut changed: HashSet<usize> = changes.files.keys().map(|i| *i as usize).collect();
@@ -244,7 +249,8 @@ impl Symbols {
             parts.push(Part { table, source: Source::Index { index: index.clone(), shard, first: run.start } });
         }
         parts.extend(fresh);
-        Ok(Symbols { parts, changed, packages: Packages::new(root) })
+        let unsure = changes.by_journal;
+        Ok(Symbols { parts, changed, packages: Packages::new(root), unsure, looked: Mutex::default(), stale: AtomicBool::new(false) })
     }
 
     /// Whether a file of the index had something that cannot be: an answer made
@@ -269,7 +275,7 @@ impl Symbols {
     /// The files that count: number of the part, and of the file in it.
     pub fn files(&self) -> impl Iterator<Item = (usize, usize)> {
         let all = self.parts.iter().enumerate().flat_map(|(p, part)| (0..part.table.files()).map(move |f| (p, f)));
-        all.filter(|(p, f)| self.counts(*p, *f))
+        all.filter(|(p, f)| self.unchanged(*p, *f))
     }
 
     /// The package of a file; `None` for one that is no source file.
@@ -291,8 +297,26 @@ impl Symbols {
         self.packages.npm(path)
     }
 
-    /// Whether a file of a part is as it is on the disk.
+    /// Whether an answer was made from a file that is gone or changed: it must be made again, with `Look::All`.
+    pub fn stale(&self) -> bool {
+        self.stale.load(Ordering::Relaxed)
+    }
+
+    /// Whether a file of a part, which is about to be shown, is as it is on the disk.
     pub fn counts(&self, part: usize, file: usize) -> bool {
+        if !self.unchanged(part, file) {
+            return false;
+        }
+        if let (true, Source::Index { index, first, .. }) = (self.unsure, &self.parts[part].source)
+            && self.looked.lock().unwrap_or_else(|e| e.into_inner()).insert(first + file)
+            && index.stale(first + file)
+        {
+            self.stale.store(true, Ordering::Relaxed);
+        }
+        true
+    }
+
+    fn unchanged(&self, part: usize, file: usize) -> bool {
         match &self.parts[part].source {
             Source::Index { first, .. } => self.changed.is_empty() || !self.changed.contains(&(first + file)),
             Source::Disk(_) => true,

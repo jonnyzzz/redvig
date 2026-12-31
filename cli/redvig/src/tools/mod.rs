@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::cancel::Cancel;
 use crate::ide;
-use crate::index::{self, Index, Snapshot, git_root, manifest};
+use crate::index::{self, Index, Look, Snapshot, git_root, manifest};
 use crate::symbols::table::Table;
 
 /// What a command can use: exits with a code, or with a usage error.
@@ -139,7 +139,7 @@ impl<'a> Out<'a> {
 #[derive(Default)]
 pub struct Cache(Mutex<HashMap<PathBuf, Arc<Index>>>);
 
-type Taken = (Vec<u8>, Option<Arc<Snapshot>>);
+type Taken = (Vec<u8>, Look, Option<Arc<Snapshot>>);
 
 /// Where a command runs. One per call: it holds the snapshots that
 /// it took, so all parts of a command see the same state.
@@ -157,25 +157,25 @@ impl<'a> Context<'a> {
         Ok(Context { cwd: tree::real_path(cwd)?, home, cache, taken: Mutex::default() })
     }
 
-    fn try_snapshot(&self, home: &Path, root: &Path, within: &[u8]) -> io::Result<Arc<Snapshot>> {
+    fn try_snapshot(&self, home: &Path, root: &Path, within: &[u8], look: Look) -> io::Result<Arc<Snapshot>> {
         let cached = self.cache.0.lock().unwrap_or_else(|e| e.into_inner()).get(root).cloned();
-        let snapshot = Snapshot::take(home, root, within, cached)?;
+        let snapshot = Snapshot::take(home, root, within, look, cached)?;
         self.cache.0.lock().unwrap_or_else(|e| e.into_inner()).insert(root.to_path_buf(), snapshot.index.clone());
         Ok(Arc::new(snapshot))
     }
 
     /// The state of a repository, or `None` to read the disk instead. Only what is `within` this directory is
     /// compared with the disk; an empty path means all.
-    fn snapshot(&self, root: &Path, within: &[u8]) -> Option<Arc<Snapshot>> {
+    fn snapshot(&self, root: &Path, within: &[u8], look: Look) -> Option<Arc<Snapshot>> {
         let mut taken = self.taken.lock().unwrap_or_else(|e| e.into_inner());
         let taken = taken.entry(root.to_path_buf()).or_default();
         let covers = |dir: &[u8]| dir.is_empty() || within.strip_prefix(dir).is_some_and(|r| r.is_empty() || r[0] == b'/');
-        if let Some((_, s)) = taken.iter().find(|t| covers(&t.0)) {
+        if let Some((_, _, s)) = taken.iter().find(|t| t.1 >= look && covers(&t.0)) {
             return s.clone();
         }
         // Without an index the answer is the same, only slower.
-        let s = self.home.as_deref().and_then(|home| self.try_snapshot(home, root, within).ok());
-        taken.push((within.to_vec(), s.clone()));
+        let s = self.home.as_deref().and_then(|home| self.try_snapshot(home, root, within, look).ok());
+        taken.push((within.to_vec(), look, s.clone()));
         s
     }
 }
@@ -252,7 +252,7 @@ fn index_command(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, 
         return Ok(0);
     }
     let start = std::time::Instant::now();
-    let snapshot = cx.try_snapshot(home, root, b"").map_err(|e| e.to_string())?;
+    let snapshot = cx.try_snapshot(home, root, b"", Look::All).map_err(|e| e.to_string())?;
     let (m, changes) = (&snapshot.index.manifest, &snapshot.changes);
     let mb = |n: u64| format!("{:.1} MB", n as f64 / 1e6);
     let mut lines = vec![

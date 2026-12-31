@@ -205,6 +205,20 @@ pub struct Changes {
     linked: Vec<u32>,
     /// The rules changed, so the set of files must be computed anew.
     rewalk: bool,
+    /// The journal said what to compare. It names a file that had two names by either of them, so a file can be gone or
+    /// changed without a word: check those that an answer shows, with `Index::stale`.
+    pub by_journal: bool,
+}
+
+/// How much of the disk an answer needs to be compared with. Each one covers those before it.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Look {
+    /// The caller checks each file that it shows.
+    Shown,
+    /// It shows names without looking at the files: all directories are compared, since one that lost an entry differs.
+    Names,
+    /// Everything, without the journal.
+    All,
 }
 
 impl Changes {
@@ -225,7 +239,7 @@ impl Snapshot {
     /// The state of the repository at `root` now. `cached` is the index a
     /// long-lived process used last. `within` is the directory that the caller
     /// asks about, empty for all: only its part of the changes is complete.
-    pub fn take(home: &Path, root: &Path, within: &[u8], cached: Option<Arc<Index>>) -> io::Result<Snapshot> {
+    pub fn take(home: &Path, root: &Path, within: &[u8], look: Look, cached: Option<Arc<Index>>) -> io::Result<Snapshot> {
         let store = store_dir(home, root);
         let current = |cached: &Option<Arc<Index>>| -> io::Result<Option<Arc<Index>>> {
             match (cached, fs::read_to_string(store.join("current"))) {
@@ -238,7 +252,7 @@ impl Snapshot {
         // A damaged index is replaced like a missing one.
         let index = current(&cached).ok().flatten();
         if let Some(index) = &index {
-            let changes = index.changes(within);
+            let changes = index.changes(within, look);
             if !changes.too_many() {
                 return Ok(Snapshot { index: index.clone(), changes });
             }
@@ -250,7 +264,7 @@ impl Snapshot {
         // Another process may have done the work while this one waited.
         let newer = current(&index).ok().flatten();
         if let Some(newer) = newer.as_ref().filter(|n| index.as_ref().is_none_or(|i| i.name != n.name)) {
-            let changes = newer.changes(within);
+            let changes = newer.changes(within, look);
             if !changes.too_many() {
                 return Ok(Snapshot { index: newer.clone(), changes });
             }
@@ -548,10 +562,13 @@ impl Index {
     }
 
     /// Compares a directory and all below it with the disk; everything when it is empty.
-    fn changes(&self, within: &[u8]) -> Changes {
+    #[cfg_attr(not(target_os = "macos"), expect(unused_variables, reason = "only macOS has the journal"))]
+    fn changes(&self, within: &[u8], look: Look) -> Changes {
         let m = &self.manifest;
         #[cfg(target_os = "macos")]
-        if let Some(changes) = self.changes_by_journal(m.files_below(within).len()) {
+        if look < Look::All
+            && let Some(changes) = self.changes_by_journal(m.files_below(within).len(), look)
+        {
             return changes;
         }
         let top = m.find_dir(within).filter(|_| !within.is_empty());
@@ -563,7 +580,7 @@ impl Index {
     /// Compares everything with the disk, but looks only at what the journal of macOS names: see `journal`. The first
     /// query looks at all, and from then on `seen` has the moment and what differed. `None`: this is not the way to do it.
     #[cfg(target_os = "macos")]
-    fn changes_by_journal(&self, asked: usize) -> Option<Changes> {
+    fn changes_by_journal(&self, asked: usize, look: Look) -> Option<Changes> {
         let patience = match std::env::var("REDVIG_JOURNAL").as_deref() {
             Ok("0") => return None,
             Ok("always") => journal::PATIENCE,
@@ -580,7 +597,12 @@ impl Index {
             && let Some(events) = journal::since(&self.root, &self.store, &seen.moment, patience)
             && self.add_events(&events, &mut seen)
         {
-            let changes = self.changes_in(seen.dirs.par_iter().map(|i| *i as usize), seen.files.par_iter().map(|i| *i as usize), None);
+            let files = seen.files.par_iter().map(|i| *i as usize);
+            let mut changes = match look {
+                Look::Shown => self.changes_in(seen.dirs.par_iter().map(|i| *i as usize), files, None),
+                _ => self.changes_in((0..m.dirs).into_par_iter(), files, None),
+            };
+            changes.by_journal = true;
             // So that the next query has less to read.
             if now.event.wrapping_sub(seen.moment.event) > JOURNAL_STEP || events.len() > MAX_CHANGES {
                 let _ = Seen { moment: now, ..self.seen(&changes, &seen) }.write(&path);
@@ -594,6 +616,19 @@ impl Index {
             let _ = self.seen(&changes, &new).write(&path);
         }
         Some(changes)
+    }
+
+    /// Whether a file is gone or another one than the index has, though the journal did not say so. Then the next query
+    /// compares everything.
+    pub fn stale(&self, file: usize) -> bool {
+        let m = &self.manifest;
+        let same = fs::symlink_metadata(join(&self.root, &m.path(file))).is_ok_and(|meta| {
+            !meta.is_dir() && kind(&meta) == m.flags(file) & (manifest::LINK | manifest::SPECIAL) && stat(&meta) == m.stat(file)
+        });
+        if !same {
+            let _ = fs::remove_file(self.store.join("seen"));
+        }
+        !same
     }
 
     /// What differs from the index: all that the next query must look at, besides new events.

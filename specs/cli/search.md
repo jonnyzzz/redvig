@@ -92,8 +92,15 @@ also does so 10 minutes after the last time. In time means 50 ms up to 150,000 f
 than a slow answer, and 0.8 seconds above. A query that reads from a mark renews it after 2,000 events of the system:
 from a mark of some minutes ago the journal needs 0.1 to 0.3 seconds. `REDVIG_JOURNAL=0` turns the journal off.
 
+The journal reports a file that has, or once had, a second name (a hard link) under either of them. When that name is outside
+of the repository, nothing is reported here, not even that the file was deleted. So an answer checks each file that it is
+about to show: one that is gone or differs is read from the disk, or the question is answered again after a whole comparison,
+and the next command compares everything. A command that only lists names compares all directories, since a directory that
+lost an entry has another time: 23 ms more in intellij-community, 3 ms in Linux. `cli/tests/random_edits.py` compares the
+answers after random edits.
+
 Known limits of the journal, for at most these 10 minutes: what a program wrote to a file that it still holds open is seen when it
-closes the file. A change of a file that got a second name (a hard link) since the last whole comparison can be missed.
+closes the file. And when a file with such a second name was changed, and only its new text matches, the match can be missed.
 
 Only regular files are read: a pipe, a socket, or a device is listed by `find`, and never opened. One that is named as
 an argument of `rg` or `grep` is read, as in ripgrep.

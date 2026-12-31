@@ -164,19 +164,32 @@ impl Search {
                 let mut printer = $printer;
                 for entry in entries {
                     let path = bytes_path(&entry.display());
-                    let mut sink = printer.sink_with_path(&self.matcher, &path);
-                    let result = self.one(&mut searcher, entry, &mut sink);
-                    part.matched |= sink.has_match();
-                    let $s = &sink;
-                    let stats: Option<&Stats> = $stats;
-                    if let Some(s) = stats {
+                    let mut search = |entry: &Entry| {
+                        let mut sink = printer.sink_with_path(&self.matcher, &path);
+                        let result = self.one(&mut searcher, entry, &mut sink);
+                        let matched = sink.has_match();
+                        let $s = &sink;
+                        let stats: Option<&Stats> = $stats;
+                        let stats = stats.cloned();
+                        let $p = &mut printer;
+                        let text: Vec<u8> = std::mem::take($buffer);
+                        (result, matched, stats, text)
+                    };
+                    let mut found = search(entry);
+                    if (found.1 || !found.3.is_empty()) && entry.stale() {
+                        found = search(&entry.on_disk());
+                        if found.0.as_ref().is_err_and(|e| e.kind() == io::ErrorKind::NotFound) {
+                            continue;
+                        }
+                    }
+                    let (result, matched, stats, text) = found;
+                    part.matched |= matched;
+                    if let Some(s) = &stats {
                         *part.stats.get_or_insert_with(Stats::new) += s;
                     }
                     if let Err(e) = result {
                         part.err.push(format!("{}: {}", path.display(), super::reason(&e)));
                     }
-                    let $p = &mut printer;
-                    let text: Vec<u8> = std::mem::take($buffer);
                     if !text.is_empty() {
                         part.out.push(text);
                     }
