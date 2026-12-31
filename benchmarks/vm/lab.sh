@@ -65,7 +65,8 @@ experiment() {
   fi
   if [ -n "$out" ]; then
     mkdir -p "$out"
-    tart exec "$name" /usr/bin/tar -C /Users/admin/out -cf - . | tar -C "$out" -xf -
+    # The tar of macOS, not one from PATH: it refuses `..`, and does not write through links, so nothing lands outside of DIR.
+    tart exec "$name" /usr/bin/tar -C /Users/admin/out -cf - . | /usr/bin/tar -C "$out" -xf -
   fi
   return "$status"
 }
