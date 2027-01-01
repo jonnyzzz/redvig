@@ -624,8 +624,13 @@ java/shop/store/Store.java:2: type in Store.open: public interface Store { Store
         assert_eq!(o.status.code(), Some(1), "{args:?}");
         String::from_utf8(o.stderr).unwrap()
     };
-    let hidden = "refs: no use of audit with this path, -g, -k, -p, -t, or --no-tests; the whole repository has 1";
-    assert!(nothing(&["refs", "-k", "inherit", "audit"]).contains(hidden));
+    assert!(nothing(&["refs", "-k", "inherit", "audit"]).contains("refs: nothing inherits from audit in "));
+    assert!(nothing(&["refs", "-k", "inherit,type", "audit"]).contains("refs: no use of audit with -k inherit,type; the whole repository has 1"));
+    // The path of the declaration is not where the uses are.
+    let there = nothing(&["refs", "-k", "call", "-l", "size", "java/shop/model/Item.java"]);
+    assert!(there.contains("no use of size with this path and -k call; "), "{there}");
+    assert!(there.contains("; size is declared there, and refs Item.size without the path has its uses"), "{there}");
+    assert!(!nothing(&["refs", "Item", "c"]).contains("declared there"));
     assert!(nothing(&["refs", "Item", "c"]).contains("the whole repository has 3"));
     assert!(nothing(&["refs", "absent", "java"]).contains("refs: no use of absent in "));
     assert!(nothing(&["def", "Shop.size"]).contains(" of size: ask for that name alone"));
@@ -655,6 +660,10 @@ fn refs_has_every_line_with_the_word() {
     repo.write("every/src/test/T.java", "class T { void f() { lonely(); } }\n");
     repo.write("every/.hidden.md", "lonely\n");
     repo.write("every/image.bin", "a\0lonely\n");
+    // The names of the files alone: with a use, or with a line that can be one.
+    let files = repo.run(&["refs", "-l", "lonely"]);
+    assert_eq!(String::from_utf8(files.stdout).unwrap(), "every/a.c\nevery/b.c\nevery/src/test/T.java\n");
+    assert!(String::from_utf8(files.stderr).unwrap().starts_with("refs: 2 uses of the name lonely; "));
     let expected = "\
 2 uses of the name lonely; 1 declaration has it; 4 other lines have the word (1 macro, 1 code, 1 comment, 1 text), and rg -w lonely finds no more
 every/a.c:4: call in f: int f(void) { log(\"lonely\"); return lonely(1); }

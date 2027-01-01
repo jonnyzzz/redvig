@@ -340,7 +340,7 @@ $ def lock_take kernel/lock.c
 kernel/lock.c:4: function lock_take: void lock_take(struct lock *l)
 
 $ refs -k other onEvent
-refs: no use of onEvent with this path, -g, -k, -p, -t, or --no-tests; the whole repository has 1; 1 use of another kind left out (1 call); rg -w onEvent finds no other line
+refs: no use of onEvent with -k other; the whole repository has 1; 1 use of another kind left out (1 call); rg -w onEvent finds no other line
 exit 1
 
 $ rg EventListener --include=*.java
@@ -426,12 +426,12 @@ $ symbols ^EventListener$ -i
 events/src/main/java/org/acme/events/EventListener.java:4: interface org.acme.events.EventListener: public interface EventListener
 
 $ refs -k inherit MailListener LogListener
-refs: no use of MailListener with this path, -g, -k, -p, -t, or --no-tests; the whole repository has 3; 3 uses of other kinds left out (2 call, 1 import); rg -w MailListener finds no other line
+refs: nothing inherits from MailListener in REPO; 3 uses of other kinds left out (2 call, 1 import); rg -w MailListener finds no other line
 refs: no use of LogListener in REPO; rg -w LogListener finds no other line
 exit 1
 
 $ refs -k inherit MailListener -k inherit LogListener
-refs: no use of MailListener with this path, -g, -k, -p, -t, or --no-tests; the whole repository has 3; 3 uses of other kinds left out (2 call, 1 import); rg -w MailListener finds no other line
+refs: nothing inherits from MailListener in REPO; 3 uses of other kinds left out (2 call, 1 import); rg -w MailListener finds no other line
 refs: no use of LogListener in REPO; rg -w LogListener finds no other line
 exit 1
 
@@ -580,3 +580,11 @@ $ rg -n lock_take lock_drop
 rg: lock_drop: No such file or directory
 rg: a word that is no option and no first pattern is a path; for lines with any of them: rg -e 'lock_take' -e 'lock_drop'
 exit 2
+
+$ refs -l -k call lock_take
+kernel/queue.c
+refs: 1 use of the name lock_take; 1 definition has it, with 1 prototype; 1 use of another kind left out (1 other); 1 other line has the word (1 comment), and rg -w lock_take finds no more
+
+$ refs -k call lock_take -l kernel/lock.c
+refs: no use of lock_take with this path and -k call; the whole repository has 2; lock_take is declared there, and refs lock_take without the path has its uses; 1 other line has the word (1 comment), and rg -w lock_take finds no more
+exit 1
