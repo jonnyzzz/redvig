@@ -19,7 +19,7 @@ Run it inside the repository. These commands only read your files.
 |---|---|
 | Who uses it? | `redvig refs NAME [DIR...]` |
 | Who calls it? | `redvig refs -k call NAME` |
-| Who uses it on this type? (Java) | `redvig refs Type.name` |
+| Who uses it, by type (Java)? | `redvig refs Type.name` |
 | What implements or extends it, at all levels? | `redvig refs -k inherit NAME` |
 | Where is it declared? | `redvig def NAME`, `redvig def Type.member` |
 | What does the name at this place mean? | `redvig def FILE:LINE:COL` |
