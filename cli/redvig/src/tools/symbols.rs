@@ -3,7 +3,7 @@
 //! tree-sitter knows syntax and no types. So `def` gives candidates and says
 //! why each one is a candidate, and never that one is the right one.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::{ErrorKind, Write};
 use std::ops::Range;
@@ -70,12 +70,14 @@ Uses of a name, in the whole Git repository or below PATH:
   -n           line numbers are always shown
   -k KIND,...  call type inherit import other path; path is a part of the path of an import, a package or a type
                inherit alone also shows the types below: inherit in SUBTYPE through TYPE
+  -l           only the names of the files; the sentence about the whole answer goes to stderr
   --no-tests   leave out tests, by the usual names of their directories and files
   -p PACKAGE   uses in this package or below it, by any name that package takes
   -t LANGUAGE  as for rg, such as java, or ts for .ts and .tsx without .js
   -g GLOB      only these files, as in rg: -g '*.java' -g '!gen/'; so does --glob after NAME
   -e, --glob, --camel  all names that match, as for symbols; -i ignores case
-Each NAME has its own answer. Existing paths after the first name limit all answers.
+Each NAME has its own answer. Existing paths after the first name limit all answers: to where the uses are, not to
+where the name is declared.
 For one NAME, the other lines that have the word follow: macro, code (such as local variables), not parsed, string,
 comment, text. So the answer has each line that rg -w NAME finds, and says so. With -k, the first line also counts
 the uses of other kinds.
@@ -1133,11 +1135,12 @@ enum Names {
 pub fn refs(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, String> {
     let mut parser = lexopt::Parser::from_args(args);
     let (mut args, mut wanted, mut files) = (Vec::new(), Vec::new(), Files::default());
-    let (mut form, mut ignore_case, mut no_tests) = (None, false, false);
+    let (mut form, mut ignore_case, mut no_tests, mut names_only) = (None, false, false, false);
     let mut globs = Vec::new();
     while let Some(a) = parser.next().map_err(|e| e.to_string())? {
         match a {
             Long("no-tests") => no_tests = true,
+            Short('l') | Long("files-with-matches") => names_only = true,
             Short('e') | Long("regex") => form = Some(Form::Regex),
             Short('n') => {}
             // Before the name, --glob says what the name is, as for symbols. Else it is for files, as -g and as in rg.
@@ -1195,8 +1198,30 @@ pub fn refs(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, Strin
         };
         files.paths = paths.iter().map(|p| repo.relative(cx, p)).collect::<Answer<_>>()?;
         files.set_globs(cx, &repo.root, &globs)?;
-        uses(cx, io, &repo, (names, asked), &files, &wanted, no_tests)
+        uses(cx, io, &repo, (names, asked), &files, &wanted, (no_tests, names_only))
     })
+}
+
+/// Agents give the file that declares a name, to say which one they mean. But a path says where the uses are.
+fn declared_there(symbols: &Symbols, asked: &str, name: &str, files: &Files) -> String {
+    let found = declarations(symbols, asked).into_iter().find(|f| files.keep(symbols, f.part, f.file));
+    let Some(found) = found else { return String::new() };
+    let java = symbols.parts[found.part].table.file(found.file).language.is_some_and(|l| LANGUAGES[l].name == "java");
+    match &found.chain[..] {
+        [.., of, _] if java && !found.decl.kind.is_type() => format!("; {name} is declared there, and refs {}.{name} without the path has its uses", of),
+        _ => format!("; {name} is declared there, and refs {name} without the path has its uses"),
+    }
+}
+
+/// `-l`: the files with a use, or with a line that can be one, such as in a macro. What is no file name goes to stderr.
+fn print_files(repo: &Repository, symbols: &Symbols, hits: &[Hit], others: &[rest::Rest], head: &str, io: &mut Io) -> i32 {
+    let _ = writeln!(io.err, "refs: {head}");
+    let can_be = others.iter().filter(|r| r.what < rest::NO_CODE && r.line > 0).map(|r| r.path.clone());
+    let files: BTreeSet<Vec<u8>> = hits.iter().map(|h| symbols.parts[h.part].path(h.file)).chain(can_be).collect();
+    for path in &files {
+        io.out.line(&repo.show(path));
+    }
+    i32::from(files.is_empty())
 }
 
 fn last_alone(name: &str) -> String {
@@ -1255,7 +1280,7 @@ fn by_last(asked: &str, last: &str, (same, all): (usize, usize), (unrelated, abo
 }
 
 /// `asked` is the qualified name, when the name is only its last part.
-fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Names, Option<String>), files: &Files, wanted: &[RefKind], no_tests: bool) -> Answer<i32> {
+fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Names, Option<String>), files: &Files, wanted: &[RefKind], (no_tests, names_only): (bool, bool)) -> Answer<i32> {
     let (symbols, (hits, used, (declared, unfit, prototypes, listed, numbered, (unrelated, above, groups, java)), hidden, left, known)) = repo.ask(cx, io, |symbols| {
         // The references by the names `found` in one table.
         // `[Old]` in C# is a use of `OldAttribute`.
@@ -1473,7 +1498,12 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
         if same == 0 && declared == 0 && languages::is_source(asked.as_bytes()) {
             return Err(format!("{asked} looks like a file, and no declaration has this name; give a NAME or FILE:LINE:COL"));
         }
-        io.out.line(by_last(asked, last, (same, declared + unfit), (unrelated, above)).as_bytes());
+        let line = by_last(asked, last, (same, declared + unfit), (unrelated, above));
+        if names_only {
+            let _ = writeln!(io.err, "refs: {line}");
+        } else {
+            io.out.line(line.as_bytes());
+        }
     }
     let what = match &wanted_names {
         Names::One(name) => name,
@@ -1488,7 +1518,11 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
     }
     if hits.is_empty() {
         if let Some(others) = others.as_mut().filter(|o| !o.is_empty() && hidden == 0) {
-            io.out.line(format!("no use of {what} that the syntax shows; {}", counted(others, what, narrowed)).as_bytes());
+            let line = format!("no use of {what} that the syntax shows; {}", counted(others, what, narrowed));
+            if names_only {
+                return Ok(print_files(repo, &symbols, &[], others, &line, io));
+            }
+            io.out.line(line.as_bytes());
             if !wanted.is_empty() {
                 others.retain(|r| r.what < rest::NO_CODE);
             }
@@ -1497,9 +1531,24 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
         }
         let text = match hidden {
             0 => format!("refs: no use of {what} in {}", repo.root.display()),
-            n => format!("refs: no use of {what} with this path, -g, -k, -p, -t, or --no-tests; the whole repository has {n}"),
+            _ if wanted == [RefKind::Inherit] && !files.narrow() && !no_tests => format!("refs: nothing inherits from {what} in {}", repo.root.display()),
+            n => {
+                let kinds = (!wanted.is_empty()).then(|| format!("-k {}", wanted.iter().map(|k| k.text()).collect::<Vec<_>>().join(",")));
+                let given = [
+                    (!files.paths.is_empty()).then(|| "this path".to_string()),
+                    files.globs.is_some().then(|| "-g".into()),
+                    kinds,
+                    files.package.is_some().then(|| "-p".into()),
+                    files.language.is_some().then(|| "-t".into()),
+                    no_tests.then(|| "--no-tests".into()),
+                ];
+                format!("refs: no use of {what} with {}; the whole repository has {n}", given.into_iter().flatten().collect::<Vec<_>>().join(" and "))
+            }
         };
         let mut text = text + &left.summary();
+        if let (Names::One(name), true) = (&wanted_names, hidden > 0 && !files.paths.is_empty()) {
+            text += &declared_there(&symbols, asked.as_deref().unwrap_or(name), name, files);
+        }
         if !wanted.is_empty() && let Some(others) = &others {
             text += &format!("; {}", counted(others, what, narrowed));
         }
@@ -1537,6 +1586,9 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
     head += &left.summary();
     if let Some(others) = &others {
         head += &format!("; {}", counted(others, what, narrowed));
+    }
+    if names_only {
+        return Ok(print_files(repo, &symbols, &hits, others.as_deref().unwrap_or_default(), &head, io));
     }
     io.out.line(head.as_bytes());
     print(repo, &symbols, &listed, io);

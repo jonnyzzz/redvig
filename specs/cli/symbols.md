@@ -9,7 +9,7 @@ Rust, C++, Kotlin, and C#. `-t` takes the names of `rg -t` too: `ts` is `.ts` an
 | `outline FILE[:LINE,...]...` | The package and the declarations of files, nested, with their lines. With lines, only the declarations around them. With more than 100 in all, those that have nothing inside are printed as lines and name, several to a line; `--full` prints all signatures. No declaration is left out. Several files are each under their name; one that cannot be read does not hide the others, and the exit code is 2 |
 | `symbols [-in] [-k KIND] [-p PACKAGE] [-t LANGUAGE] PATTERN [PATH...]` | Declarations whose name matches |
 | `def [-g GLOB] NAME... \| FILE:LINE:COL \| FILE:LINE [PATH...]` | Where a name is declared, the best candidate first |
-| `refs [-n] [-k KIND] [-g GLOB] [--no-tests] [-p PACKAGE] [-t LANGUAGE] NAME... \| FILE:LINE:COL \| FILE:LINE [PATH...]` | Uses of a name, or of all names that match a pattern, with the declaration around each, and its lines when it has several |
+| `refs [-n] [-l] [-k KIND] [-g GLOB] [--no-tests] [-p PACKAGE] [-t LANGUAGE] NAME... \| FILE:LINE:COL \| FILE:LINE [PATH...]` | Uses of a name, or of all names that match a pattern, with the declaration around each, and its lines when it has several |
 | `package [-t LANGUAGE] [NAME [DIR]]` | All packages, those that match a pattern, or the files of one and what they import |
 
 The [rules of the search commands](search.md#rules) hold here too: the CLI and the MCP tools give the same
@@ -204,6 +204,15 @@ The first line says how many uses have a number.
 With more than 5,000 uses there are no numbers, and the first line says so. More than 8 declarations are only counted.
 
 `-k inherit` alone says that all levels are in the answer. Without that sentence, agents asked for the types below each type.
+And when nothing inherits from the type, the answer says so in these words.
+
+`-l` prints only the names of the files, as in rg: those with a use, and those with a line of the kinds macro, code, or not
+parsed, which can be one. The first line of the full answer goes to stderr, so that the names can go into a pipe. Agents
+asked for it, and after the error they searched again with `rg -l`.
+
+An empty answer names the filters that were given. Agents also give the file that declares a name, to say which one they
+mean: `refs findById .../PolicyStore.java`. A path limits where the uses are, so the answer is empty, and it has the command
+that they need: `refs PolicyStore.findById`.
 
 ## The Linux kernel
 
