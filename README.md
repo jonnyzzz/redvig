@@ -48,6 +48,7 @@ Run it inside a Git repository. The first search builds the index for text, and 
 |---|---|
 | Who uses it? | `redvig refs NAME` |
 | Who calls it? | `redvig refs -k call NAME` |
+| Who uses the method of this type? In Java | `redvig refs Type.name` |
 | What implements or extends it, at all levels? | `redvig refs -k inherit NAME` |
 | Where is it declared? | `redvig def NAME` |
 | Which declarations fit a pattern? | `redvig symbols PATTERN` |
@@ -98,7 +99,7 @@ Medians on a Mac with redvig 0.14.1 and ripgrep 16.0.0. The picture at the top s
 
 ## Limits
 
-- redvig matches names, not types: another declaration of the same name has its uses in the answer too. A compiler or an IDE knows types.
+- In Java, `redvig refs Type.name` looks at types: the uses that are surely of that type come first, then those that can be, then those whose type redvig does not know. In the other languages redvig matches names: another declaration of the same name has its uses in the answer too. A compiler or an IDE knows all types.
 - Source files over 2 MB are only in the text search.
 - In a small repository `grep` does the job without an index.
 - Building the index takes time once: with redvig 0.9.1 on 6 cores in Docker, the first `refs` took 4 s in Keycloak and 65 s in Linux.
