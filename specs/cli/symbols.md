@@ -176,6 +176,10 @@ method, function, or field is not. The first line says how many were left out.
   declarations of variables, fields, methods, and supertypes, and for a parameter of a lambda from the method that takes the
   lambda. A call has as many arguments as the method has parameters.
 
+The variable of `o instanceof Shop s` and of `case Shop s` is known only where Java has it: in the branch for which the test
+holds, and after `if (!(o instanceof Shop s)) return;`. Two methods are one, overridden, only when their parameters have the
+same types, with their packages; `String...` is `String[]`.
+
 There is none where the type is a parameter of a generic, where two methods have as many parameters, where a supertype is not in
 the repository and could have the method too, and for what the compiler adds to an enum.
 
@@ -183,7 +187,18 @@ The name in `Info { exact: None }`, `draw(width=1)`, and `{ name: 1 }` is a fiel
 name. In Rust and Go it has the number of the field, when the name of the structure is there.
 
 `refs RealmProvider.getRealmByName` leaves out the uses in Java that are surely of a type that is neither above nor below
-`RealmProvider`, and counts them. A use whose type is not known stays. The type can also have the member from a type above it.
+`RealmProvider`, and counts them. The others come in groups, each in the order of the paths:
+
+1. surely of `RealmProvider`: the type before the name has this member, whatever overload it is;
+2. of a type above or below it, which can be this member when it runs;
+3. not known. Nothing is dropped only because its type is not known, so the answer never misses a use.
+
+For this, a use needs no certain method: a type that has nothing to do with `RealmProvider` is enough. The parts of a
+package, types, local variables, and the members of an imported type that is not in the repository are left out too. In a
+class with a supertype that is not here, a name like `StorageException` is taken as the type that the file imports or its
+package has. The type can also have the member from a type above it. With more than 20,000 uses of the name there are no
+groups. The calls that javac resolves in Keycloak and Elasticsearch are the check: none may be lost, and none of group 1
+may be wrong.
 
 The first line says how many uses have a number.
 With more than 5,000 uses there are no numbers, and the first line says so. More than 8 declarations are only counted.

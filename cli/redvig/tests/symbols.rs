@@ -608,7 +608,14 @@ java/shop/store/Store.java:2: type in Store.open: public interface Store { Store
     let by_last = repo.same(&["refs", "Item.size"]);
     let (first, rest) = by_last.split_once('\n').unwrap();
     assert!(first.starts_with("Item.size: these are the uses of the name size"), "{first}");
-    assert_eq!(rest, repo.same(&["refs", "size"]));
+    // The same uses, but the sure ones first.
+    let sorted = |answer: &str| {
+        let mut lines: Vec<String> = answer.lines().filter(|l| l.contains(": ") && !l.contains(" the word")).map(String::from).collect();
+        lines.sort();
+        lines
+    };
+    assert_eq!(sorted(rest), sorted(repo.same(&["refs", "size"]).split_once('\n').unwrap().1));
+    assert!(rest.contains("surely Item.size, 1:\njava/shop/Shop.java:9: call"), "{rest}");
     assert_eq!(repo.run(&["refs", "Shop.java"]).status.code(), Some(2));
     assert_eq!(repo.run(&["refs", "Item."]).status.code(), Some(2));
     // An empty answer says when only the filter made it empty.
@@ -1758,6 +1765,118 @@ fn a_member_of_java_has_the_number_of_its_type() {
     repo.write("e/Kinds.java", "package e;\ninterface Named { static Object[] values() { return null; } String label(); }\nenum Kind implements Named { A; public String label() { return null; } }\nrecord Tag(String label) implements Named {}\nclass F { void f(Tag t, Kind k) { Kind.values(); t.label(); k.label(); } }\nclass G { static void values() {} }\n");
     assert_eq!(numbers(&repo, &["refs", "values"]), ["e/Kinds.java:5: call in F.f"]);
     assert_eq!(numbers(&repo, &["refs", "label", "-k", "call"]).len(), 2);
+}
+
+/// The lines of each group in the answer for `Type.name`.
+fn groups(answer: &str) -> [Vec<String>; 3] {
+    let mut out = [vec![], vec![], vec![]];
+    let mut at = None;
+    for line in answer.lines() {
+        at = match line {
+            l if l.starts_with("surely ") => Some(0),
+            l if l.starts_with("of a type above or below it") => Some(1),
+            l if l.starts_with("not known, because") => Some(2),
+            l if l.starts_with("other lines with the word") => None,
+            l => {
+                if let Some(at) = at {
+                    out[at].push(l.splitn(3, ':').take(2).collect::<Vec<_>>().join(":"));
+                }
+                continue;
+            }
+        };
+    }
+    out
+}
+
+#[test]
+fn the_sure_uses_of_a_member_come_first() {
+    let repo = Repo::new("sure-uses-first");
+    repo.write("m/Base.java", "package m;\npublic interface Base { String route(); }\n");
+    repo.write("m/Source.java", "package m;\npublic class Source implements Base {\n  private String route;\n  public String route() { return route; }\n}\n");
+    repo.write("m/Request.java", "package m;\npublic class Request {\n  public Request route(String r) { return this; }\n  public Request route(Integer r) { return this; }\n  public String route() { return null; }\n}\n");
+    repo.write("m/route/Table.java", "package m.route;\npublic class Table {}\n");
+    repo.write("a/Uses.java", &[
+        "package a;", "import m.*;", "import m.route.Table;", "import lib.Router;", "class Uses extends lib.Case {",
+        "  void sure(Source s) { s.route(); }",
+        "  void above(Base b) { b.route(); }",
+        "  void unknown(java.util.List<Source> all) { all.get(0).route(); }",
+        "  void overloads(Request r, Object o) { r.route(null); }",
+        "  void library() { Router.route(); }",
+        "  void variable(String route) { System.out.println(route); }",
+        "  void referred(java.util.stream.Stream<Object> s) { s.map(Request::route); s.map(Source::route); }",
+        "  void own() { route(1); }",
+        "  void route(int n) {}",
+        "}",
+    ].join("\n"));
+    let u = |line: usize| format!("a/Uses.java:{line}");
+    let answer = repo.same(&["refs", "Source.route"]);
+    let [sure, related, unknown] = groups(&answer);
+    assert_eq!(sure, [u(6), u(12), "m/Source.java:4".into()], "{answer}");
+    assert_eq!(related, [u(7)], "{answer}");
+    assert_eq!(unknown, [u(8)], "{answer}");
+    // Each of the overloads is the one that was asked for.
+    let answer = repo.same(&["refs", "Request.route"]);
+    let [sure, related, unknown] = groups(&answer);
+    assert_eq!((sure, related), (vec![u(9), u(12)], vec![]), "{answer}");
+    assert_eq!(unknown, [u(8)], "{answer}");
+    // Without a type, the answer is in the order of the files.
+    assert!(!repo.same(&["refs", "route"]).contains("surely"));
+    // A name that is imported from a type can be the one.
+    repo.write("a/Still.java", "package a;\nimport static m.Help.*;\nclass Still { void f() { assist(); } }\n");
+    repo.write("m/Help.java", "package m;\npublic class Help { public static void assist() {} }\nclass More { static void assist() {} }\n");
+    assert!(repo.same(&["refs", "Help.assist"]).contains("a/Still.java:3"));
+    // The element of an annotation stays too.
+    repo.write("m/Mark.java", "package m;\npublic @interface Mark { String tag(); }\nclass Tagged { String tag() { return null; } }\n");
+    repo.write("a/Marked.java", "package a;\n@m.Mark(tag = \"x\") class Marked { void f(m.Tagged t) { t.tag(); } }\n");
+    let answer = repo.same(&["refs", "Mark.tag"]);
+    assert!(answer.contains("a/Marked.java:2") && !answer.contains("t.tag()\n"), "{answer}");
+}
+
+#[test]
+fn the_variable_of_a_pattern_is_known_only_where_it_is() {
+    let repo = Repo::new("pattern-variables");
+    // Each call says whose method javac takes. [1] and [2] are in the files of every test.
+    let flow = [
+        "package p;", "class Service { void close() {} void own() {} }", "class Other { void close() {} void own() {} }", "class Flow {", "  Service s;",
+        "  void both(Object o) { if (o instanceof Other s) { s.close(); /*O*/ } else {", "    s.close(); /*S*/ }", "    s.close(); /*S*/ }",
+        "  void early(Object o) { if (!(o instanceof Other s)) {", "      s.close(); /*S*/", "      return; }", "    s.close(); /*O*/ }",
+        "  void and(Object o) { boolean x = o instanceof Other s && s.equals(o);", "    s.close(); /*S*/ }",
+        "  void or(Object o) { if (!(o instanceof Other s) || s.equals(o)) { throw null; }", "    s.close(); /*O*/ }",
+        "  void cases(Object o) { switch (o) { case Other s -> s.close(); /*O*/", "    default -> s.close(); /*S*/ } }",
+        "  void loop(Object o) { while (!(o instanceof Other s)) {", "      s.close(); /*S*/ }", "    s.close(); /*O*/ }",
+        "  void unclear(Object o) { if (!(o instanceof Other s)) { if (o == null) return; else throw null; }", "    s.close(); /*?*/ }",
+        "  void captured(Object o) { if (o instanceof Other s) { new Object() { void f() {", "    s.close(); /*?*/ } }; } }",
+        "  void one(Object o) { Object r = o instanceof Other s ? s.toString() :", "    s.toString();", "    s.close(); /*S*/ }",
+        "}",
+    ];
+    repo.write("p/Flow.java", &flow.join("\n"));
+    let expected = |mark: &str| -> Vec<usize> { (1..).zip(flow).filter(|(_, l)| l.contains(mark)).map(|(n, _)| n).collect() };
+    let found = |n: &str| -> Vec<usize> {
+        let of = format!("call{n} in Flow.");
+        numbers(&repo, &["refs", "close"]).iter().filter(|l| l.contains(&of)).map(|l| l.split(':').nth(1).unwrap().parse().unwrap()).collect()
+    };
+    assert_eq!(found(" [3]"), expected("/*S*/"), "{}", repo.same(&["refs", "close"]));
+    assert_eq!(found(" [4]"), expected("/*O*/"));
+    assert_eq!(found(""), expected("/*?*/"));
+}
+
+#[test]
+fn methods_with_other_types_of_parameters_are_not_overridden() {
+    let repo = Repo::new("overloads-not-overrides");
+    repo.write("a/Item.java", "package a;\npublic class Item {}\n");
+    repo.write("b/Item.java", "package b;\npublic class Item {}\n");
+    repo.write("p/Base.java", "package p;\nclass Base { void send(String s) {} void save(a.Item i) {} void same(String s, a.Item i) {} void all(String[] s) {} }\n");
+    repo.write("p/Child.java", "package p;\nimport a.Item;\nclass Child extends Base { void send(String... s) {} void save(b.Item i) {} void same(java.lang.String s, Item i) {} void all(String... s) {} void keep(String s, Item i) {} }\n");
+    repo.write("p/Uses.java", "package p;\nclass Uses {\n  void f(Child c, a.Item i) {\n    c.send(\"x\");\n    c.save(i);\n    c.all(null);\n  }\n}\n");
+    let at = |line: usize, n: &str| vec![format!("p/Uses.java:{line}: call{n} in Uses.f")];
+    assert_eq!(numbers(&repo, &["refs", "send"]), at(4, ""));
+    assert_eq!(numbers(&repo, &["refs", "save"]), at(5, ""));
+    assert_eq!(numbers(&repo, &["refs", "all"]), at(6, " [2]"));
+    // Neither of them is surely meant, and none may be missed.
+    for name in ["Base.send", "Child.send", "Base.save", "Child.save"] {
+        let answer = repo.same(&["refs", name]);
+        assert!(answer.contains("p/Uses.java:") && !answer.contains("surely"), "{answer}");
+    }
 }
 
 #[test]

@@ -59,6 +59,19 @@ struct Above {
     doubt: bool,
 }
 
+/// What a name in a file of Java can mean, where a member is asked for.
+pub enum Means {
+    /// One of these, or what overrides it.
+    Members(Vec<Id>),
+    /// A member of one of these types, or of one above it.
+    Of(Vec<Id>),
+    /// A field: never a method of the repository.
+    NoMethod,
+    /// A local variable, a type, a part of a package, or a member of a type that is not here.
+    NoMember,
+    Unknown,
+}
+
 /// What encloses a place, from the inside out.
 enum Scope {
     Named(Id),
@@ -104,6 +117,85 @@ fn parameter_type(parameter: Node) -> Option<Node> {
     child(parameter, "type").or_else(|| children(parameter).into_iter().find(|c| c.kind() != "modifiers"))
 }
 
+/// Where the variable of a pattern is, as in `o instanceof Shop s && s.open()`: § 6.3 of the specification of Java.
+/// `Err` where that depends on whether a statement ends normally in a way that is not plain.
+fn reach(name: Node) -> Result<Vec<std::ops::Range<usize>>, ()> {
+    let Some(mut n) = ancestors(name).find(|n| matches!(n.kind(), "instanceof_expression" | "switch_label")) else { return Err(()) };
+    if n.kind() == "switch_label" {
+        return Ok(n.parent().map(|p| p.byte_range()).into_iter().collect());
+    }
+    // Whether the variable is there when the expression is true, or when it is false.
+    let (mut when, mut out) = (true, Vec::new());
+    while let Some(p) = n.parent() {
+        let is = |field: &str| child(p, field) == Some(n);
+        let mut add = |field: &str| out.extend(child(p, field).map(|c| c.byte_range()));
+        match p.kind() {
+            "parenthesized_expression" => {}
+            "unary_expression" if p.child(0).is_some_and(|o| o.kind() == "!") => when = !when,
+            "binary_expression" if p.child(1).is_some_and(|o| o.kind() == if when { "&&" } else { "||" }) => {
+                if is("left") {
+                    add("right");
+                }
+            }
+            "ternary_expression" if is("condition") => {
+                add(if when { "consequence" } else { "alternative" });
+                break;
+            }
+            "if_statement" if is("condition") => {
+                add(if when { "consequence" } else { "alternative" });
+                // `if (!(o instanceof Shop s)) return;` has it in what follows.
+                if !when && child(p, "alternative").is_none() && ends(child(p, "consequence").ok_or(())?).ok_or(())? {
+                    out.extend(after(p));
+                }
+                break;
+            }
+            "while_statement" | "for_statement" | "do_statement" if is("condition") => {
+                if when && p.kind() != "do_statement" {
+                    add("body");
+                    add("update");
+                }
+                if !when {
+                    // A `break` leaves the loop without it.
+                    let mut all = vec![child(p, "body").ok_or(())?];
+                    while let Some(n) = all.pop() {
+                        if n.kind() == "break_statement" {
+                            return Err(());
+                        }
+                        all.extend(children(n));
+                    }
+                    out.extend(after(p));
+                }
+                break;
+            }
+            _ => break,
+        }
+        n = p;
+    }
+    Ok(out)
+}
+
+/// What follows a statement in its block.
+fn after(statement: Node) -> Option<std::ops::Range<usize>> {
+    let block = statement.parent().filter(|b| matches!(b.kind(), "block" | "constructor_body" | "switch_block_statement_group"))?;
+    Some(statement.end_byte()..block.end_byte())
+}
+
+/// Whether a statement never ends normally. `None` where that takes more than a look at its last part.
+fn ends(statement: Node) -> Option<bool> {
+    match statement.kind() {
+        "return_statement" | "throw_statement" | "break_statement" | "continue_statement" | "yield_statement" => Some(true),
+        "block" => children(statement).into_iter().rfind(|n| !n.kind().ends_with("comment")).map_or(Some(false), ends),
+        "expression_statement" | "local_variable_declaration" | "assert_statement" | ";" => Some(false),
+        _ => None,
+    }
+}
+
+/// Whether this can only be the name of a type: `StorageException`, and no variable of this name is in the file.
+fn like_type(s: &Source, node: Node) -> bool {
+    let name = s.text(node);
+    name.first().is_some_and(u8::is_ascii_uppercase) && name.iter().any(u8::is_ascii_lowercase) && !s.parsed.locals.iter().any(|l| &s.text[l.name.clone()] == name)
+}
+
 fn ancestors(node: Node) -> impl Iterator<Item = Node> {
     std::iter::successors(node.parent(), |n| n.parent())
 }
@@ -128,6 +220,35 @@ impl Source {
     fn members<'s>(&'s self, of: usize, name: &'s [u8]) -> impl Iterator<Item = &'s Decl> {
         let parent = self.decl(of).map_or(NONE, |d| d.0);
         self.parsed.decls.iter().filter(move |d| parent != NONE && d.parent == parent && &self.text[d.name.clone()] == name)
+    }
+
+    /// The local variable that the name at a node means. `Err` in doubt.
+    fn local(&self, node: Node) -> Result<Option<&crate::symbols::extract::Local>, ()> {
+        let (name, at) = (self.text(node), node.start_byte());
+        let all = || self.parsed.locals.iter().filter(|l| &self.text[l.name.clone()] == name);
+        let pattern = |l: &crate::symbols::extract::Local| {
+            let name = self.node(l.name.start)?;
+            matches!(name.parent()?.kind(), "instanceof_expression" | "type_pattern" | "record_pattern_component").then_some(name)
+        };
+        let (mut found, mut doubt) = (None, false);
+        for l in all() {
+            let Some(name) = pattern(l) else { continue };
+            match reach(name) {
+                Ok(reach) if reach.iter().any(|r| r.contains(&at)) => found = Some(l),
+                Ok(_) => {}
+                Err(()) => {
+                    let method = ancestors(name).find(|n| n.kind().ends_with("_body") || n.kind() == "block" && n.parent().is_some_and(|p| p.kind().ends_with("_declaration")));
+                    doubt |= at > l.name.start && method.is_none_or(|m| m.byte_range().contains(&at));
+                }
+            }
+        }
+        let other = all().filter(|l| l.scope.contains(&at) && pattern(l).is_none()).max_by_key(|l| l.scope.start);
+        match found {
+            // Around a class in the method can be a variable of this name.
+            Some(l) if other.is_none_or(|o| o.scope.start <= l.name.start) => Ok(Some(l)),
+            None if doubt => Err(()),
+            _ => Ok(other),
+        }
     }
 
     /// The classes around a node, without those whose header it is in.
@@ -189,6 +310,104 @@ impl<'a> Types<'a> {
         }
     }
 
+    pub fn is_method(&self, id: Id) -> bool {
+        self.source(id.0, id.1).is_some_and(|s| s.decl(id.2).is_some_and(|(_, d)| d.kind == Kind::Method))
+    }
+
+    /// What the name at this place can mean. Unlike `member`, it also tells several methods with as many parameters.
+    pub fn means(&self, part: usize, file: usize, start: usize) -> Means {
+        self.meaning(part, file, start).unwrap_or(Means::Unknown)
+    }
+
+    fn meaning(&self, part: usize, file: usize, start: usize) -> Option<Means> {
+        let s = self.source(part, file)?;
+        let node = s.node(start)?;
+        let parent = node.parent()?;
+        let of = match parent.kind() {
+            "method_invocation" if child(parent, "name") == Some(node) => {
+                if let Some(id) = self.call(&s, parent, DEPTH) {
+                    return Some(Means::Members(vec![id]));
+                }
+                match child(parent, "object") {
+                    Some(object) if self.elsewhere(&s, object) => return Some(Means::NoMember),
+                    Some(object) => self.type_of(&s, object, DEPTH).filter(|t| t.1 == 0)?.0,
+                    None => match self.owner(&s, parent, s.text(node), DEPTH) {
+                        Some(of) => of,
+                        // Of a class around it, or of a type that is not here, which knows nothing of this repository.
+                        None => {
+                            let given = |i: &crate::symbols::extract::Import| i.is_static && (i.wildcard || s.text[i.path.clone()].ends_with(s.text(node)));
+                            if s.parsed.imports.iter().any(given) {
+                                return None;
+                            }
+                            let named = |s: Scope| if let Scope::Named(id) = s { Some(id) } else { None };
+                            return s.scopes(node).into_iter().map(named).collect::<Option<_>>().map(Means::Of);
+                        }
+                    },
+                }
+            }
+            "method_reference" if children(parent).last() == Some(&node) => {
+                let object = parent.named_child(0).filter(|o| *o != node)?;
+                if self.elsewhere(&s, object) {
+                    return Some(Means::NoMember);
+                }
+                self.type_of(&s, object, DEPTH).filter(|t| t.1 == 0)?.0
+            }
+            // The name of an element of an annotation is a method there.
+            "element_value_pair" if child(parent, "key") == Some(node) => return None,
+            _ => {
+                let mut around = ancestors(node);
+                if node.is_error() || around.any(|n| n.is_error()) {
+                    return None;
+                }
+                let import = ancestors(node).find(|n| n.kind() == "import_declaration");
+                let last = import.is_some_and(|i| i.child(1).is_some_and(|c| c.kind() == "static") && children(i).first().is_some_and(|p| p.end_byte() == node.end_byte()));
+                let package = ancestors(node).any(|n| matches!(n.kind(), "package_declaration" | "scoped_type_identifier"));
+                return match node.kind() {
+                    _ if last => None,
+                    "type_identifier" => Some(Means::NoMember),
+                    "identifier" if import.is_some() || package => Some(Means::NoMember),
+                    "identifier" if child(parent, "field") == Some(node) => Some(self.field_of(&s, parent, DEPTH).map_or(Means::NoMethod, |id| Means::Members(vec![id]))),
+                    "identifier" => Some(self.bare(&s, node).unwrap_or(Means::NoMethod)),
+                    _ => None,
+                };
+            }
+        };
+        let arguments = child(parent, "arguments").map(|l| children(l).into_iter().filter(|n| !n.kind().ends_with("comment")).count());
+        match self.methods(of, s.text(node), arguments) {
+            Ok((found, false)) if !found.is_empty() => {
+                // The nearest types are first, and what they override is not meant.
+                let over = |i: usize, m: &Method| found[..i].iter().any(|n| n.0 != m.0 && n.2 == m.2);
+                Some(Means::Members(found.iter().enumerate().filter(|(i, m)| !over(*i, m)).map(|(_, m)| m.1).collect()))
+            }
+            _ => Some(Means::Of(vec![of])),
+        }
+    }
+
+    /// What a name without anything before it means, and no call is.
+    fn bare(&self, s: &Source, node: Node) -> Option<Means> {
+        let name = s.text(node);
+        let body = ancestors(node).find(|n| n.kind().ends_with("_body") && n.kind() != "constructor_body")?;
+        if let Some(local) = s.local(node).ok()? {
+            return body.byte_range().contains(&local.name.start).then_some(Means::NoMember);
+        }
+        for scope in s.scopes(node) {
+            let Scope::Named(id) = scope else { return None };
+            if let Some(field) = self.field(id, name, DEPTH).ok()? {
+                return Some(Means::Members(vec![field]));
+            }
+        }
+        None
+    }
+
+    /// Whether this is the name of a type that the file imports and that is not in the repository.
+    fn elsewhere(&self, s: &Source, node: Node) -> bool {
+        let name = s.text(node);
+        let import = s.parsed.imports.iter().find(|i| !i.wildcard && !i.is_static && s.text[i.path.clone()].rsplit(|b| *b == b'.').next() == Some(name));
+        let Some(import) = import.filter(|_| node.kind() == "identifier") else { return false };
+        let path: String = String::from_utf8_lossy(&s.text[import.path.clone()]).split_whitespace().collect();
+        (matches!(self.variable(s, node, DEPTH), Ok(None)) || like_type(s, node)) && !self.named(name).iter().any(|d| d.1.is_type() && format!("{}.{}", d.3, d.2.join(".")) == path)
+    }
+
     /// The members that a type has from the types above it: `addRole` of `ClientModel extends RoleContainerModel`.
     pub fn inherited(&self, of: &str, name: &str) -> Vec<Id> {
         let types: Vec<_> = declarations(self.symbols, of).into_iter().filter(|f| f.decl.kind.is_type()).collect();
@@ -206,12 +425,18 @@ impl<'a> Types<'a> {
         if asked == found {
             return Some(true);
         }
-        let owner = |id: Id| {
-            let s = self.source(id.0, id.1)?;
-            let parent = s.decl(id.2)?.1.parent;
-            s.parsed.decls.get(parent as usize).map(|d| s.id(d))
-        };
-        let (a, b) = (owner(asked)?, owner(found)?);
+        self.related_types(self.owner_of(asked)?, self.owner_of(found)?)
+    }
+
+    /// The type that has a member.
+    pub fn owner_of(&self, id: Id) -> Option<Id> {
+        let s = self.source(id.0, id.1)?;
+        let parent = s.decl(id.2)?.1.parent;
+        s.parsed.decls.get(parent as usize).map(|d| s.id(d))
+    }
+
+    /// Whether one of two types is above the other one. `None` where that is not known.
+    pub fn related_types(&self, a: Id, b: Id) -> Option<bool> {
         let (above_a, sure_a) = self.all_above(a);
         let (above_b, sure_b) = self.all_above(b);
         if above_a.contains(&b) || above_b.contains(&a) {
@@ -366,7 +591,8 @@ impl<'a> Types<'a> {
         }
         match found.len() {
             1 => Ok(found.into_iter().next()),
-            0 if !above.doubt && !above.external => Ok(None),
+            // A type that is not here could give one of this name, but then the file would not use the one that is here.
+            0 if !above.doubt => Ok(None),
             _ => Err(()),
         }
     }
@@ -390,9 +616,9 @@ impl<'a> Types<'a> {
         }
     }
 
-    /// The methods of this name in a type and above it that take this many arguments, from the nearest type on, with the
+    /// The methods of this name in a type and above it that take this many arguments, or any number without one, from the nearest type on, with the
     /// type of each and those of its parameters; and whether a type above is not here. `Err` in doubt.
-    fn methods(&self, id: Id, name: &[u8], arguments: usize) -> Result<(Vec<Method>, bool), ()> {
+    fn methods(&self, id: Id, name: &[u8], arguments: Option<usize>) -> Result<(Vec<Method>, bool), ()> {
         let mut found = Vec::new();
         let (mut all, mut at, mut external) = (vec![id], 0, false);
         while let Some(t) = all.get(at).copied() {
@@ -403,13 +629,8 @@ impl<'a> Types<'a> {
                 // An annotation has `int size();`.
                 let given = parameters(node);
                 let spread = given.last().is_some_and(|p| p.kind() == "spread_parameter");
-                if given.len() == arguments || (spread && arguments + 1 >= given.len()) {
-                    // Without what is generic: `List<T>` and `List<String>`.
-                    let kind = |p: &Node| {
-                        let text = parameter_type(*p).map_or(&b""[..], |t| s.text(t));
-                        let end = text.iter().position(|b| *b == b'<').unwrap_or(text.len());
-                        text[..end].rsplit(|b| *b == b'.').next().unwrap_or_default().trim_ascii().to_vec()
-                    };
+                if arguments.is_none_or(|n| given.len() == n || (spread && n + 1 >= given.len())) {
+                    let kind = |p: &Node| self.erased(&s, *p);
                     found.push((t, s.id(d), given.iter().map(kind).collect()));
                 }
             }
@@ -419,7 +640,7 @@ impl<'a> Types<'a> {
             if own == Some(Kind::Enum) && added.contains(&name) {
                 return Err(());
             }
-            if own == Some(Kind::Record) && arguments == 0 && !found.iter().any(|f: &Method| f.0 == t) {
+            if own == Some(Kind::Record) && arguments.is_none_or(|n| n == 0) && !found.iter().any(|f: &Method| f.0 == t) {
                 found.extend(s.members(t.2, name).find(|d| d.kind == Kind::Field).map(|d| (t, s.id(d), vec![])));
             }
             let above = self.above(t, DEPTH);
@@ -436,9 +657,41 @@ impl<'a> Types<'a> {
         Ok((found, external))
     }
 
+    /// The type of a parameter in a form that is equal for equal types, without what is generic: `List<T>` and `List<String>`.
+    fn erased(&self, s: &Source, parameter: Node) -> Vec<u8> {
+        // `String...` is `String[]`.
+        let mut dims = usize::from(parameter.kind() == "spread_parameter");
+        let Some(mut node) = parameter_type(parameter) else { return vec![] };
+        dims += child(parameter, "dimensions").map_or(0, |d| s.text(d).iter().filter(|b| **b == b'[').count());
+        loop {
+            node = match node.kind() {
+                "array_type" => {
+                    dims += child(node, "dimensions").map_or(0, |d| s.text(d).iter().filter(|b| **b == b'[').count());
+                    child(node, "element").unwrap_or(node)
+                }
+                "generic_type" | "annotated_type" => match children(node).into_iter().find(|n| matches!(n.kind(), "type_identifier" | "scoped_type_identifier")) {
+                    Some(of) => of,
+                    None => break,
+                },
+                _ => break,
+            };
+        }
+        let text: Vec<u8> = s.text(node).iter().filter(|b| !b.is_ascii_whitespace()).copied().collect();
+        let mut out = match self.type_named(s, node, DEPTH).filter(|_| node.kind().ends_with("type_identifier")) {
+            Some(id) => format!("{id:?}").into_bytes(),
+            // The name with its package, as far as the file says it.
+            None => {
+                let import = s.parsed.imports.iter().find(|i| !i.wildcard && !i.is_static && s.text[i.path.clone()].rsplit(|b| *b == b'.').next() == Some(&text[..]));
+                import.map_or(text, |i| s.text[i.path.clone()].iter().filter(|b| !b.is_ascii_whitespace()).copied().collect())
+            }
+        };
+        out.extend(b"[]".repeat(dims));
+        out
+    }
+
     /// The method that a call with this many arguments means. `Err` in doubt.
     fn method(&self, id: Id, name: &[u8], arguments: usize) -> Result<Option<Id>, ()> {
-        let (found, external) = self.methods(id, name, arguments)?;
+        let (found, external) = self.methods(id, name, Some(arguments))?;
         let Some((of, first, parameters)) = found.first().cloned() else {
             return if external { Err(()) } else { Ok(None) };
         };
@@ -492,7 +745,7 @@ impl<'a> Types<'a> {
         };
         // Several can take it, when they agree.
         let mut found = None;
-        for (_, id, _) in self.methods(of, name, all.len()).ok()?.0 {
+        for (_, id, _) in self.methods(of, name, Some(all.len())).ok()?.0 {
             let s = self.source(id.0, id.1)?;
             let node = s.node(id.2)?.parent()?;
             let t = interface(&s, parameter_type(*parameters(node).get(at)?)?)?;
@@ -573,8 +826,8 @@ impl<'a> Types<'a> {
     }
 
     fn variable(&self, s: &Source, node: Node, depth: usize) -> Result<Option<Type>, ()> {
-        let (name, at) = (s.text(node), node.start_byte());
-        let local = s.parsed.locals.iter().filter(|l| l.scope.contains(&at) && &s.text[l.name.clone()] == name).max_by_key(|l| l.scope.start);
+        let name = s.text(node);
+        let local = s.local(node)?;
         // The classes between a variable and its use can have a field of this name.
         let limit = local.map(|l| l.name.start);
         let mut n = node;
@@ -629,6 +882,7 @@ impl<'a> Types<'a> {
                 Ok(Some(t)) => Some(t),
                 // `Shop.open()`
                 Ok(None) => self.type_named(s, node, depth).map(|t| Type(t, 0)),
+                Err(()) if like_type(s, node) => self.type_named(s, node, depth).map(|t| Type(t, 0)),
                 Err(()) => None,
             },
             "this" => match s.scopes(node).into_iter().next()? {
