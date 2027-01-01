@@ -8,6 +8,7 @@ use std::ffi::OsString;
 use std::io::{ErrorKind, Write};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use lexopt::Arg::{Long, Short, Value};
 use rayon::prelude::*;
@@ -24,6 +25,8 @@ use crate::symbols::languages::{self, Imports, LANGUAGES};
 use crate::symbols::table::{self, Around, BODY, Kind, LEFT_OUT, NONE, PRIVATE, RefKind, WILDCARD};
 use crate::symbols::packages::{Naming, Package, Packages};
 use crate::symbols::Symbols;
+
+mod receiver;
 
 pub const OUTLINE_HELP: &str = "\
 Usage: outline [--full] FILE[:LINE,...]...
@@ -76,8 +79,9 @@ Each NAME has its own answer. Existing paths after the first name limit all answ
 For one NAME, the other lines that have the word follow: macro, code (such as local variables), not parsed, string,
 comment, text. So the answer has each line that rg -w NAME finds, and says so. With -k, the first line also counts
 the uses of other kinds.
-Names are matched, not types: another declaration of the same name has its uses here too. For org.acme.Shop or
-Shop.open, the answer is for the last part of the name, and says how many other declarations have it.
+Names are matched, so another declaration of the same name has its uses here too. When several have it, they are listed,
+and [2] at a use is the number of its own. In Java, Shop.open leaves out the uses of open that are surely of another type,
+and says how many. Else Shop.open is the same as open.
 ";
 pub const PACKAGE_HELP: &str = "\
 Usage: package [-t LANGUAGE] [NAME [DIR]]
@@ -458,7 +462,7 @@ struct Place {
     path: Vec<u8>,
     language: usize,
     text: Vec<u8>,
-    parsed: Parsed,
+    parsed: Arc<Parsed>,
     name: Range<usize>,
     kind: Option<RefKind>,
 }
@@ -542,7 +546,7 @@ fn target(cx: &Context, arg: &str) -> Answer<(Repository, Target)> {
     })?;
     let repo = Repository::around(cx, path.parent().unwrap_or(&path));
     let path = path.strip_prefix(&repo.root).map(path_bytes).unwrap_or_default();
-    Ok((repo, Target::Place(Box::new(Place { path, language, text, parsed, name, kind }))))
+    Ok((repo, Target::Place(Box::new(Place { path, language, text, parsed: Arc::new(parsed), name, kind }))))
 }
 
 /// The local variable that a place names, as a line to print.
@@ -1220,9 +1224,15 @@ impl LeftOut {
 }
 
 /// What the answer for the last part of the qualified name `asked` has, before the answer itself.
-fn by_last(asked: &str, last: &str, (same, all): (usize, usize)) -> String {
+fn by_last(asked: &str, last: &str, (same, all): (usize, usize), (unrelated, above): (usize, bool)) -> String {
+    if unrelated > 0 {
+        let calls = if unrelated == 1 { "1 use" } else { &format!("{unrelated} uses") };
+        let asked = if above { &format!("{asked}, which a type above declares") } else { asked };
+        return format!("{asked}: {calls} of {last} left out, of types that are neither above nor below it (refs {last} has them); where the type is not known, the use is here");
+    }
     let head = format!("{asked}: these are the uses of the name {last}");
     match all.saturating_sub(same) {
+        _ if above => format!("{head}; a type above declares {asked}"),
         _ if same == 0 => format!("{head}; no declaration here is {asked}"),
         0 => head,
         1 => format!("{head}, which 1 other declaration has too"),
@@ -1232,7 +1242,7 @@ fn by_last(asked: &str, last: &str, (same, all): (usize, usize)) -> String {
 
 /// `asked` is the qualified name, when the name is only its last part.
 fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Names, Option<String>), files: &Files, wanted: &[RefKind], no_tests: bool) -> Answer<i32> {
-    let (symbols, (hits, used, (declared, unfit, prototypes, listed, numbered), hidden, left, known)) = repo.ask(cx, io, |symbols| {
+    let (symbols, (hits, used, (declared, unfit, prototypes, listed, numbered, (unrelated, above)), hidden, left, known)) = repo.ask(cx, io, |symbols| {
         // The references by the names `found` in one table.
         // `[Old]` in C# is a use of `OldAttribute`.
         let short = match &wanted_names {
@@ -1363,7 +1373,26 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
             }
         }
         sort(symbols, &mut hits);
-        let numbered = if !listed.is_empty() && hits.len() <= MAX_NUMBERED { number(symbols, &listed, &mut hits) } else { 0 };
+        let types = receiver::Types::new(symbols);
+        // `RealmProvider.getRealm` leaves out the calls that are surely of another type.
+        let (mut unrelated, mut above) = (0, false);
+        if let (Names::One(_), Some(asked)) = (&wanted_names, &asked)
+            && hits.len() <= MAX_NUMBERED
+        {
+            let mut ids: Vec<receiver::Id> = declarations(symbols, asked).iter().map(|f| (f.part, f.file, f.decl.name_start)).collect();
+            if ids.is_empty() && let [of @ .., last] = &parts(asked)[..] {
+                ids = types.inherited(&of.join("."), last);
+                above = !ids.is_empty();
+            }
+            if !ids.is_empty() && ids.len() < declared + unfit {
+                let other = |h: &Hit| (h.label.starts_with("call") || h.label.starts_with("other")) && types.member(h.part, h.file, h.offset).is_some_and(|id| ids.iter().all(|a| types.related(*a, id) == Some(false)));
+                let keep: Vec<bool> = hits.par_iter().map(|h| !other(h)).collect();
+                unrelated = keep.iter().filter(|k| !**k).count();
+                let mut keep = keep.into_iter();
+                hits.retain(|_| keep.next() == Some(true));
+            }
+        }
+        let numbered = if !listed.is_empty() && hits.len() <= MAX_NUMBERED { number(symbols, &types, &listed, &mut hits) } else { 0 };
         let known = match &wanted_names {
             Names::One(name) if files.package.is_none() && files.language.is_none() => known(symbols, &tables, name),
             _ => None,
@@ -1387,14 +1416,14 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
         } else {
             0
         };
-        (hits, used, (declared, unfit, prototypes, listed, numbered), hidden, left, known)
+        (hits, used, (declared, unfit, prototypes, listed, numbered, (unrelated, above)), hidden, left, known)
     })?;
     if let (Names::One(last), Some(asked)) = (&wanted_names, &asked) {
         let same = declarations(&symbols, asked).len();
         if same == 0 && declared == 0 && languages::is_source(asked.as_bytes()) {
             return Err(format!("{asked} looks like a file, and no declaration has this name; give a NAME or FILE:LINE:COL"));
         }
-        io.out.line(by_last(asked, last, (same, declared + unfit)).as_bytes());
+        io.out.line(by_last(asked, last, (same, declared + unfit), (unrelated, above)).as_bytes());
     }
     let what = match &wanted_names {
         Names::One(name) => name,
@@ -1473,7 +1502,7 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
 /// import of the name or of its module, by the type before it as in `Shop.open`, or by the scopes around a name without
 /// anything before it. In doubt there is no number.
 /// Returns how many have one.
-fn number(symbols: &Symbols, listed: &[Hit], hits: &mut [Hit]) -> usize {
+fn number(symbols: &Symbols, types: &receiver::Types, listed: &[Hit], hits: &mut [Hit]) -> usize {
     let files: Vec<&mut [Hit]> = hits.chunk_by_mut(|a, b| (a.part, a.file) == (b.part, b.file)).collect();
     // Whether the type around a declaration can inherit another one of this name.
     let heirs: Vec<bool> = listed.par_iter().map_init(Extractor::default, |extractor, h| {
@@ -1486,7 +1515,11 @@ fn number(symbols: &Symbols, listed: &[Hit], hits: &mut [Hit]) -> usize {
         let part = &symbols.parts[hits[0].part];
         let (path, text) = (part.path(hits[0].file), part.text(hits[0].file).to_vec());
         let Some(language) = languages::of(&path, &text) else { return 0 };
-        let Some(parsed) = extractor.parse(language, &text) else { return 0 };
+        let java = LANGUAGES[language].name == "java";
+        // A name of a type needs no more than the imports.
+        let member = |h: &Hit| java && (h.label.starts_with("call") || h.label.starts_with("other"));
+        let read = if hits.iter().any(member) { types.parsed(hits[0].part, hits[0].file) } else { extractor.parse(language, &text).map(Arc::new) };
+        let Some(parsed) = read else { return 0 };
         // Only few files need it, and it costs as much as all the rest.
         let mut tree: Option<Option<tree_sitter::Tree>> = None;
         let mut place = Place { path, language, text, parsed, name: 0..0, kind: None };
@@ -1499,6 +1532,31 @@ fn number(symbols: &Symbols, listed: &[Hit], hits: &mut [Hit]) -> usize {
             let (mut all, contradicted) = candidates(symbols, &place, &bound);
             let same = |f: &Found, h: &Hit| (h.part, h.file, h.offset) == (f.part, f.file, f.decl.name_start);
             all.retain(|c| listed.iter().any(|h| same(&c.1, h)));
+            let mut give = |i: usize, hit: &mut Hit| {
+                let end = hit.label.find(' ').unwrap_or(hit.label.len());
+                hit.label.insert_str(end, &format!(" [{}]", i + 1));
+                count += 1;
+            };
+            if member(hit)
+                && let Some(id) = types.member(hit.part, hit.file, hit.offset)
+            {
+                if let Some(i) = listed.iter().position(|h| (h.part, h.file, h.offset) == id) {
+                    give(i, hit);
+                }
+                continue;
+            }
+            // The name of a field or of a parameter, and not what the scopes around it mean by the name.
+            if place.kind != Some(RefKind::Call) && (is_key(&place) || (is_short(&place) && is_taken(&place, tree.get_or_insert_with(|| extractor.tree(language, &place.text)).as_ref()))) {
+                let tree = tree.get_or_insert_with(|| extractor.tree(language, &place.text));
+                let of = tree.as_ref().and_then(|t| structure(&place, t));
+                let mut fields = all.iter().filter(|c| c.0 <= 3 && c.1.decl.kind == Kind::Field && c.1.chain.iter().rev().nth(1) == of.as_ref());
+                if let (Some((_, f)), None) = (fields.next(), fields.next())
+                    && let Some(i) = listed.iter().position(|h| same(f, h))
+                {
+                    give(i, hit);
+                }
+                continue;
+            }
             let named: Vec<&Found> = all.iter().map(|c| &c.1).filter(|f| bound.iter().any(|b| b.names(symbols, &place, f))).collect();
             let before = place.text[..place.name.start].trim_ascii_end();
             // `->` is a member in C, and the start of a body elsewhere.
@@ -1535,13 +1593,61 @@ fn number(symbols: &Symbols, listed: &[Hit], hits: &mut [Hit]) -> usize {
             if !alone && named.is_empty() && overloads(language) && heirs[i] {
                 continue;
             }
-            let end = hit.label.find(' ').unwrap_or(hit.label.len());
-            hit.label.insert_str(end, &format!(" [{}]", i + 1));
-            count += 1;
+            give(i, hit);
         }
         count
     };
     files.into_par_iter().map_init(Extractor::default, one).sum()
+}
+
+/// Whether a name stands before its value: `Info { exact: None }`, `draw(width=1)`, and `new Info { Exact = 1 }`; or is
+/// the short form of it, as `Info { exact }`.
+fn is_key(place: &Place) -> bool {
+    let (before, after) = (place.text[..place.name.start].trim_ascii_end(), place.text[place.name.end..].trim_ascii_start());
+    let language = LANGUAGES[place.language].name;
+    let first = [&b"("[..], b",", b"{"].iter().any(|b| before.ends_with(b));
+    let colon = after.starts_with(b":") && !after.starts_with(b"::");
+    let equal = after.starts_with(b"=") && !after.starts_with(b"==") && !after.starts_with(b"=>");
+    match language {
+        // With a comment or an attribute before it too.
+        "rust" => colon || (first && !before.ends_with(b"(") && (after.starts_with(b",") || after.starts_with(b"}"))),
+        "python" | "kotlin" => first && equal,
+        "csharp" => first && (colon || equal),
+        // `{ name }` is a use of the name, but for `let { name } = …`, which `is_taken` knows.
+        "javascript" | "typescript" | "tsx" => first && colon && !before.ends_with(b"("),
+        // A key of a map in Go looks the same.
+        "go" | "c" | "cpp" => (first && colon && !before.ends_with(b"(")) || (language != "go" && before.ends_with(b".") && equal),
+        _ => false,
+    }
+}
+
+/// `{ name }` or `{ a, name }` in JavaScript.
+fn is_short(place: &Place) -> bool {
+    let (before, after) = (place.text[..place.name.start].trim_ascii_end(), place.text[place.name.end..].trim_ascii_start());
+    LANGUAGES[place.language].naming == Naming::Npm && (before.ends_with(b"{") || before.ends_with(b",")) && [&b","[..], b"}", b"="].iter().any(|a| after.starts_with(a))
+}
+
+/// Whether the short form takes a field out of an object.
+fn is_taken(place: &Place, tree: Option<&tree_sitter::Tree>) -> bool {
+    let node = tree.and_then(|t| t.root_node().descendant_for_byte_range(place.name.start, place.name.end));
+    node.is_none_or(|n| n.kind() == "shorthand_property_identifier_pattern")
+}
+
+/// The type whose field a key names: `Info` in `Info { exact: None }` of Rust and in `Info{Exact: 1}` of Go.
+fn structure(place: &Place, tree: &tree_sitter::Tree) -> Option<String> {
+    let mut node = tree.root_node().descendant_for_byte_range(place.name.start, place.name.end)?;
+    // Up to the braces around it.
+    while !matches!(node.kind(), "field_initializer_list" | "struct_pattern" | "literal_value") {
+        if node.child_by_field_name("value").is_some_and(|v| v.start_byte() <= place.name.start && place.name.end <= v.end_byte()) {
+            return None;
+        }
+        node = node.parent()?;
+    }
+    let of = if node.kind() == "struct_pattern" { node } else { node.parent()? };
+    let named = of.child_by_field_name(if of.kind() == "struct_expression" { "name" } else { "type" })?;
+    let text = place.text[named.byte_range()].split(|b| *b == b'<' || *b == b'[').next()?;
+    let last = text.rsplit(|b| matches!(b, b':' | b'.')).next()?.trim_ascii();
+    (!last.is_empty() && last != b"Self").then(|| show_bytes(last))
 }
 
 /// Whether a name without anything before it can be a member of a type around it.
