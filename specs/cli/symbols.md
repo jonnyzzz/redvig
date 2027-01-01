@@ -176,6 +176,10 @@ method, function, or field is not. The first line says how many were left out.
   declarations of variables, fields, methods, and supertypes, and for a parameter of a lambda from the method that takes the
   lambda. A call has as many arguments as the method has parameters.
 
+The variable of `o instanceof Shop s` and of `case Shop s` is known only where Java has it: in the branch for which the test
+holds, and after `if (!(o instanceof Shop s)) return;`. Two methods are one, overridden, only when their parameters have the
+same types, with their packages; `String...` is `String[]`.
+
 There is none where the type is a parameter of a generic, where two methods have as many parameters, where a supertype is not in
 the repository and could have the method too, and for what the compiler adds to an enum.
 
