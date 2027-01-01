@@ -82,13 +82,14 @@
             <li><span>UserCache</span><code>UserCache.java:30</code></li>
             <li><span>UserStorageManager</span><code>UserStorageManager.java:97</code></li>
           </ol>
-          <figcaption>Three of the implementations. The real answer has all of them, also the indirect ones, with full paths and source lines.</figcaption>
+          <figcaption>Three of the implementations. The real answer also has the indirect ones, with full paths and source lines.</figcaption>
         </figure>
         </div>
       </div>
-      <p class="ide-status">For {{ delimit hugo.Data.languages.symbols ", " ", and " }}. redvig reads the syntax and does not compile the code: when several declarations share a name, it says so. In Java, it also follows the types of variables, fields, and methods. In C and C++, a use inside a macro definition is listed as text and marked <code>macro</code>. A declaration that a macro makes is not found.</p>
+      <p class="ide-status">For {{ delimit hugo.Data.languages.symbols ", " ", and " }}. redvig reads the syntax and does not compile the code: when several declarations share a name, it says so, and marks the uses whose declaration the code shows. In Java, it also follows the types of variables, fields, and methods. In C and C++, a use inside a macro definition is listed as text and marked <code>macro</code>. A declaration that a macro makes is not found.</p>
       <div class="workflow-grid answers">
-        <article><h3>It says when it is complete</h3><p>For most names, the first line of <code>refs</code> says whether a text search finds more. Comments, strings, and macros that have the word are listed or counted too. So the agent need not repeat the search.</p></article>
+        <article><h3>It says what text search would add</h3><p>For most names, the first line of <code>refs</code> says whether a text search finds more. Comments, strings, and macros that have the word are listed or counted too. So the agent need not repeat the search.</p></article>
+        <article><h3>Which one is meant</h3><p>When up to eight declarations share a name, <code>refs</code> numbers them, and a use has the number of its own where the code shows it. Kubernetes has four called <code>NewPod</code>, and each of the 145 uses says which one it means.</p></article>
         <article><h3>Only what you asked for</h3><p>Limit an answer to a directory, a package, or a language. Or ask only for calls or implementations, or leave out the tests: then the first line also counts what it left out.</p></article>
         <article><h3>Several questions at once</h3><p><code>refs</code> and <code>def</code> take several names in one call, and <code>outline</code> takes several files. That saves the agent a step for each of them.</p></article>
       </div>
@@ -169,7 +170,7 @@
     <section class="workflows wrap" id="search" aria-labelledby="search-title">
       <h2 id="search-title">What your agent gets today.</h2>
       <div class="workflow-grid">
-        <article><h3>Commands it already knows</h3><p>Fast text and file search with <code>rg</code>, <code>grep</code>, <code>find</code>, <code>ls</code>, <code>cat</code>, <code>head</code>, <code>tail</code>, <code>sed</code>, and <code>wc</code>, in the shell that your agent already uses. None of them changes your files.</p></article>
+        <article><h3>Commands it already knows</h3><p>Fast text and file search with <code>rg</code>, <code>grep</code>, and <code>find</code>, and also <code>ls</code>, <code>cat</code>, <code>head</code>, <code>tail</code>, <code>sed</code>, and <code>wc</code>, in the shell that your agent already uses. None of them changes your files.</p></article>
         <article><h3>Answers that follow your edits</h3><p>Before every answer, redvig checks which files have changed, and reads only those again. New files count too, before you add them to Git. <a href="{{ "search/" | relURL }}#correct">Two rare gaps</a> are left.</p></article>
         <article><h3>Command line and MCP</h3><p><code>rg</code> and the commands for code are MCP tools too, with the same answers as in a shell. So redvig works with any agent that can use one of the two, and with any model.</p></article>
         <article><h3>It runs on your machine</h3><p>One program and a memory-mapped index in your home directory. There is no server to keep running, no account, and no upload of your code.</p></article>

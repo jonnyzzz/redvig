@@ -8,7 +8,8 @@
       <div>
         <h2 id="symbols-title">Syntax and text, today.</h2>
         <p>The commands <code>def</code>, <code>refs</code>, <code>symbols</code>, <code>outline</code>, <code>package</code>, and <code>code</code> work in these languages.</p>
-        <p>redvig reads the syntax and the imports. It does not run a compiler: when two declarations share a name, it shows both and says so.</p>
+        <p>redvig reads the syntax and the imports. It does not run a compiler. When up to eight declarations share a name, <code>refs</code> numbers them, and a use has the number of its own where the code shows it. Otherwise it says that the syntax does not tell.</p>
+        <p>In Java it also follows types: <code>refs Type.name</code> has the uses that are surely of that type first, then those that can be.</p>
       </div>
       <ul class="languages">
         {{- range $l.symbols }}

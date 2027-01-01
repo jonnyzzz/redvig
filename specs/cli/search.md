@@ -1,8 +1,8 @@
 # Search and viewing commands
 
 An agent in a large repository spends most of its calls on finding and reading code. redvig gives it the
-commands it already knows, answered from an index: `rg`, `grep`, `find`, `ls`, `cat`, `head`, `tail`,
-`sed`, `wc`, and `index`.
+commands it already knows. `rg`, `grep`, and `find` are answered from an index, which `index` shows. `ls`, `cat`, `head`,
+`tail`, `sed`, and `wc` read the directory or the file itself.
 
 ## Rules
 
