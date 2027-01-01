@@ -70,6 +70,15 @@ cmd/genman/gen_kube_man.go:88: call in main (41-118): scheduler := schapp.NewSch
 cmd/kube-scheduler/scheduler.go:30: call in main (29-33): command := app.NewSchedulerCommand()
 ```
 
+More of what it does:
+
+- **Which one is meant.** When up to eight declarations share a name, `refs` numbers them, and a use has the number of its own where the code shows it. Kubernetes has four called `NewPod`, and each of the 145 uses says which one it means.
+- **Only what you asked for.** Limit an answer to a directory, a package (`-p`), a language (`-t`), or files (`-g`), or leave out the tests with `refs --no-tests`. `refs` and `def` take several names in one call, and `outline` several files.
+- **Commands that your agent knows.** `redvig grep` and `redvig find` use the index too. `ls`, `cat`, `head`, `tail`, `sed -n`, and `wc` are there as well: they read the file itself, and change none.
+- **Fast worktrees.** A new Git worktree takes over the matching parts of an index of the same repository.
+- **Command line and MCP.** `redvig mcp` has `rg`, `refs`, `def`, `symbols`, `outline`, `package`, `code`, and `ide` as tools, with the same answers as in a shell, up to 60,000 bytes each.
+- **Signed updates.** `redvig mcp` installs new releases itself, and only with our signature.
+
 ## What we measured
 
 Finding a name in the whole repository, with the index built and the files in memory. The first two times are for the same text search. `redvig refs` also says what each use is, and which function it is in:
@@ -99,7 +108,7 @@ Medians on a Mac with redvig 0.14.1 and ripgrep 16.0.0. The picture at the top s
 
 ## Limits
 
-- In Java, `redvig refs Type.name` looks at types: the uses that are surely of that type come first, then those that can be, then those whose type redvig does not know. In the other languages redvig matches names: another declaration of the same name has its uses in the answer too. A compiler or an IDE knows all types.
+- In Java, `redvig refs Type.name` looks at types: the uses that are surely of that type come first, then those that can be, then those whose type redvig does not know. In the other languages redvig matches names: the answer has the uses of each declaration of that name, with its number only where the code shows it. A compiler or an IDE knows all types.
 - Source files over 2 MB are only in the text search.
 - In a small repository `grep` does the job without an index.
 - Building the index takes time once: with redvig 0.9.1 on 6 cores in Docker, the first `refs` took 4 s in Keycloak and 65 s in Linux.

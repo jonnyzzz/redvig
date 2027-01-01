@@ -132,6 +132,7 @@ pre { margin: 0; padding: 12px 14px; border-radius: 5px; background: var(--soft)
 .section-lede { max-width: 640px; margin-top: 16px; color: var(--muted); font-size: 18px; }
 .ide { padding-top: 32px; }
 .ide .workflow-grid { margin-top: 48px; }
+@media (min-width: 641px) { .workflow-grid.answers { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .ide-layout { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start; gap: clamp(28px, 4vw, 60px); margin-top: 28px; }
 .commands, .measured { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: clamp(28px, 5vw, 72px); padding-block: 40px; border-top: 1px solid var(--line); }
 .commands h2, .measured h2 { font-size: clamp(30px, 3.4vw, 48px); letter-spacing: -.02em; line-height: 1.08; }

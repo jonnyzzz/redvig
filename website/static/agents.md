@@ -1,12 +1,12 @@
 # redvig for AI agents
 
-redvig is a command-line tool that answers questions about the code of a Git repository from an index. It knows declarations and their uses, not only text. It needs no IDE, no MCP configuration, and no account.
+redvig is a command-line tool that answers questions about the code of a Git repository from an index. It knows declarations and their uses, not only text. It needs no IDE, no MCP setup, and no account.
 
 **It helps** in a large repository, when you ask who calls or implements something, where a name is declared, or where a text occurs.
 
 **Use something else** when:
 
-- the repository is small: `grep` does the job without an index;
+- the repository is small: `grep` does the job;
 - you know the file: read it;
 - a C macro makes the declaration, as `SYSCALL_DEFINE3(read, ...)` does: `def` does not find it, so search the text;
 - you need the exact overload: ask an IDE.
@@ -48,7 +48,7 @@ Look further when:
 
 - the first line does not say that, as for very common names and with `-t` or `-p`;
 - the last line says `28 more`, with the `rg` command that shows them;
-- the first line says that several declarations have the name: uses of all of them are listed. In Java, ask `refs Type.name`; else compare the paths;
+- the first line says that several declarations have the name: all their uses are listed, and `call [2]` is one of declaration [2]. Without a number, ask `refs Type.name` in Java; else compare the paths;
 - you used `-k call` and the function can be passed as a value: `.sendmsg = tcp_sendmsg` is a use, but no call. `refs` without `-k` shows it;
 - lines are marked `macro` or `not parsed`: they can be uses.
 
@@ -84,6 +84,6 @@ It installs into `~/.redvig` without administrator rights, and adds a link or a 
 ## If something fails
 
 - `command not found`: use the full path.
-- A missing program, such as `curl` or `tar`: install it, and run the installer again.
+- `curl` or `tar` is missing: install it, then try again.
 - macOS on Intel has no build.
-- Anything else: https://github.com/jonnyzzz/redvig/issues
+- Else: https://github.com/jonnyzzz/redvig/issues
