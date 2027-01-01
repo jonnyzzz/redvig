@@ -55,6 +55,7 @@
         <dl class="command-list">
           <div><dt><code>refs</code></dt><dd><strong>Who uses this?</strong> Calls, types, imports, and other uses of a name, each with the function around it.</dd></div>
           <div><dt><code>refs -k call</code></dt><dd><strong>Who calls it?</strong> Only the calls. Add <code>--no-tests</code> to leave out the tests.</dd></div>
+          <div><dt><code>refs Type.name</code></dt><dd><strong>Who uses the method of this type?</strong> In Java. 38 declarations in Keycloak are called <code>findById</code>, with 416 uses. <code>refs PolicyStore.findById</code> puts the 28 that are surely meant first, then 21 that can be.</dd></div>
           <div><dt><code>refs -k inherit</code></dt><dd><strong>What implements or extends it?</strong> At all levels, also through a class between them.</dd></div>
           <div><dt><code>def</code></dt><dd><strong>Where is it declared?</strong> Ask with a name, or with a place in a file: then the imports there decide what comes first.</dd></div>
           <div><dt><code>symbols</code></dt><dd><strong>What is it called?</strong> Declarations by a regex, a glob, or the beginnings of words: <code>--camel UsProv</code> finds <code>UserProvider</code>.</dd></div>
@@ -85,7 +86,7 @@
         </figure>
         </div>
       </div>
-      <p class="ide-status">For {{ delimit hugo.Data.languages.symbols ", " ", and " }}. redvig reads the syntax, not the types: when several declarations share a name, it says so. In C and C++, a use inside a macro definition is listed as text and marked <code>macro</code>. A declaration that a macro makes is not found.</p>
+      <p class="ide-status">For {{ delimit hugo.Data.languages.symbols ", " ", and " }}. redvig reads the syntax and does not compile the code: when several declarations share a name, it says so. In Java, it also follows the types of variables, fields, and methods. In C and C++, a use inside a macro definition is listed as text and marked <code>macro</code>. A declaration that a macro makes is not found.</p>
       <div class="workflow-grid answers">
         <article><h3>It says when it is complete</h3><p>For most names, the first line of <code>refs</code> says whether a text search finds more. Comments, strings, and macros that have the word are listed or counted too. So the agent need not repeat the search.</p></article>
         <article><h3>Only what you asked for</h3><p>Limit an answer to a directory, a package, or a language. Or ask only for calls or implementations, or leave out the tests: then the first line also counts what it left out.</p></article>

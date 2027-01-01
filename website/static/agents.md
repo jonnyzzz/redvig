@@ -9,7 +9,7 @@ redvig is a command-line tool that answers questions about the code of a Git rep
 - the repository is small: `grep` does the job without an index;
 - you know the file: read it;
 - a C macro makes the declaration, as `SYSCALL_DEFINE3(read, ...)` does: `def` does not find it, so search the text;
-- you need the exact overload or type: redvig matches names. A compiler or an IDE knows types.
+- you need the exact overload: ask an IDE.
 
 ## Which command
 
@@ -19,6 +19,7 @@ Run it inside the repository. These commands only read your files.
 |---|---|
 | Who uses it? | `redvig refs NAME [DIR...]` |
 | Who calls it? | `redvig refs -k call NAME` |
+| Who uses it on this type? (Java) | `redvig refs Type.name` |
 | What implements or extends it, at all levels? | `redvig refs -k inherit NAME` |
 | Where is it declared? | `redvig def NAME`, `redvig def Type.member` |
 | What does the name at this place mean? | `redvig def FILE:LINE:COL` |
@@ -47,7 +48,7 @@ Look further when:
 
 - the first line does not say that, as for very common names and with `-t` or `-p`;
 - the last line says `28 more`, with the `rg` command that shows them;
-- the first line says that several declarations have the name: uses of all of them are listed. The paths and source lines help to tell them apart;
+- the first line says that several declarations have the name: uses of all of them are listed. In Java, ask `refs Type.name`; else compare the paths;
 - you used `-k call` and the function can be passed as a value: `.sendmsg = tcp_sendmsg` is a use, but no call. `refs` without `-k` shows it;
 - lines are marked `macro` or `not parsed`: they can be uses.
 
@@ -69,7 +70,7 @@ It installs into `~/.redvig` without administrator rights, and adds a link or a 
 
 - `refs`, `def`, `symbols`, `outline`, and `code` know Java, Kotlin, C, C++, C#, Go, Python, JavaScript, TypeScript, and Rust. `rg` works in every language, and in source files over 2 MB.
 - Files in `.gitignore` are skipped. `rg --no-ignore` searches them.
-- `refs UserProvider.addUser` lists the uses of the name `addUser`. `def` looks at the type too, but not at supertypes.
+- `refs Type.name` sorts the uses in Java (0.17+): surely that type, maybe, not known. Elsewhere it is `refs name`.
 
 ## Optional: MCP and JetBrains IDEs
 
