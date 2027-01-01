@@ -80,8 +80,9 @@ For one NAME, the other lines that have the word follow: macro, code (such as lo
 comment, text. So the answer has each line that rg -w NAME finds, and says so. With -k, the first line also counts
 the uses of other kinds.
 Names are matched, so another declaration of the same name has its uses here too. When several have it, they are listed,
-and [2] at a use is the number of its own. In Java, Shop.open leaves out the uses of open that are surely of another type,
-and says how many. Else Shop.open is the same as open.
+and [2] at a use is the number of its own. In Java, Shop.open has first the uses that are surely of Shop, then those of a
+type above or below it, then those whose type is not known. It leaves out the uses of open that are surely of another
+type, and says how many. Else Shop.open is the same as open.
 ";
 pub const PACKAGE_HELP: &str = "\
 Usage: package [-t LANGUAGE] [NAME [DIR]]
@@ -108,6 +109,8 @@ const MAX_KNOWN: usize = 5000;
 const MAX_REST: usize = 60;
 /// With more uses than this, `refs` does not look for the declaration of each.
 const MAX_NUMBERED: usize = 5000;
+/// With more uses of its name than this, `refs Type.name` does not look for the type of each.
+const MAX_TYPED: usize = 20_000;
 /// With more declarations of a name than this, `refs` only counts them.
 const MAX_DECLARED: usize = 8;
 
@@ -1223,12 +1226,23 @@ impl LeftOut {
     }
 }
 
+/// What a use of `name` has to do with the `Type.name` that was asked for.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Fit {
+    Sure,
+    /// Of a type above or below: at run time it can be the same method.
+    Related,
+    Unknown,
+    /// Of another type.
+    Other,
+}
+
 /// What the answer for the last part of the qualified name `asked` has, before the answer itself.
 fn by_last(asked: &str, last: &str, (same, all): (usize, usize), (unrelated, above): (usize, bool)) -> String {
     if unrelated > 0 {
         let calls = if unrelated == 1 { "1 use" } else { &format!("{unrelated} uses") };
         let asked = if above { &format!("{asked}, which a type above declares") } else { asked };
-        return format!("{asked}: {calls} of {last} left out, of types that are neither above nor below it (refs {last} has them); where the type is not known, the use is here");
+        return format!("{asked}: {calls} of {last} left out, of types that are neither above nor below it (refs {last} has them)");
     }
     let head = format!("{asked}: these are the uses of the name {last}");
     match all.saturating_sub(same) {
@@ -1242,7 +1256,7 @@ fn by_last(asked: &str, last: &str, (same, all): (usize, usize), (unrelated, abo
 
 /// `asked` is the qualified name, when the name is only its last part.
 fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Names, Option<String>), files: &Files, wanted: &[RefKind], no_tests: bool) -> Answer<i32> {
-    let (symbols, (hits, used, (declared, unfit, prototypes, listed, numbered, (unrelated, above)), hidden, left, known)) = repo.ask(cx, io, |symbols| {
+    let (symbols, (hits, used, (declared, unfit, prototypes, listed, numbered, (unrelated, above, groups, java)), hidden, left, known)) = repo.ask(cx, io, |symbols| {
         // The references by the names `found` in one table.
         // `[Old]` in C# is a use of `OldAttribute`.
         let short = match &wanted_names {
@@ -1375,9 +1389,9 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
         sort(symbols, &mut hits);
         let types = receiver::Types::new(symbols);
         // `RealmProvider.getRealm` leaves out the calls that are surely of another type.
-        let (mut unrelated, mut above) = (0, false);
+        let (mut unrelated, mut above, mut fits) = (0, false, Vec::new());
         if let (Names::One(_), Some(asked)) = (&wanted_names, &asked)
-            && hits.len() <= MAX_NUMBERED
+            && hits.len() <= MAX_TYPED
         {
             let mut ids: Vec<receiver::Id> = declarations(symbols, asked).iter().map(|f| (f.part, f.file, f.decl.name_start)).collect();
             if ids.is_empty() && let [of @ .., last] = &parts(asked)[..] {
@@ -1385,14 +1399,50 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
                 above = !ids.is_empty();
             }
             if !ids.is_empty() && ids.len() < declared + unfit {
-                let other = |h: &Hit| (h.label.starts_with("call") || h.label.starts_with("other")) && types.member(h.part, h.file, h.offset).is_some_and(|id| ids.iter().all(|a| types.related(*a, id) == Some(false)));
-                let keep: Vec<bool> = hits.par_iter().map(|h| !other(h)).collect();
-                unrelated = keep.iter().filter(|k| !**k).count();
-                let mut keep = keep.into_iter();
-                hits.retain(|_| keep.next() == Some(true));
+                // What is no method can still be the field that was asked for.
+                let methods = ids.iter().all(|id| types.is_method(*id));
+                let owners: Vec<receiver::Id> = ids.iter().filter_map(|id| types.owner_of(*id)).collect();
+                let fit = |h: &Hit| {
+                    let found = match types.means(h.part, h.file, h.offset) {
+                        receiver::Means::NoMember => return Fit::Other,
+                        receiver::Means::NoMethod if methods => return Fit::Other,
+                        receiver::Means::Members(found) => found,
+                        receiver::Means::Of(all) if all.iter().all(|t| owners.iter().all(|o| types.related_types(*o, *t) == Some(false))) => return Fit::Other,
+                        _ => types.member(h.part, h.file, h.offset).into_iter().collect(),
+                    };
+                    if found.is_empty() {
+                        Fit::Unknown
+                    } else if found.iter().all(|id| ids.contains(id)) {
+                        Fit::Sure
+                    } else if found.iter().all(|id| ids.iter().all(|a| types.related(*a, *id) == Some(false))) {
+                        Fit::Other
+                    } else {
+                        Fit::Related
+                    }
+                };
+                fits = hits.par_iter().map(fit).collect();
+                let mut of = fits.iter();
+                hits.retain(|_| of.next() != Some(&Fit::Other));
+                let all = fits.len();
+                fits.retain(|f| *f != Fit::Other);
+                unrelated = all - fits.len();
+                // Without one that is sure, or with nothing else, there is nothing to tell apart.
+                if fits.iter().all(|f| *f == fits[0]) && fits.first() != Some(&Fit::Sure) {
+                    fits.clear();
+                }
             }
         }
         let numbered = if !listed.is_empty() && hits.len() <= MAX_NUMBERED { number(symbols, &types, &listed, &mut hits) } else { 0 };
+        // The sure ones first, each group in the order of the paths.
+        let in_java = |h: &&Hit| symbols.parts[h.part].table.file(h.file).language.is_some_and(|l| LANGUAGES[l].name == "java");
+        let java = matches!(wanted_names, Names::One(_)) && asked.is_none() && 2 * hits.iter().filter(in_java).count() > hits.len();
+        let mut groups: Vec<(Fit, usize)> = Vec::new();
+        if !fits.is_empty() {
+            let mut with: Vec<(Fit, Hit)> = fits.into_iter().zip(std::mem::take(&mut hits)).collect();
+            with.sort_by_key(|w| w.0);
+            groups = with.chunk_by(|a, b| a.0 == b.0).map(|g| (g[0].0, g.len())).collect();
+            hits = with.into_iter().map(|w| w.1).collect();
+        }
         let known = match &wanted_names {
             Names::One(name) if files.package.is_none() && files.language.is_none() => known(symbols, &tables, name),
             _ => None,
@@ -1416,7 +1466,7 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
         } else {
             0
         };
-        (hits, used, (declared, unfit, prototypes, listed, numbered, (unrelated, above)), hidden, left, known)
+        (hits, used, (declared, unfit, prototypes, listed, numbered, (unrelated, above, groups, java)), hidden, left, known)
     })?;
     if let (Names::One(last), Some(asked)) = (&wanted_names, &asked) {
         let same = declarations(&symbols, asked).len();
@@ -1462,9 +1512,10 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
         (Names::All(_), _) if used == 1 => format!("{uses} of 1 name that matches {what}; the syntax does not tell which declaration of a name is used"),
         (Names::All(_), _) => format!("{uses} of {used} names that match {what}; the syntax does not tell which declaration of a name is used"),
         (_, 0) => format!("{uses} of the name {what}; no declaration here has it"),
+        _ if !groups.is_empty() => format!("{uses} of the name {what}"),
         (_, 1) if prototypes > 0 => format!("{uses} of the name {what}; 1 definition has it, with {prototypes} prototype{}", if prototypes == 1 { "" } else { "s" }),
         (_, 1) => format!("{uses} of the name {what}; 1 declaration has it"),
-        (_, n) if listed.is_empty() => format!("{uses} of the name {what}; {n} declarations have it (redvig def {what}), and the syntax does not tell which one is used"),
+        (_, n) if listed.is_empty() => format!("{uses} of the name {what}; {n} declarations have it (redvig def {what}), and the syntax does not tell which one is used{}", if java { format!("; refs TYPE.{what} has those of one type first") } else { String::new() }),
         (_, n) if hits.len() > MAX_NUMBERED => format!("{uses} of the name {what}; {n} declarations have it; with a path or -g, each use gets the number of its own where the syntax tells it"),
         (_, n) if numbered == 0 => format!("{uses} of the name {what}; {n} declarations have it, and the syntax does not tell which one is used"),
         (_, n) if numbered == hits.len() => format!("{uses} of the name {what}; {n} declarations have it, and each use has the number of its own"),
@@ -1489,10 +1540,27 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
     }
     io.out.line(head.as_bytes());
     print(repo, &symbols, &listed, io);
-    print(repo, &symbols, &hits, io);
+    if groups.is_empty() {
+        print(repo, &symbols, &hits, io);
+    }
+    let mut at = 0;
+    for (fit, n) in groups {
+        let asked = asked.as_deref().unwrap_or(what);
+        let title = match fit {
+            Fit::Sure => format!("surely {asked}, {n}:"),
+            Fit::Related => format!("of a type above or below it, which can be {asked} when it runs, {n}:"),
+            _ => format!("not known, because the code does not show the type plainly, {n}:"),
+        };
+        io.out.line(title.as_bytes());
+        print(repo, &symbols, &hits[at..at + n], io);
+        at += n;
+    }
     let mut others = others.unwrap_or_default();
     if !wanted.is_empty() {
         others.retain(|r| r.what < rest::NO_CODE);
+    }
+    if at > 0 && !others.is_empty() {
+        io.out.line(format!("other lines with the word {what}:").as_bytes());
     }
     print_rest(repo, &others, what, io);
     Ok(0)

@@ -50,7 +50,8 @@ Find every use of a name in the whole repository, or below PATH: each with its k
 Then the other lines with the word: in macros, comments, strings, and documentation. So it needs no grep after it.
 args: [\"NAME\", ...], [\"FILE:LINE:COL\"], [\"-k\", \"call\", \"NAME\", \"PATH\"]. Kinds: call, type, inherit (implementations and subclasses, direct or not), import, other, path.
 With -k, the first line counts the uses of other kinds. Also --no-tests, -p PACKAGE, -t LANGUAGE, -g GLOB for files, and -e REGEX, --glob, or --camel for many names.
-Names are matched, not types: another declaration of the same name has its uses here too.";
+In Java, ask with the type, [\"RealmModel.getId\"], for a name that many types have: the uses that are surely of that type come first, those of other types are left out.
+Else names are matched, not types: another declaration of the same name has its uses here too.";
 
 pub const PACKAGE: &str = "\
 Without a name, list all packages. With one, the files of the package and what they import.
