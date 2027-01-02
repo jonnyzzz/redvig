@@ -1427,10 +1427,20 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
                 // What is no method can still be the field that was asked for.
                 let methods = ids.iter().all(|id| types.is_method(*id));
                 let owners: Vec<receiver::Id> = ids.iter().filter_map(|id| types.owner_of(*id)).collect();
+                // What a type of the JDK has can be overridden only below it, and what `Object` has, everywhere.
+                let last = parts(asked).last().copied().unwrap_or_default();
+                let apart = !receiver::OBJECT.contains(&last) && owners.iter().all(|o| types.only_here(*o, last));
+                let java = |part: usize, file: usize| symbols.parts[part].table.file(file).language.is_some_and(|l| matches!(LANGUAGES[l].name, "java" | "kotlin"));
+                let all_java = ids.iter().all(|id| java(id.0, id.1));
                 let fit = |h: &Hit| {
+                    // TypeScript calls nothing of Java.
+                    if all_java && !java(h.part, h.file) {
+                        return Fit::Other;
+                    }
                     let found = match types.means(h.part, h.file, h.offset) {
                         receiver::Means::NoMember => return Fit::Other,
                         receiver::Means::NoMethod if methods => return Fit::Other,
+                        receiver::Means::Outside => return if apart { Fit::Other } else { Fit::Unknown },
                         receiver::Means::Members(found) => found,
                         receiver::Means::Of(all) if all.iter().all(|t| owners.iter().all(|o| types.related_types(*o, *t) == Some(false))) => return Fit::Other,
                         _ => types.member(h.part, h.file, h.offset).into_iter().collect(),

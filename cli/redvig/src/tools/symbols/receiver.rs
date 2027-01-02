@@ -1,7 +1,8 @@
 //! Which declaration a member of Java means, by the type of what stands before it: `session.realms().getRealmByName()`.
 //!
-//! The types come from the declarations of variables, fields, and methods. Nothing is inferred for generic types and for
-//! the parameters of lambdas. Whatever leaves a doubt has no answer: specs/cli/symbols.md, § Which declaration.
+//! The types come from the declarations of variables, fields, and methods, with what stands in their `<…>`. Of the JDK, the
+//! types that hold others are known: `flows.stream().filter(flow -> flow.getAlias())`. Whatever leaves a doubt has no
+//! answer: specs/cli/symbols.md, § Which declaration.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -10,10 +11,13 @@ use std::sync::{Arc, Mutex, OnceLock};
 use tree_sitter::{Node, Tree};
 
 use super::declarations;
+use jdk::Jdk;
 use crate::symbols::Symbols;
 use crate::symbols::extract::{Decl, Extractor, Parsed};
 use crate::symbols::languages::{self, LANGUAGES};
 use crate::symbols::table::{BODY, Kind, NONE, RefKind};
+
+mod jdk;
 
 /// A declaration: its part, its file, and where its name begins.
 pub type Id = (usize, usize, usize);
@@ -28,9 +32,60 @@ struct Source {
     at: (usize, usize),
 }
 
-/// A type, and of how many dimensions the array of it is.
+/// A type, of how many dimensions the array of it is, and what stands in its `<…>`, as far as it is known.
+#[derive(Clone, PartialEq)]
+struct Type {
+    of: Head,
+    dims: usize,
+    args: Vec<Option<Type>>,
+}
+
 #[derive(Clone, Copy, PartialEq)]
-struct Type(Id, usize);
+enum Head {
+    Here(Id),
+    /// A parameter of a generic type or method: where its name stands.
+    Var(Id),
+    Jdk(Jdk),
+    /// Another one that is not of the repository.
+    Outside,
+    /// One of those that nothing can extend: `String`.
+    Final,
+    /// `?`
+    Any,
+}
+
+impl From<Head> for Type {
+    fn from(of: Head) -> Type {
+        Type { of, dims: 0, args: vec![] }
+    }
+}
+
+impl Type {
+    fn here(id: Id) -> Type {
+        Head::Here(id).into()
+    }
+
+    /// The type without the parameters that are given here. `None` when it is one that is not known.
+    fn fill(&self, given: &Given) -> Option<Type> {
+        if let Head::Var(v) = self.of {
+            let mut t = given.iter().find(|g| g.0 == v)?.1.clone()?;
+            t.dims += self.dims;
+            return Some(t);
+        }
+        Some(Type { args: self.args.iter().map(|a| a.as_ref().and_then(|a| a.fill(given))).collect(), ..*self })
+    }
+
+    fn arg(&self, i: usize) -> Option<Type> {
+        self.args.get(i).cloned().flatten()
+    }
+}
+
+fn mentions(t: &Type, v: Id) -> bool {
+    t.of == Head::Var(v) || t.args.iter().flatten().any(|t| mentions(t, v))
+}
+
+/// What the parameters of generic types and methods are.
+type Given = Vec<(Id, Option<Type>)>;
 
 /// Interfaces of Java with one method or none.
 const SMALL: [(&str, &str); 9] = [
@@ -44,6 +99,12 @@ const SMALL: [(&str, &str); 9] = [
     ("Flushable", "flush"),
     ("Iterable", "forEach"),
 ];
+
+/// What the compiler adds to an enum.
+const ENUM: [&[u8]; 7] = [b"values", b"valueOf", b"name", b"ordinal", b"compareTo", b"getDeclaringClass", b"describeConstable"];
+
+/// The methods of every type.
+pub const OBJECT: [&str; 9] = ["equals", "hashCode", "toString", "getClass", "clone", "finalize", "wait", "notify", "notifyAll"];
 
 /// The direct supertypes of a type.
 #[derive(Default)]
@@ -69,14 +130,16 @@ pub enum Means {
     NoMethod,
     /// A local variable, a type, a part of a package, or a member of a type that is not here.
     NoMember,
+    /// A member of a type of the JDK, which a type of the repository can override.
+    Outside,
     Unknown,
 }
 
 /// What encloses a place, from the inside out.
-enum Scope {
+enum Scope<'t> {
     Named(Id),
-    /// An anonymous class, or a constant with a body.
-    Unnamed,
+    /// The body of an anonymous class with the type that it extends, or of a constant.
+    Unnamed(Node<'t>, Option<Node<'t>>),
 }
 
 /// A method: the type that has it, itself, and the types of its parameters.
@@ -88,6 +151,9 @@ pub struct Types<'a> {
     symbols: &'a Symbols,
     sources: Lazy<(usize, usize), Option<Arc<Source>>>,
     above: Lazy<Id, Arc<Above>>,
+    supers: Lazy<Id, Arc<Vec<Type>>>,
+    /// How the packages of the repository begin, and all of them.
+    own: OnceLock<(HashSet<String>, HashSet<String>)>,
     named: Lazy<Vec<u8>, Arc<Vec<(Id, Kind, Vec<String>, String)>>>,
 }
 
@@ -113,6 +179,33 @@ fn parameters(method: Node) -> Vec<Node> {
     all.into_iter().filter(|p| matches!(p.kind(), "formal_parameter" | "spread_parameter")).collect()
 }
 
+/// The declarations of a kind in the body of a class.
+fn members_of<'t>(body: Node<'t>, kind: &str) -> Vec<Node<'t>> {
+    children(body).into_iter().filter(|n| n.kind() == kind).collect()
+}
+
+fn arguments(list: Node) -> Vec<Node> {
+    children(list).into_iter().filter(|n| !n.kind().ends_with("comment")).collect()
+}
+
+/// The names in the `<…>` of a declaration.
+fn type_parameters(declaration: Node) -> Vec<Node> {
+    let all = child(declaration, "type_parameters").map(children).unwrap_or_default();
+    all.into_iter().filter_map(|p| children(p).into_iter().find(|c| matches!(c.kind(), "type_identifier" | "identifier"))).collect()
+}
+
+/// The parameter of a generic around a node that has its name.
+fn parameter_named<'t>(s: &Source, node: Node<'t>) -> Option<Node<'t>> {
+    let name = s.text(node);
+    ancestors(node).find_map(|n| type_parameters(n).into_iter().find(|p| s.text(*p) == name))
+}
+
+/// The nearest types are first, and what they override is not meant.
+fn not_overridden(found: &[Method]) -> Vec<&Method> {
+    let over = |i: usize, m: &Method| found[..i].iter().any(|n| n.0 != m.0 && n.2 == m.2);
+    found.iter().enumerate().filter(|(i, m)| !over(*i, m)).map(|(_, m)| m).collect()
+}
+
 fn parameter_type(parameter: Node) -> Option<Node> {
     child(parameter, "type").or_else(|| children(parameter).into_iter().find(|c| c.kind() != "modifiers"))
 }
@@ -132,7 +225,7 @@ fn reach(name: Node) -> Result<Vec<std::ops::Range<usize>>, ()> {
         match p.kind() {
             "parenthesized_expression" => {}
             "unary_expression" if p.child(0).is_some_and(|o| o.kind() == "!") => when = !when,
-            "binary_expression" if p.child(1).is_some_and(|o| o.kind() == if when { "&&" } else { "||" }) => {
+            "binary_expression" if child(p, "operator").is_some_and(|o| o.kind() == if when { "&&" } else { "||" }) => {
                 if is("left") {
                     add("right");
                 }
@@ -252,14 +345,15 @@ impl Source {
     }
 
     /// The classes around a node, without those whose header it is in.
-    fn scopes(&self, node: Node) -> Vec<Scope> {
+    fn scopes<'t>(&self, node: Node<'t>) -> Vec<Scope<'t>> {
         let mut out = Vec::new();
         let mut n = node;
         while let Some(parent) = n.parent() {
             if matches!(n.kind(), "class_body" | "interface_body" | "enum_body" | "annotation_type_body") {
                 let name = child(parent, "name").filter(|_| parent.kind() != "enum_constant");
                 let named = name.and_then(|n| self.decl(n.start_byte()));
-                out.push(named.map_or(Scope::Unnamed, |(_, d)| Scope::Named(self.id(d))));
+                let of = child(parent, "type").filter(|_| parent.kind() == "object_creation_expression");
+                out.push(named.map_or(Scope::Unnamed(n, of), |(_, d)| Scope::Named(self.id(d))));
             }
             n = parent;
         }
@@ -269,7 +363,7 @@ impl Source {
 
 impl<'a> Types<'a> {
     pub fn new(symbols: &'a Symbols) -> Types<'a> {
-        Types { symbols, sources: Lazy::default(), above: Lazy::default(), named: Lazy::default() }
+        Types { symbols, sources: Lazy::default(), above: Lazy::default(), supers: Lazy::default(), own: OnceLock::new(), named: Lazy::default() }
     }
 
     fn source(&self, part: usize, file: usize) -> Option<Arc<Source>> {
@@ -305,7 +399,7 @@ impl<'a> Types<'a> {
         let parent = node.parent()?;
         match parent.kind() {
             "method_invocation" if child(parent, "name") == Some(node) => self.call(&s, parent, DEPTH),
-            "field_access" if child(parent, "field") == Some(node) => self.field_of(&s, parent, DEPTH),
+            "field_access" if child(parent, "field") == Some(node) => self.field_of(&s, parent, DEPTH).map(|f| f.1),
             _ => None,
         }
     }
@@ -330,17 +424,23 @@ impl<'a> Types<'a> {
                 }
                 match child(parent, "object") {
                     Some(object) if self.elsewhere(&s, object) => return Some(Means::NoMember),
-                    Some(object) => self.type_of(&s, object, DEPTH).filter(|t| t.1 == 0)?.0,
+                    Some(object) => match self.head_of(&s, object)? {
+                        Ok(of) => of,
+                        Err(means) => return Some(means),
+                    },
                     None => match self.owner(&s, parent, s.text(node), DEPTH) {
                         Some(of) => of,
                         // Of a class around it, or of a type that is not here, which knows nothing of this repository.
                         None => {
-                            let given = |i: &crate::symbols::extract::Import| i.is_static && (i.wildcard || s.text[i.path.clone()].ends_with(s.text(node)));
-                            if s.parsed.imports.iter().any(given) {
-                                return None;
+                            match self.imported(&s, s.text(node)) {
+                                Some(Ok(id)) => id,
+                                Some(Err(())) => return Some(Means::NoMember),
+                                None if s.parsed.imports.iter().any(|i| i.is_static && i.wildcard) => return None,
+                                None => {
+                                    let named = |s: Scope| if let Scope::Named(id) = s { Some(id) } else { None };
+                                    return s.scopes(node).into_iter().map(named).collect::<Option<_>>().map(Means::Of);
+                                }
                             }
-                            let named = |s: Scope| if let Scope::Named(id) = s { Some(id) } else { None };
-                            return s.scopes(node).into_iter().map(named).collect::<Option<_>>().map(Means::Of);
                         }
                     },
                 }
@@ -350,7 +450,10 @@ impl<'a> Types<'a> {
                 if self.elsewhere(&s, object) {
                     return Some(Means::NoMember);
                 }
-                self.type_of(&s, object, DEPTH).filter(|t| t.1 == 0)?.0
+                match self.head_of(&s, object)? {
+                    Ok(of) => of,
+                    Err(means) => return Some(means),
+                }
             }
             // The name of an element of an annotation is a method there.
             "element_value_pair" if child(parent, "key") == Some(node) => return None,
@@ -366,7 +469,7 @@ impl<'a> Types<'a> {
                     _ if last => None,
                     "type_identifier" => Some(Means::NoMember),
                     "identifier" if import.is_some() || package => Some(Means::NoMember),
-                    "identifier" if child(parent, "field") == Some(node) => Some(self.field_of(&s, parent, DEPTH).map_or(Means::NoMethod, |id| Means::Members(vec![id]))),
+                    "identifier" if child(parent, "field") == Some(node) => Some(self.field_of(&s, parent, DEPTH).map_or(Means::NoMethod, |f| Means::Members(vec![f.1]))),
                     "identifier" => Some(self.bare(&s, node).unwrap_or(Means::NoMethod)),
                     _ => None,
                 };
@@ -375,11 +478,25 @@ impl<'a> Types<'a> {
         let arguments = child(parent, "arguments").map(|l| children(l).into_iter().filter(|n| !n.kind().ends_with("comment")).count());
         match self.methods(of, s.text(node), arguments) {
             Ok((found, false)) if !found.is_empty() => {
-                // The nearest types are first, and what they override is not meant.
-                let over = |i: usize, m: &Method| found[..i].iter().any(|n| n.0 != m.0 && n.2 == m.2);
-                Some(Means::Members(found.iter().enumerate().filter(|(i, m)| !over(*i, m)).map(|(_, m)| m.1).collect()))
+                Some(Means::Members(not_overridden(&found).iter().map(|m| m.1).collect()))
             }
             _ => Some(Means::Of(vec![of])),
+        }
+    }
+
+    /// The type of what stands before a member, or what the member is without one that is here.
+    fn head_of(&self, s: &Source, object: Node) -> Option<Result<Id, Means>> {
+        let Some(t) = self.type_of(s, object, DEPTH).and_then(|t| self.solid(t, DEPTH)) else {
+            // `Math.max()`
+            let of_type = object.kind() == "identifier" && (matches!(self.variable(s, object, DEPTH), Ok(None)) || like_type(s, object));
+            return (of_type && self.outside(s, object).is_some()).then_some(Err(Means::Outside));
+        };
+        match t.of {
+            _ if t.dims > 0 => Some(Err(Means::NoMember)),
+            Head::Final | Head::Jdk(Jdk::Class | Jdk::Optional) => Some(Err(Means::NoMember)),
+            Head::Here(id) => Some(Ok(id)),
+            Head::Jdk(_) | Head::Outside => Some(Err(Means::Outside)),
+            Head::Var(_) | Head::Any => None,
         }
     }
 
@@ -445,6 +562,15 @@ impl<'a> Types<'a> {
         (sure_a && sure_b).then_some(false)
     }
 
+    /// Whether nothing of a type comes from elsewhere, so that no member of a type of the JDK can be one of it.
+    pub fn only_here(&self, id: Id, name: &str) -> bool {
+        let (all, sure) = self.all_above(id);
+        sure && all.into_iter().all(|t| {
+            let above = self.above(t, DEPTH);
+            !above.external && !above.small.contains(&name)
+        })
+    }
+
     /// A type and all types above it, and whether they are all that the repository has.
     fn all_above(&self, id: Id) -> (Vec<Id>, bool) {
         let (mut out, mut sure, mut at) = (vec![id], true, 0);
@@ -502,15 +628,158 @@ impl<'a> Types<'a> {
         match node.kind() {
             "array_type" => {
                 let dims = s.text(child(node, "dimensions")?).iter().filter(|b| **b == b'[').count();
-                self.type_at(s, child(node, "element")?, depth).map(|t| Type(t.0, t.1 + dims))
+                self.type_at(s, child(node, "element")?, depth).map(|t| Type { dims: t.dims + dims, ..t })
             }
-            "generic_type" | "annotated_type" => {
+            "generic_type" => {
+                let all = children(node);
+                let of = all.iter().find(|n| matches!(n.kind(), "type_identifier" | "scoped_type_identifier"))?;
+                let given = all.iter().find(|n| n.kind() == "type_arguments").map(|n| children(*n)).unwrap_or_default();
+                let arg = |n: &Node| match n.kind() {
+                    // `? super T` takes a `T`, and nobody can call a member of what it gives.
+                    "wildcard" => match children(*n).into_iter().rfind(|c| !c.kind().ends_with("annotation")) {
+                        Some(of) => self.type_at(s, of, depth),
+                        None => Some(Head::Any.into()),
+                    },
+                    _ => self.type_at(s, *n, depth),
+                };
+                let mut args: Vec<_> = given.iter().filter(|n| !n.kind().ends_with("comment")).map(arg).collect();
+                if args.is_empty() {
+                    args.push(None);
+                }
+                self.type_at(s, *of, depth).map(|t| Type { args, ..t })
+            }
+            "annotated_type" => {
                 let of = children(node).into_iter().find(|n| matches!(n.kind(), "type_identifier" | "scoped_type_identifier"))?;
                 self.type_at(s, of, depth)
             }
-            "type_identifier" | "scoped_type_identifier" => self.type_named(s, node, depth).map(|t| Type(t, 0)),
+            "type_identifier" | "scoped_type_identifier" => {
+                if let Some(v) = parameter_named(s, node) {
+                    return Some(Head::Var((s.at.0, s.at.1, v.start_byte())).into());
+                }
+                self.type_named(s, node, depth).map(Type::here).or_else(|| self.outside(s, node).map(Type::from))
+            }
+            "integral_type" | "floating_point_type" | "boolean_type" => Some(Head::Final.into()),
             _ => None,
         }
+    }
+
+    /// The type of the JDK that a node names, when the repository has none that it can be.
+    fn outside(&self, s: &Source, node: Node) -> Option<Head> {
+        let name: String = String::from_utf8_lossy(s.text(node)).split_whitespace().collect();
+        let (first, rest) = name.find('.').map_or((&name[..], ""), |i| name.split_at(i));
+        let import = s.parsed.imports.iter().find(|i| !i.wildcard && !i.is_static && s.text[i.path.clone()].rsplit(|b| *b == b'.').next() == Some(first.as_bytes()));
+        let path = if let Some(i) = import {
+            let path: String = String::from_utf8_lossy(&s.text[i.path.clone()]).split_whitespace().collect();
+            path + rest
+        } else if first.starts_with(|c: char| c.is_ascii_lowercase()) {
+            name.clone()
+        } else {
+            // Any package that is imported as a whole can have it, and the own one: so no type here has this name.
+            if self.named(first.as_bytes()).iter().any(|d| d.1.is_type()) {
+                return None;
+            }
+            let of = |p: &str| format!("{p}.{name}");
+            let wild = s.parsed.imports.iter().filter(|i| i.wildcard && !i.is_static).map(|i| of(&String::from_utf8_lossy(&s.text[i.path.clone()])));
+            let mut all = wild.filter(|p| jdk::of(p).is_some());
+            all.next().or_else(|| jdk::LANG.contains(&first).then(|| of("java.lang")))?
+        };
+        if !self.is_foreign(&path) {
+            return None;
+        }
+        let last = path.rsplit('.').next()?;
+        if self.named(last.as_bytes()).iter().any(|d| d.1.is_type() && format!("{}.{}", d.3, d.2.join(".")) == path) {
+            return None;
+        }
+        let last = path.strip_prefix("java.lang.").is_some_and(|n| jdk::FINAL.contains(&n));
+        Some(jdk::of(&path).map_or(if last { Head::Final } else { Head::Outside }, Head::Jdk))
+    }
+
+    /// The parameters of a generic type or of a generic method, by the name of what has them.
+    fn parameters_of(&self, id: Id) -> Vec<Id> {
+        let Some(s) = self.source(id.0, id.1) else { return vec![] };
+        let Some(node) = s.node(id.2).and_then(|n| n.parent()) else { return vec![] };
+        type_parameters(node).into_iter().map(|n| (id.0, id.1, n.start_byte())).collect()
+    }
+
+    /// A type as its own members see it: `Shop<T>` in `class Shop<T>`.
+    fn own(&self, id: Id) -> Type {
+        Type { args: self.parameters_of(id).into_iter().map(|v| Some(Head::Var(v).into())).collect(), ..Type::here(id) }
+    }
+
+    /// A parameter of a generic is known by what it extends.
+    fn solid(&self, t: Type, depth: usize) -> Option<Type> {
+        let (mut t, mut depth) = (t, depth);
+        while let Head::Var(v) = t.of {
+            depth = depth.checked_sub(1)?;
+            let s = self.source(v.0, v.1)?;
+            let bound = children(s.node(v.2)?.parent()?).into_iter().find(|n| n.kind() == "type_bound");
+            let Some(bound) = bound else { return Some(Type { dims: t.dims, ..Head::Outside.into() }) };
+            let [of] = &children(bound)[..] else { return None };
+            let of = self.type_at(&s, *of, depth)?;
+            t = Type { dims: t.dims + of.dims, ..of };
+        }
+        Some(t)
+    }
+
+    /// The direct supertypes with what stands in their `<…>`.
+    fn supers(&self, id: Id) -> Arc<Vec<Type>> {
+        lazily(&self.supers, id, || {
+            let Some(s) = self.source(id.0, id.1) else { return Arc::default() };
+            let Some((index, _)) = s.decl(id.2) else { return Arc::default() };
+            let all = s.parsed.refs.iter().filter(|r| r.kind == RefKind::Inherit && r.parent == index);
+            let of = all.filter_map(|r| {
+                let mut node = s.node(r.name.start)?;
+                while let Some(p) = node.parent().filter(|p| matches!(p.kind(), "scoped_type_identifier" | "generic_type")) {
+                    node = p;
+                }
+                self.type_at(&s, node, DEPTH)
+            });
+            Arc::new(of.collect())
+        })
+    }
+
+    /// The types above one, from itself on, each with what stands in its `<…>`, until one fits.
+    fn seen_as(&self, t: &Type, fits: impl Fn(&Type) -> bool) -> Option<Type> {
+        let (mut all, mut at) = (vec![t.clone()], 0);
+        while let Some(t) = all.get(at).cloned() {
+            at += 1;
+            if fits(&t) {
+                return Some(t);
+            }
+            let Head::Here(id) = t.of else { continue };
+            let given = self.given(&t);
+            for up in self.supers(id).iter().filter_map(|u| u.fill(&given)) {
+                if !all.iter().any(|a| a.of == up.of) {
+                    all.push(up);
+                }
+            }
+        }
+        None
+    }
+
+    fn given(&self, t: &Type) -> Given {
+        let Head::Here(id) = t.of else { return vec![] };
+        let value = |v: Id, i: usize| match t.arg(i) {
+            // So is one without any `<…>`.
+            _ if t.args.is_empty() => self.solid(Head::Var(v).into(), DEPTH),
+            // `Shop<?>` is a shop of what its parameter extends.
+            Some(Type { of: Head::Any, .. }) => self.solid(Head::Var(v).into(), DEPTH),
+            other => other,
+        };
+        self.parameters_of(id).into_iter().enumerate().map(|(i, v)| (v, value(v, i))).collect()
+    }
+
+    /// What the parameters of the type that has a member are, where the member is asked of `t`.
+    fn given_to(&self, t: &Type, member: Id) -> Given {
+        let owner = self.owner_of(member).map(Head::Here);
+        owner.and_then(|o| self.seen_as(t, |t| t.of == o)).map(|t| self.given(&t)).unwrap_or_default()
+    }
+
+    /// The type of a field or of what a method gives, where it is asked of `t`.
+    fn member_type(&self, t: &Type, member: Id, more: Given, depth: usize) -> Option<Type> {
+        let mut given = self.given_to(t, member);
+        given.extend(more);
+        self.declared(member, depth)?.fill(&given)
     }
 
     fn type_named(&self, s: &Source, node: Node, depth: usize) -> Option<Id> {
@@ -525,21 +794,17 @@ impl<'a> Types<'a> {
             // With its package.
             let full: String = String::from_utf8_lossy(name).split_whitespace().collect();
             let of = self.named(s.text(last));
-            let mut of = of.iter().filter(|d| d.1.is_type() && format!("{}.{}", d.3, d.2.join(".")) == full);
-            return of.next().filter(|_| of.next().is_none()).map(|d| d.0);
+            let of = of.iter().filter(|d| d.1.is_type() && format!("{}.{}", d.3, d.2.join(".")) == full);
+            return self.seen_from(s, of.map(|d| d.0).collect());
         }
-        // `T` of `<T>`.
-        for n in ancestors(node) {
-            let given = child(n, "type_parameters").into_iter().flat_map(children);
-            if given.filter_map(|p| children(p).into_iter().find(|c| c.kind() == "type_identifier")).any(|p| s.text(p) == name) {
-                return None;
-            }
+        if parameter_named(s, node).is_some() {
+            return None;
         }
         let imported = s.parsed.imports.iter().find(|i| !i.wildcard && !i.is_static && s.text[i.path.clone()].rsplit(|b| *b == b'.').next() == Some(name));
         for scope in s.scopes(node) {
             let Scope::Named(id) = scope else {
                 // It can inherit a type of this name.
-                if imported.is_some() { continue } else { return None };
+                if imported.is_some() || !self.is_nested(name) { continue } else { return None };
             };
             let itself = s.decl(id.2).is_some_and(|(_, d)| &s.text[d.name.clone()] == name);
             if itself {
@@ -554,31 +819,54 @@ impl<'a> Types<'a> {
         }
         let all = self.named(name);
         let only = |fits: &dyn Fn(&(Id, Kind, Vec<String>, String)) -> bool| {
-            let mut of = all.iter().filter(|d| d.1.is_type() && fits(d));
-            (of.next().map(|d| d.0), of.next().is_some())
+            let of: Vec<Id> = all.iter().filter(|d| d.1.is_type() && fits(d)).map(|d| d.0).collect();
+            (!of.is_empty(), self.seen_from(s, of))
         };
         let own = |d: &(Id, Kind, Vec<String>, String)| (d.0.0, d.0.1) == s.at && d.2.len() == 1;
-        if let (Some(found), _) = only(&own) {
+        if let (_, Some(found)) = only(&own) {
             return Some(found);
         }
         if let Some(i) = imported {
             let path: String = String::from_utf8_lossy(&s.text[i.path.clone()]).split_whitespace().collect();
-            let (found, more) = only(&|d| format!("{}.{}", d.3, d.2.join(".")) == path);
-            return found.filter(|_| !more);
+            return only(&|d| format!("{}.{}", d.3, d.2.join(".")) == path).1;
         }
         let package = s.parsed.package.as_ref().map_or(&b""[..], |p| &s.text[p.clone()]);
-        let (found, more) = only(&|d| d.2.len() == 1 && d.3.as_bytes() == package);
-        if found.is_some() {
-            return found.filter(|_| !more);
+        if let (true, found) = only(&|d| d.2.len() == 1 && d.3.as_bytes() == package) {
+            return found;
         }
         // An import of a whole package that is not here can have this name too.
         let wild = |p: &str| p == "java.lang" || s.parsed.imports.iter().any(|i| i.wildcard && !i.is_static && &s.text[i.path.clone()] == p.as_bytes());
-        let (found, more) = only(&|d| wild(&d.3) && d.2.len() == 1 || d.2.len() > 1 && wild(&format!("{}.{}", d.3, d.2[..d.2.len() - 1].join("."))));
-        found.filter(|_| !more)
+        only(&|d| wild(&d.3) && d.2.len() == 1 || d.2.len() > 1 && wild(&format!("{}.{}", d.3, d.2[..d.2.len() - 1].join(".")))).1
+    }
+
+    /// The one of several types with the same full name that a file sees: that of its own module, and else none that is only
+    /// for the tests of another module.
+    fn seen_from(&self, s: &Source, mut all: Vec<Id>) -> Option<Id> {
+        if all.len() > 1 {
+            let path = |part: usize, file: usize| String::from_utf8_lossy(&self.symbols.parts[part].path(file)).into_owned();
+            let module = |p: String| p.find("/src/").map(|i| p[..i].to_string());
+            let own = module(path(s.at.0, s.at.1));
+            let near: Vec<Id> = all.iter().filter(|id| own.is_some() && module(path(id.0, id.1)) == own).copied().collect();
+            if near.is_empty() {
+                all.retain(|id| path(id.0, id.1).split_once("/src/").is_none_or(|p| p.1.starts_with("main/")));
+            } else {
+                all = near;
+            }
+        }
+        if let [one] = all[..] { Some(one) } else { None }
+    }
+
+    /// Whether a type of this name is in another type.
+    fn is_nested(&self, name: &[u8]) -> bool {
+        self.named(name).iter().any(|d| d.1.is_type() && d.2.len() > 1)
     }
 
     /// The type of this name in a type, or in one above it.
     fn nested(&self, id: Id, name: &[u8], depth: usize) -> Result<Option<Id>, ()> {
+        // Then no doubt about the types above matters.
+        if !self.is_nested(name) {
+            return Ok(None);
+        }
         let depth = depth.checked_sub(1).ok_or(())?;
         let s = self.source(id.0, id.1).ok_or(())?;
         if let Some(d) = s.members(id.2, name).find(|d| d.kind.is_type()) {
@@ -636,8 +924,7 @@ impl<'a> Types<'a> {
             }
             // What the compiler adds to an enum and to a record.
             let own = s.decl(t.2).map(|(_, d)| d.kind);
-            let added: [&[u8]; 7] = [b"values", b"valueOf", b"name", b"ordinal", b"compareTo", b"getDeclaringClass", b"describeConstable"];
-            if own == Some(Kind::Enum) && added.contains(&name) {
+            if own == Some(Kind::Enum) && ENUM.contains(&name) {
                 return Err(());
             }
             if own == Some(Kind::Record) && arguments.is_none_or(|n| n == 0) && !found.iter().any(|f: &Method| f.0 == t) {
@@ -698,8 +985,7 @@ impl<'a> Types<'a> {
         // What stands above can be overridden here. Another method with as many parameters leaves a doubt.
         let over = self.all_above(of).0;
         let same = |f: &Method| f.1 == first || (f.0 != of && f.2 == parameters && over.contains(&f.0));
-        // And so does a type that is not here, unless there is nothing to choose.
-        if !found.iter().all(same) || (external && arguments > 0) {
+        if !found.iter().all(same) {
             return Err(());
         }
         Ok(Some(first))
@@ -709,56 +995,99 @@ impl<'a> Types<'a> {
     fn lambda(&self, s: &Source, lambda: Node, index: usize, depth: usize) -> Option<Type> {
         let depth = depth.checked_sub(1)?;
         let list = lambda.parent()?;
-        let interface = |s: &Source, node: Node| -> Option<Type> {
-            let name = match node.kind() {
-                "generic_type" => children(node).into_iter().next()?,
-                _ => node,
-            };
-            if let Some(of) = self.type_named(s, name, depth) {
-                return self.takes(of, index, depth);
-            }
-            // Those of `java.util.function` say it with their arguments.
-            let at = match s.text(name) {
-                b"Consumer" | b"Function" | b"Predicate" | b"UnaryOperator" | b"ToIntFunction" | b"ToLongFunction" if index == 0 => 0,
-                b"BinaryOperator" if index < 2 => 0,
-                b"BiConsumer" | b"BiFunction" | b"BiPredicate" if index < 2 => index,
-                _ => return None,
-            };
-            let given = children(children(node).into_iter().find(|n| n.kind() == "type_arguments")?).into_iter().nth(at)?;
-            // `? super T`
-            let given = if given.kind() == "wildcard" { *children(given).last()? } else { given };
-            self.type_at(s, given, depth)
-        };
         match list.kind() {
-            "variable_declarator" => return interface(s, child(list.parent()?, "type")?),
-            "cast_expression" => return interface(s, child(list, "type")?),
+            "variable_declarator" => return self.takes(&self.type_at(s, child(list.parent()?, "type")?, depth)?, index, depth),
+            "cast_expression" => return self.takes(&self.type_at(s, child(list, "type")?, depth)?, index, depth),
             "argument_list" => {}
             _ => return None,
         }
         let call = list.parent().filter(|c| c.kind() == "method_invocation")?;
-        let all: Vec<Node> = children(list).into_iter().filter(|n| !n.kind().ends_with("comment")).collect();
+        let all = arguments(list);
         let at = all.iter().position(|n| *n == lambda)?;
         let name = s.text(child(call, "name")?);
-        let of = match child(call, "object") {
-            Some(object) => self.type_of(s, object, depth).filter(|t| t.1 == 0)?.0,
-            None => self.owner(s, call, name, depth)?,
-        };
+        if let Some(object) = child(call, "object")
+            && let Some(at) = jdk::collects(s.text(object), name, at)
+        {
+            return if at == index || s.text(object) == b"Comparator" { self.collected(s, list, depth) } else { None };
+        }
+        let of = self.receiver(s, call, depth)?;
         // Several can take it, when they agree.
         let mut found = None;
-        for (_, id, _) in self.methods(of, name, Some(all.len())).ok()?.0 {
-            let s = self.source(id.0, id.1)?;
-            let node = s.node(id.2)?.parent()?;
-            let t = interface(&s, parameter_type(*parameters(node).get(at)?)?)?;
-            if found.is_some_and(|f| f != t) {
+        let methods = match of {
+            Type { of: Head::Here(id), dims: 0, .. } => self.methods(id, name, Some(all.len())).ok()?.0,
+            _ => vec![],
+        };
+        for (_, id, _) in methods {
+            let m = self.source(id.0, id.1)?;
+            let node = m.node(id.2)?.parent()?;
+            let mut given = self.given_to(&of, id);
+            let t = self.type_at(&m, parameter_type(*parameters(node).get(at)?)?, depth)?;
+            if t.dims > 0 || matches!(t.of, Head::Here(i) if self.source(i.0, i.1).is_some_and(|s| s.decl(i.2).is_some_and(|d| d.1.kind != Kind::Interface))) {
+                continue;
+            }
+            let last = m.text(parameter_type(parameters(node)[at])?);
+            let functional = [&b"Function"[..], b"Operator", b"Predicate", b"Supplier", b"Consumer"].iter().any(|n| last.ends_with(n));
+            if t.of == Head::Final || (t.of == Head::Outside && !functional) {
+                continue;
+            }
+            // One that does not take the other arguments is not called.
+            let takes = |(p, a): (&Node, &Node)| *a == lambda || parameter_type(*p).is_none_or(|p| self.can_take(s, (&m, p), *a, depth));
+            if !parameters(node).iter().zip(&all).all(takes) {
+                continue;
+            }
+            given.extend(self.shown(s, &m, node, &all, false, depth));
+            let t = self.takes(&t.fill(&given)?, index, depth)?;
+            if found.as_ref().is_some_and(|f| *f != t) {
                 return None;
             }
             found = Some(t);
         }
-        found
+        found.or_else(|| {
+            let (of, t) = self.jdk(&of)?;
+            of.takes(name, at, all.len(), index).and_then(|i| t.arg(i))
+        })
+    }
+
+    /// Whether a parameter can take an argument. In doubt it can.
+    fn can_take(&self, s: &Source, (m, parameter): (&Source, Node), argument: Node, depth: usize) -> bool {
+        let Some(Head::Here(wanted)) = self.type_at(m, parameter, depth).map(|t| t.of) else { return true };
+        match self.type_of(s, argument, depth).and_then(|t| self.solid(t, depth)) {
+            Some(Type { of: Head::Here(id), dims: 0, .. }) => {
+                let (all, sure) = self.all_above(id);
+                !sure || all.contains(&wanted)
+            }
+            _ => true,
+        }
+    }
+
+    /// The type of what a collector or a comparator gets: `shops.collect(Collectors.toMap(s -> …))`.
+    fn collected(&self, s: &Source, list: Node, depth: usize) -> Option<Type> {
+        let depth = depth.checked_sub(1)?;
+        let inner = list.parent()?;
+        let list = inner.parent().filter(|l| l.kind() == "argument_list")?;
+        let call = list.parent().filter(|c| c.kind() == "method_invocation")?;
+        let (object, name) = (child(call, "object")?, s.text(child(call, "name")?));
+        if s.text(object) == b"Collectors" {
+            return if matches!(name, b"groupingBy" | b"partitioningBy" | b"filtering") { self.collected(s, list, depth) } else { None };
+        }
+        let (of, t) = self.jdk(&self.receiver(s, call, depth)?)?;
+        (matches!(of, Jdk::Stream | Jdk::Collection) && matches!(name, b"collect" | b"sorted" | b"min" | b"max" | b"sort")).then(|| t.arg(0))?
+    }
+
+    /// The type of the JDK that this one is, with what stands in its `<…>`.
+    fn jdk(&self, t: &Type) -> Option<(Jdk, Type)> {
+        let found = self.seen_as(t, |t| matches!(t.of, Head::Jdk(_))).filter(|_| t.dims == 0)?;
+        let Head::Jdk(of) = found.of else { return None };
+        Some((of, found))
     }
 
     /// The type of a parameter of the only abstract method of an interface.
-    fn takes(&self, id: Id, index: usize, depth: usize) -> Option<Type> {
+    fn takes(&self, t: &Type, index: usize, depth: usize) -> Option<Type> {
+        let id = match t.of {
+            Head::Jdk(of) => return of.given(index).and_then(|i| t.arg(i)),
+            Head::Here(id) => id,
+            _ => return None,
+        };
         let (all, sure) = self.all_above(id);
         let mut found = None;
         for t in all {
@@ -775,13 +1104,76 @@ impl<'a> Types<'a> {
         }
         let id: Id = found?;
         let s = self.source(id.0, id.1)?;
-        self.type_at(&s, parameter_type(*parameters(s.node(id.2)?.parent()?).get(index)?)?, depth)
+        let of = self.type_at(&s, parameter_type(*parameters(s.node(id.2)?.parent()?).get(index)?)?, depth)?;
+        of.fill(&self.given_to(t, id))
+    }
+
+    /// The type of what a lambda or a reference to a method gives for an argument.
+    fn gives(&self, s: &Source, node: Node, depth: usize) -> Option<Type> {
+        let depth = depth.checked_sub(1)?;
+        match node.kind() {
+            "lambda_expression" => {
+                let body = child(node, "body")?;
+                if body.kind() != "block" {
+                    return self.type_of(s, body, depth);
+                }
+                let (mut all, mut found) = (children(body), None);
+                while let Some(n) = all.pop() {
+                    match n.kind() {
+                        "return_statement" => {
+                            if found.replace(*children(n).first()?).is_some() {
+                                return None;
+                            }
+                        }
+                        "lambda_expression" | "class_body" => {}
+                        _ => all.extend(children(n)),
+                    }
+                }
+                self.type_of(s, found?, depth)
+            }
+            "method_reference" => {
+                let object = node.named_child(0)?;
+                let of = match object.kind() {
+                    "type_identifier" | "scoped_type_identifier" | "generic_type" | "array_type" => self.type_at(s, object, depth),
+                    _ => self.type_of(s, object, depth),
+                };
+                let mut of = self.solid(of?, depth)?;
+                if of.args.is_empty() {
+                    of.args.push(None);
+                }
+                let name = children(node).into_iter().last().filter(|n| *n != object);
+                let Some(name) = name else { return s.text(node).ends_with(b"new").then_some(of) };
+                let Type { of: Head::Here(id), dims: 0, .. } = of else { return None };
+                let (found, external) = self.methods(id, s.text(name), None).ok()?;
+                let found = not_overridden(&found);
+                match &found[..] {
+                    [m] if !external => self.member_type(&of, m.1, vec![], depth),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
     }
 
     /// The class whose method a call without an object means: the innermost one that has a method of this name.
     fn owner(&self, s: &Source, node: Node, name: &[u8], depth: usize) -> Option<Id> {
         for scope in s.scopes(node) {
-            let Scope::Named(id) = scope else { return None };
+            let id = match scope {
+                Scope::Named(id) => id,
+                Scope::Unnamed(body, of) => {
+                    if members_of(body, "method_declaration").into_iter().filter_map(|m| child(m, "name")).any(|n| s.text(n) == name) {
+                        return None;
+                    }
+                    match self.type_at(s, of?, depth)?.of {
+                        Head::Here(id) => id,
+                        Head::Jdk(_) if !OBJECT.iter().any(|m| m.as_bytes() == name) => continue,
+                        _ => return None,
+                    }
+                }
+            };
+            if s.decl(id.2).is_some_and(|(_, d)| d.kind == Kind::Enum && s.at == (id.0, id.1)) && ENUM.contains(&name) {
+                return None;
+            }
             let (all, sure) = self.all_above(id);
             if all.iter().any(|t| self.source(t.0, t.1).is_some_and(|s| s.members(t.2, name).any(|d| d.kind.is_callable()))) {
                 return Some(id);
@@ -793,21 +1185,211 @@ impl<'a> Types<'a> {
         None
     }
 
-    fn call(&self, s: &Source, node: Node, depth: usize) -> Option<Id> {
-        let depth = depth.checked_sub(1)?;
-        let name = s.text(child(node, "name")?);
-        let list = child(node, "arguments")?;
-        let arguments = children(list).into_iter().filter(|n| !n.kind().ends_with("comment")).count();
-        if let Some(object) = child(node, "object") {
-            let Type(of, 0) = self.type_of(s, object, depth)? else { return None };
-            return self.method(of, name, arguments).ok()?;
+    /// The type whose member an `import static` gives this name. `Err` when it is none of the repository.
+    fn imported(&self, s: &Source, name: &[u8]) -> Option<Result<Id, ()>> {
+        let text = |i: &crate::symbols::extract::Import| -> String { String::from_utf8_lossy(&s.text[i.path.clone()]).split_whitespace().collect() };
+        let named = |path: &str| {
+            let of = self.named(path.rsplit('.').next().unwrap_or_default().as_bytes());
+            let all: Vec<Id> = of.iter().filter(|d| d.1.is_type() && format!("{}.{}", d.3, d.2.join(".")) == path).map(|d| d.0).collect();
+            self.seen_from(s, all)
+        };
+        let name = str::from_utf8(name).ok()?;
+        let mut all = s.parsed.imports.iter().filter(|i| i.is_static && !i.wildcard).map(text);
+        if let Some(path) = all.find(|p| p.rsplit_once('.').is_some_and(|p| p.1 == name)) {
+            let of = path.rsplit_once('.')?.0;
+            return match named(of) {
+                Some(id) => Some(Ok(id)),
+                None => self.is_foreign(of).then_some(Err(())),
+            };
         }
-        self.method(self.owner(s, node, name, depth)?, name, arguments).ok()?
+        // With several, another one can have it too.
+        let mut all = s.parsed.imports.iter().filter(|i| i.is_static && i.wildcard).map(text);
+        let id = named(&all.next().filter(|_| all.next().is_none())?)?;
+        let has = |t: &Id| self.source(t.0, t.1).is_some_and(|s| s.members(t.2, name.as_bytes()).next().is_some());
+        self.all_above(id).0.iter().any(has).then_some(Ok(id))
     }
 
-    fn field_of(&self, s: &Source, node: Node, depth: usize) -> Option<Id> {
-        let Type(of, 0) = self.type_of(s, child(node, "object")?, depth.checked_sub(1)?)? else { return None };
-        self.field(of, s.text(child(node, "field")?), depth).ok()?
+    /// Whether what has this full name is surely not of this repository, and so extends nothing of it. What is generated
+    /// for the repository has a package that begins as those of the repository do.
+    fn is_foreign(&self, path: &str) -> bool {
+        let begin = |p: &str| p.split('.').take(2).collect::<Vec<_>>().join(".");
+        if ["java.", "javax."].iter().any(|p| path.starts_with(p)) {
+            return true;
+        }
+        let own = self.own.get_or_init(|| {
+            let (mut count, mut packages) = (HashMap::<String, usize>::new(), HashSet::new());
+            for (p, f) in self.symbols.files() {
+                let table = &self.symbols.parts[p].table;
+                let file = table.file(f);
+                if file.language.is_some_and(|l| matches!(LANGUAGES[l].name, "java" | "kotlin"))
+                    && let Some(package) = table.package(&file)
+                {
+                    let package = String::from_utf8_lossy(package).into_owned();
+                    *count.entry(begin(&package)).or_default() += 1;
+                    packages.insert(package);
+                }
+            }
+            let all: usize = count.values().sum();
+            (count.into_iter().filter(|c| c.1 * 20 >= all).map(|c| c.0).collect(), packages)
+        });
+        let package: Vec<&str> = path.split('.').take_while(|p| !p.starts_with(|c: char| c.is_ascii_uppercase())).collect();
+        path.contains('.') && !own.0.contains(&begin(path)) && !own.1.contains(&package.join("."))
+    }
+
+    /// The type of what a method is called on.
+    fn receiver(&self, s: &Source, call: Node, depth: usize) -> Option<Type> {
+        match child(call, "object") {
+            Some(object) => self.solid(self.type_of(s, object, depth)?, depth),
+            None => {
+                let name = s.text(child(call, "name")?);
+                let of = self.owner(s, call, name, depth).map(|id| self.own(id));
+                of.or_else(|| self.imported(s, name)?.ok().map(Type::here))
+            }
+        }
+    }
+
+    fn call(&self, s: &Source, node: Node, depth: usize) -> Option<Id> {
+        let depth = depth.checked_sub(1)?;
+        let arguments = arguments(child(node, "arguments")?).len();
+        let Type { of: Head::Here(of), dims: 0, .. } = self.receiver(s, node, depth)? else { return None };
+        self.method(of, s.text(child(node, "name")?), arguments).ok()?
+    }
+
+    /// The type of what a call gives.
+    fn result(&self, s: &Source, node: Node, depth: usize) -> Option<Type> {
+        let name = s.text(child(node, "name")?);
+        let all = arguments(child(node, "arguments")?);
+        if let Some(object) = child(node, "object")
+            && s.text(object) == b"Objects"
+            && name.starts_with(b"requireNonNull")
+        {
+            return self.type_of(s, *all.first()?, depth);
+        }
+        if name == b"getClass" && all.is_empty() {
+            return Some(Type { args: vec![None], ..Head::Jdk(Jdk::Class).into() });
+        }
+        if let Some(object) = child(node, "object")
+            && let Some(of) = jdk::makes(s.text(object), name)
+        {
+            let mut types = all.iter().map(|a| self.type_of(s, *a, depth));
+            let first = types.next()??;
+            if let jdk::Makes::Elements = of {
+                return (first.dims > 0).then(|| Type { args: vec![Some(Type { dims: first.dims - 1, ..first })], ..Head::Jdk(Jdk::Stream).into() });
+            }
+            if first.dims > 0 {
+                return None;
+            }
+            return match of {
+                jdk::Makes::Of(of) => types.all(|t| t.as_ref() == Some(&first)).then(|| Type { args: vec![Some(first)], ..Head::Jdk(of).into() }),
+                _ => Some(first),
+            };
+        }
+        // What is not generic gives nothing of this repository, unless an argument says what.
+        let plain = || {
+            let one = |a: &Node| self.type_of(s, *a, depth).is_some_and(|t| matches!(t.of, Head::Outside | Head::Final) && t.args.is_empty());
+            all.iter().all(|a| a.kind() != "class_literal" && (a.kind().ends_with("_literal") || one(a))).then(|| Head::Outside.into())
+        };
+        let of = match self.receiver(s, node, depth) {
+            Some(of) => of,
+            // `Base64.getDecoder()`
+            None => {
+                let object = child(node, "object").filter(|o| o.kind() == "identifier")?;
+                let of_type = matches!(self.variable(s, object, depth), Ok(None)) || like_type(s, object);
+                return if of_type && self.outside(s, object).is_some() { plain() } else { None };
+            }
+        };
+        if matches!(of.of, Head::Outside | Head::Final) && of.dims == 0 && of.args.is_empty() {
+            return plain();
+        }
+        if let Type { of: Head::Here(id), dims: 0, .. } = of {
+            let (found, _) = self.methods(id, name, Some(all.len())).ok()?;
+            if let Some(first) = found.first() {
+                let t = self.returns(s, &of, first.1, &all, depth)?;
+                // Another one with as many parameters gives the same.
+                let others = not_overridden(&found);
+                return others.iter().skip(1).all(|m| self.returns(s, &of, m.1, &all, depth).as_ref() == Some(&t)).then_some(t);
+            }
+        }
+        let (of, t) = self.jdk(&of)?;
+        let arg = |i: usize| t.arg(i);
+        Some(match of.gives(name, all.len())? {
+            jdk::Gives::Arg(i) => arg(i)?,
+            jdk::Gives::Same => t,
+            jdk::Gives::Of(of, which) => Type { args: which.iter().map(|i| arg(*i)).collect(), ..Head::Jdk(of).into() },
+            jdk::Gives::Mapped => Type { args: vec![self.gives(s, *all.first()?, depth)], ..t },
+            jdk::Gives::Flat => self.gives(s, *all.first()?, depth)?,
+            jdk::Gives::Entries => {
+                let entry = Type { args: vec![arg(0), arg(1)], ..Head::Jdk(Jdk::Entry).into() };
+                Type { args: vec![Some(entry)], ..Head::Jdk(Jdk::Collection).into() }
+            }
+            jdk::Gives::Collected => {
+                let to = children(*all.first()?);
+                let known = s.text(*to.first()?) == b"Collectors" && matches!(s.text(*to.get(1)?), b"toList" | b"toSet" | b"toUnmodifiableList" | b"toUnmodifiableSet");
+                known.then(|| Type { args: vec![arg(0)], ..Head::Jdk(Jdk::Collection).into() })?
+            }
+        })
+    }
+
+    /// The type of what a method gives, with the parameters of its own that its arguments show: `get(Shop.class)`.
+    fn returns(&self, s: &Source, of: &Type, method: Id, all: &[Node], depth: usize) -> Option<Type> {
+        let m = self.source(method.0, method.1)?;
+        let more = self.shown(s, &m, m.node(method.2)?.parent()?, all, true, depth);
+        self.member_type(of, method, more, depth)
+    }
+
+    /// What the parameters of a generic method are, as its arguments show it.
+    fn shown(&self, s: &Source, m: &Source, method: Node, all: &[Node], lambdas: bool, depth: usize) -> Given {
+        let vars = type_parameters(method);
+        if vars.is_empty() {
+            return vec![];
+        }
+        let takes: Vec<(Node, Option<Type>)> = parameters(method).into_iter().filter_map(|p| Some((p, self.type_at(m, parameter_type(p)?, depth)))).collect();
+        let one = |v: Id| -> Option<Type> {
+            let mut plain: Option<Type> = None;
+            for ((p, t), a) in takes.iter().zip(all) {
+                let Some(t) = t.as_ref().filter(|t| mentions(t, v)) else { continue };
+                let lambda = matches!(a.kind(), "lambda_expression" | "method_reference");
+                let found = if lambda {
+                    let last = match t.of {
+                        Head::Jdk(Jdk::Holder) => 0,
+                        Head::Jdk(Jdk::Takes) => 1,
+                        _ => usize::MAX,
+                    };
+                    t.arg(last).filter(|t| lambdas && *t == Head::Var(v).into()).and_then(|_| self.gives(s, *a, depth))
+                } else {
+                    self.type_of(s, *a, depth).and_then(|a| self.part(t, &a, v))
+                };
+                // What stands in `<…>` is exactly that type.
+                if t.of != Head::Var(v) && !lambda && found.is_some() {
+                    return found;
+                }
+                if p.kind() == "spread_parameter" || found.is_none() || plain.as_ref().is_some_and(|p| Some(p) != found.as_ref()) {
+                    return None;
+                }
+                plain = found;
+            }
+            plain
+        };
+        vars.into_iter().map(|v| (m.at.0, m.at.1, v.start_byte())).map(|v| (v, one(v))).collect()
+    }
+
+    /// What stands in `a` where `of` has the parameter `v`.
+    fn part(&self, of: &Type, a: &Type, v: Id) -> Option<Type> {
+        if of.of == Head::Var(v) {
+            return (a.dims >= of.dims && a.of != Head::Any).then(|| Type { dims: a.dims - of.dims, ..a.clone() });
+        }
+        if of.dims != a.dims {
+            return None;
+        }
+        let a = self.seen_as(a, |t| t.of == of.of)?;
+        of.args.iter().zip(&a.args).find_map(|(o, a)| self.part(o.as_ref()?, a.as_ref()?, v))
+    }
+
+    fn field_of(&self, s: &Source, node: Node, depth: usize) -> Option<(Type, Id)> {
+        let depth = depth.checked_sub(1)?;
+        let of = self.solid(self.type_of(s, child(node, "object")?, depth)?, depth)?;
+        let Type { of: Head::Here(id), dims: 0, .. } = of else { return None };
+        Some((of, self.field(id, s.text(child(node, "field")?), depth).ok()??))
     }
 
     /// The type that the declaration of a field or of a method gives it.
@@ -816,7 +1398,7 @@ impl<'a> Types<'a> {
         let (_, d) = s.decl(id.2)?;
         let node = s.node(d.name.start)?.parent()?;
         if node.kind() == "enum_constant" {
-            return s.parsed.decls.get(d.parent as usize).map(|d| Type(s.id(d), 0));
+            return s.parsed.decls.get(d.parent as usize).map(|d| Type::here(s.id(d)));
         }
         let of = if node.kind() == "variable_declarator" { node.parent()? } else { node };
         if child(node, "dimensions").is_some() {
@@ -836,10 +1418,29 @@ impl<'a> Types<'a> {
                 break;
             }
             if n.kind().ends_with("_body") && n.kind() != "constructor_body" {
-                let id = child(parent, "name").filter(|_| parent.kind() != "enum_constant").and_then(|n| s.decl(n.start_byte())).map(|(_, d)| s.id(d));
-                let id = id.ok_or(())?;
+                let of = if parent.kind() == "object_creation_expression" {
+                    for f in members_of(n, "field_declaration") {
+                        let named = children(f).into_iter().filter(|d| d.kind() == "variable_declarator").find(|d| child(*d, "name").is_some_and(|n| s.text(n) == name));
+                        if let Some(d) = named {
+                            let of = child(f, "type").filter(|_| child(d, "dimensions").is_none());
+                            return of.and_then(|t| self.type_at(s, t, depth)).ok_or(()).map(Some);
+                        }
+                    }
+                    child(parent, "type").and_then(|t| self.type_at(s, t, depth)).ok_or(())?
+                } else {
+                    let id = child(parent, "name").filter(|_| parent.kind() != "enum_constant").and_then(|n| s.decl(n.start_byte())).map(|(_, d)| s.id(d));
+                    self.own(id.ok_or(())?)
+                };
+                let id = match of.of {
+                    Head::Here(id) => id,
+                    Head::Jdk(_) => {
+                        n = parent;
+                        continue;
+                    }
+                    _ => return Err(()),
+                };
                 match self.field(id, name, depth) {
-                    Ok(Some(f)) => return self.declared(f, depth).ok_or(()).map(Some),
+                    Ok(Some(f)) => return self.member_type(&of, f, vec![], depth).ok_or(()).map(Some),
                     Ok(None) => {}
                     // A type that is not here seldom has a field for its heirs, but it can.
                     Err(()) => return Err(()),
@@ -871,39 +1472,59 @@ impl<'a> Types<'a> {
         };
         let given = given.ok_or(())?;
         let value = value.or_else(|| child(of, "value").filter(|_| of.kind() == "resource"));
+        if s.text(given) == b"var" && of.kind() == "enhanced_for_statement" {
+            let all = child(of, "value").and_then(|v| self.type_of(s, v, depth)).and_then(|t| self.solid(t, depth)).ok_or(())?;
+            if all.dims > 0 {
+                return Ok(Some(Type { dims: all.dims - 1, ..all }));
+            }
+            return self.jdk(&all).filter(|(of, _)| *of == Jdk::Collection).and_then(|(_, t)| t.arg(0)).ok_or(()).map(Some);
+        }
         let found = if s.text(given) == b"var" { value.and_then(|v| self.type_of(s, v, depth)) } else { self.type_at(s, given, depth) };
         found.ok_or(()).map(Some)
     }
 
     fn type_of(&self, s: &Source, node: Node, depth: usize) -> Option<Type> {
         let depth = depth.checked_sub(1)?;
+        // `Shop.open()`
+        let named = || self.type_named(s, node, depth).map(Type::here);
         match node.kind() {
             "identifier" => match self.variable(s, node, depth) {
                 Ok(Some(t)) => Some(t),
-                // `Shop.open()`
-                Ok(None) => self.type_named(s, node, depth).map(|t| Type(t, 0)),
-                Err(()) if like_type(s, node) => self.type_named(s, node, depth).map(|t| Type(t, 0)),
+                _ if let Some(Ok(id)) = self.imported(s, s.text(node)) => {
+                    let f = self.field(id, s.text(node), depth).ok()??;
+                    self.member_type(&Type::here(id), f, vec![], depth)
+                }
+                Ok(None) => named(),
+                Err(()) if like_type(s, node) => named(),
                 Err(()) => None,
             },
             "this" => match s.scopes(node).into_iter().next()? {
-                Scope::Named(id) => Some(Type(id, 0)),
-                Scope::Unnamed => None,
+                Scope::Named(id) => Some(self.own(id)),
+                Scope::Unnamed(..) => None,
             },
             "super" => match s.scopes(node).into_iter().next()? {
-                Scope::Named(id) => self.above(id, depth).class.map(|t| Type(t, 0)),
-                Scope::Unnamed => None,
+                Scope::Named(id) => {
+                    let of = Head::Here(self.above(id, depth).class?);
+                    Some(self.seen_as(&self.own(id), |t| t.of == of).unwrap_or(of.into()))
+                }
+                Scope::Unnamed(..) => None,
             },
             "parenthesized_expression" => self.type_of(s, *children(node).last()?, depth),
-            "method_invocation" => self.declared(self.call(s, node, depth)?, depth),
+            "method_invocation" => self.result(s, node, depth),
             "field_access" => match self.field_of(s, node, depth) {
-                Some(f) => self.declared(f, depth),
-                None => self.type_named(s, node, depth).map(|t| Type(t, 0)),
+                Some((of, f)) => self.member_type(&of, f, vec![], depth),
+                None => named(),
             },
             "cast_expression" | "object_creation_expression" => self.type_at(s, child(node, "type")?, depth),
-            "array_access" => self.type_of(s, child(node, "array")?, depth).filter(|t| t.1 > 0).map(|t| Type(t.0, t.1 - 1)),
+            "class_literal" => {
+                let of = *children(node).first()?;
+                Some(Type { args: vec![self.type_at(s, of, depth)], ..Head::Jdk(Jdk::Class).into() })
+            }
+            "string_literal" => Some(Head::Final.into()),
+            "array_access" => self.type_of(s, child(node, "array")?, depth).filter(|t| t.dims > 0).map(|t| Type { dims: t.dims - 1, ..t }),
             "ternary_expression" => {
                 let of = |name| self.type_of(s, child(node, name)?, depth);
-                of("consequence").filter(|t| of("alternative") == Some(*t))
+                of("consequence").filter(|t| of("alternative").as_ref() == Some(t))
             }
             _ => None,
         }
