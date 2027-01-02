@@ -15,7 +15,7 @@ use jdk::Jdk;
 use crate::symbols::Symbols;
 use crate::symbols::extract::{Decl, Extractor, Parsed};
 use crate::symbols::languages::{self, LANGUAGES};
-use crate::symbols::table::{BODY, Kind, NONE, RefKind};
+use crate::symbols::table::{BODY, Kind, NONE, PRIVATE, RefKind};
 
 mod jdk;
 
@@ -307,6 +307,11 @@ impl Source {
     fn members<'s>(&'s self, of: usize, name: &'s [u8]) -> impl Iterator<Item = &'s Decl> {
         let parent = self.decl(of).map_or(NONE, |d| d.0);
         self.parsed.decls.iter().filter(move |d| parent != NONE && d.parent == parent && &self.text[d.name.clone()] == name)
+    }
+
+    /// The members that a type below this one has from it: a private one is not inherited.
+    fn given_down<'s>(&'s self, of: usize, name: &'s [u8]) -> impl Iterator<Item = &'s Decl> {
+        self.members(of, name).filter(|d| d.flags & PRIVATE == 0)
     }
 
     /// The local variable that the name at a node means. `Err` in doubt.
@@ -894,20 +899,34 @@ impl<'a> Types<'a> {
 
     /// The field of this name in a type or above it.
     fn field(&self, id: Id, name: &[u8], depth: usize) -> Result<Option<Id>, ()> {
-        let depth = depth.checked_sub(1).ok_or(())?;
         let s = self.source(id.0, id.1).ok_or(())?;
         if let Some(d) = s.members(id.2, name).find(|d| matches!(d.kind, Kind::Field | Kind::Constant)) {
             return Ok(Some(s.id(d)));
         }
+        self.field_above(id, name, depth)
+    }
+
+    /// The field that a type has from those above it.
+    fn field_above(&self, id: Id, name: &[u8], depth: usize) -> Result<Option<Id>, ()> {
+        let depth = depth.checked_sub(1).ok_or(())?;
         let above = self.above(id, depth);
         let mut found = HashSet::new();
         for t in &above.types {
-            found.extend(self.field(*t, name, depth)?);
+            found.extend(self.field_given(*t, name, depth)?);
         }
         match found.len() {
             1 => Ok(found.into_iter().next()),
             0 if !above.doubt && !above.external => Ok(None),
             _ => Err(()),
+        }
+    }
+
+    /// The field that a type gives to those below it.
+    fn field_given(&self, id: Id, name: &[u8], depth: usize) -> Result<Option<Id>, ()> {
+        let s = self.source(id.0, id.1).ok_or(())?;
+        match s.given_down(id.2, name).find(|d| matches!(d.kind, Kind::Field | Kind::Constant)) {
+            Some(d) => Ok(Some(s.id(d))),
+            None => self.field_above(id, name, depth),
         }
     }
 
@@ -923,7 +942,7 @@ impl<'a> Types<'a> {
         while let Some(t) = all.get(at).copied() {
             at += 1;
             let s = self.source(t.0, t.1).ok_or(())?;
-            for d in s.members(t.2, name).filter(|d| d.kind.is_callable() && d.kind != Kind::Constructor) {
+            for d in s.members(t.2, name).filter(|d| d.kind.is_callable() && d.kind != Kind::Constructor && (t == id || d.flags & PRIVATE == 0)) {
                 let node = s.node(d.name.start).and_then(|n| n.parent()).ok_or(())?;
                 // An annotation has `int size();`.
                 let given = parameters(node);
@@ -1181,14 +1200,14 @@ impl<'a> Types<'a> {
     /// The class whose method a call without an object means: the innermost one that has a method of this name.
     fn owner(&self, s: &Source, node: Node, name: &[u8], depth: usize) -> Option<Id> {
         for scope in s.scopes(node) {
-            let id = match scope {
-                Scope::Named(id) => id,
+            let (id, below) = match scope {
+                Scope::Named(id) => (id, false),
                 Scope::Unnamed(body, of) => {
                     if members_of(body, "method_declaration").into_iter().filter_map(|m| child(m, "name")).any(|n| s.text(n) == name) {
                         return None;
                     }
                     match self.type_at(s, of?, depth)?.of {
-                        Head::Here(id) => id,
+                        Head::Here(id) => (id, true),
                         Head::Jdk(_) if !OBJECT.iter().any(|m| m.as_bytes() == name) => continue,
                         _ => return None,
                     }
@@ -1198,7 +1217,7 @@ impl<'a> Types<'a> {
                 return None;
             }
             let (all, sure) = self.all_above(id);
-            if all.iter().any(|t| self.source(t.0, t.1).is_some_and(|s| s.members(t.2, name).any(|d| d.kind.is_callable()))) {
+            if all.iter().any(|t| self.source(t.0, t.1).is_some_and(|s| s.members(t.2, name).any(|d| d.kind.is_callable() && (*t == id && !below || d.flags & PRIVATE == 0)))) {
                 return Some(id);
             }
             if !sure || all.iter().any(|t| self.above(*t, depth).external) {
@@ -1465,7 +1484,8 @@ impl<'a> Types<'a> {
                     }
                     _ => return Err(()),
                 };
-                match self.field(id, name, depth) {
+                let field = if parent.kind() == "object_creation_expression" { self.field_given(id, name, depth) } else { self.field(id, name, depth) };
+                match field {
                     Ok(Some(f)) => return self.member_type(&of, f, vec![], depth).ok_or(()).map(Some),
                     Ok(None) => {}
                     // A type that is not here seldom has a field for its heirs, but it can.

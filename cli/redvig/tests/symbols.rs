@@ -1904,6 +1904,17 @@ fn the_method_of_a_superclass_is_meant_and_not_that_of_an_interface() {
     assert!(!repo.same(&["refs", "Else.right"]).contains("p/All.java:6: call"));
 }
 
+/// A private member is not inherited, so the variable or the method around the class is meant.
+#[test]
+fn a_private_member_hides_nothing_below_its_type() {
+    let repo = Repo::new("private-members");
+    repo.write("p/All.java", "package p;\nclass Values { void next() {} }\nclass Other { void next() {} }\nclass Base { private Other values; private void step() {} }\nclass Outer {\n  void step() {}\n  void f(Values values) { new Base() { void g() { values.next(); step(); } }; }\n  class In extends Base { void h() { step(); } }\n}\n");
+    let answer = repo.same(&["refs", "Values.next"]);
+    assert!(answer.contains("surely Values.next, 1:\np/All.java:7: call"), "{answer}");
+    let answer = repo.same(&["refs", "Outer.step"]);
+    assert!(answer.contains("surely Outer.step, 2:\np/All.java:7: call") && answer.contains("p/All.java:8: call"), "{answer}");
+}
+
 /// Agents point at a declaration to say which one they mean, and count its column wrong.
 #[test]
 fn a_place_means_the_declaration_there() {

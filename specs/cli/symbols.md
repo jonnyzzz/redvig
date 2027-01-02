@@ -179,6 +179,7 @@ method, function, or field is not. The first line says how many were left out.
   Of the JDK, collections, maps, streams, `Optional`, the types of `java.util.function`, and types that hold one value are
   known. `Shop<?>` and `Shop` without `<…>` hold what the parameter of `Shop` extends.
 - an anonymous class has the members of the type that it extends, and `import static` names the type of a method.
+- a method of a superclass is meant before the same one of an interface, and a private member is not inherited.
 
 Of several types with the same full name, the one in the module of the file is meant, and else never one that another module
 has only for its tests: a module is the directory above `src`.
