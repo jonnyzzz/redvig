@@ -601,20 +601,14 @@ java/shop/store/Store.java:2: type in Store.open: public interface Store { Store
     let size: Vec<&str> = size.lines().filter(|l| !l.contains(": declaration [")).collect();
     assert_eq!(size.get(1).copied(), Some("java/shop/Shop.java:9: call [2] in Shop.sell (8-13): int size = item.size();"));
     assert!(size.iter().skip(2).all(|l| l.contains(": code: ") || l.contains(": comment: ")), "{size:?}");
-    assert!(repo.same(&["refs", &repo.place("java/shop/model/Item.java", "size")]).starts_with("3 uses of the name size; "));
+    assert!(repo.same(&["refs", &repo.place("java/shop/model/Item.java", "size")]).starts_with("shop.model.Item.size: "));
     assert!(repo.same(&["refs", &repo.place("java/shop/Shop.java", "item)")]).contains("local variable or parameter item"));
     assert_eq!(repo.run(&["refs", "main"]).status.code(), Some(1));
     // A qualified name has the answer of its last part, after a line that says so.
     let by_last = repo.same(&["refs", "Item.size"]);
     let (first, rest) = by_last.split_once('\n').unwrap();
-    assert!(first.starts_with("Item.size: these are the uses of the name size"), "{first}");
-    // The same uses, but the sure ones first.
-    let sorted = |answer: &str| {
-        let mut lines: Vec<String> = answer.lines().filter(|l| l.contains(": ") && !l.contains(" the word")).map(String::from).collect();
-        lines.sort();
-        lines
-    };
-    assert_eq!(sorted(rest), sorted(repo.same(&["refs", "size"]).split_once('\n').unwrap().1));
+    // Uses in languages that cannot call Java are left out.
+    assert!(first.starts_with("Item.size: 2 uses of size left out, of types that are neither above nor below it"), "{first}");
     assert!(rest.contains("surely Item.size, 1:\njava/shop/Shop.java:9: call"), "{rest}");
     assert_eq!(repo.run(&["refs", "Shop.java"]).status.code(), Some(2));
     assert_eq!(repo.run(&["refs", "Item."]).status.code(), Some(2));
@@ -624,8 +618,13 @@ java/shop/store/Store.java:2: type in Store.open: public interface Store { Store
         assert_eq!(o.status.code(), Some(1), "{args:?}");
         String::from_utf8(o.stderr).unwrap()
     };
-    let hidden = "refs: no use of audit with this path, -g, -k, -p, -t, or --no-tests; the whole repository has 1";
-    assert!(nothing(&["refs", "-k", "inherit", "audit"]).contains(hidden));
+    assert!(nothing(&["refs", "-k", "inherit", "audit"]).contains("refs: nothing inherits from audit in "));
+    assert!(nothing(&["refs", "-k", "inherit,type", "audit"]).contains("refs: no use of audit with -k inherit,type; the whole repository has 1"));
+    // The path of the declaration is not where the uses are.
+    let there = nothing(&["refs", "-k", "call", "-l", "size", "java/shop/model/Item.java"]);
+    assert!(there.contains("no use of size with this path and -k call; "), "{there}");
+    assert!(there.contains("; size is declared there, and refs Item.size without the path has its uses"), "{there}");
+    assert!(!nothing(&["refs", "Item", "c"]).contains("declared there"));
     assert!(nothing(&["refs", "Item", "c"]).contains("the whole repository has 3"));
     assert!(nothing(&["refs", "absent", "java"]).contains("refs: no use of absent in "));
     assert!(nothing(&["def", "Shop.size"]).contains(" of size: ask for that name alone"));
@@ -655,6 +654,10 @@ fn refs_has_every_line_with_the_word() {
     repo.write("every/src/test/T.java", "class T { void f() { lonely(); } }\n");
     repo.write("every/.hidden.md", "lonely\n");
     repo.write("every/image.bin", "a\0lonely\n");
+    // The names of the files alone: with a use, or with a line that can be one.
+    let files = repo.run(&["refs", "-l", "lonely"]);
+    assert_eq!(String::from_utf8(files.stdout).unwrap(), "every/a.c\nevery/b.c\nevery/src/test/T.java\n");
+    assert!(String::from_utf8(files.stderr).unwrap().starts_with("refs: 2 uses of the name lonely; "));
     let expected = "\
 2 uses of the name lonely; 1 declaration has it; 4 other lines have the word (1 macro, 1 code, 1 comment, 1 text), and rg -w lonely finds no more
 every/a.c:4: call in f: int f(void) { log(\"lonely\"); return lonely(1); }
@@ -1677,7 +1680,7 @@ fn a_use_has_no_number_where_its_scope_leaves_a_doubt() {
     repo.write("a/Over.java", "package a;\nclass Over extends b.Base {\n  public void close() {}\n  void f() { close(1); }\n}\n");
     check("close", &[
         "a/Main.java:4: call [3] in Main.stop", "a/Main.java:8: call [1] in Helper.end", "a/Main.java:9: call [1] in Helper.Inner.f",
-        "a/Main.java:10: call [3] in Helper.Heir.f", "a/Main.java:11: call in Helper.g.f", "a/Main.java:12: call [1] in Helper.h", "a/Over.java:4: call [4] in Over.f",
+        "a/Main.java:10: call [3] in Helper.Heir.f", "a/Main.java:11: call [3] in Helper.g.f", "a/Main.java:12: call [1] in Helper.h", "a/Over.java:4: call [4] in Over.f",
     ]);
     // An inherited nested type hides the one of the package. The header of a type is outside of it.
     repo.write("a/Entry.java", "package a;\nclass Entry {}\n");
@@ -1749,12 +1752,12 @@ fn a_member_of_java_has_the_number_of_its_type() {
     let u = |line: usize, n: &str, within: &str| format!("a/Uses.java:{line}: call{n} in Uses.{within}");
     assert_eq!(numbers(&repo, &["refs", "byName"]), [
         u(8, " [3]", "field"), u(9, " [3]", "local"), u(9, " [5]", "local"), u(10, " [3]", "lambda"), u(10, " [3]", "lambda"),
-        u(11, " [2]", "two"), u(11, " [5]", "two"), u(12, "", "doubt"), u(12, "", "doubt"), u(13, "", "hidden.f"),
+        u(11, " [2]", "two"), u(11, " [5]", "two"), u(12, " [3]", "doubt"), u(12, "", "doubt"), u(13, " [5]", "hidden.f"),
     ]);
     // With its type, what can never be this method is left out, and what can or is not known stays.
-    assert_eq!(numbers(&repo, &["refs", "Other.byName"]), [u(9, " [5]", "local"), u(11, " [5]", "two"), u(12, "", "doubt"), u(12, "", "doubt"), u(13, "", "hidden.f")]);
+    assert_eq!(numbers(&repo, &["refs", "Other.byName"]), [u(9, " [5]", "local"), u(11, " [5]", "two"), u(13, " [5]", "hidden.f"), u(12, "", "doubt")]);
     let answer = repo.same(&["refs", "Realms.byName"]);
-    assert!(answer.starts_with("Realms.byName: 2 uses of byName left out") && answer.contains("jpa.byName"), "{answer}");
+    assert!(answer.starts_with("Realms.byName: 3 uses of byName left out") && answer.contains("jpa.byName"), "{answer}");
     assert_eq!(numbers(&repo, &["refs", "Realm.grant"]), [u(14, " [1]", "grants")]);
     assert!(repo.same(&["refs", "Realm.grant"]).starts_with("Realm.grant, which a type above declares: 1 use of grant left out"));
     // `Low` is a `Realms` by a class of Kotlin.
@@ -1799,7 +1802,7 @@ fn the_sure_uses_of_a_member_come_first() {
         "package a;", "import m.*;", "import m.route.Table;", "import lib.Router;", "class Uses extends lib.Case {",
         "  void sure(Source s) { s.route(); }",
         "  void above(Base b) { b.route(); }",
-        "  void unknown(java.util.List<Source> all) { all.get(0).route(); }",
+        "  void unknown(lib.Box<Source> all) { all.get(0).route(); }",
         "  void overloads(Request r, Object o) { r.route(null); }",
         "  void library() { Router.route(); }",
         "  void variable(String route) { System.out.println(route); }",
@@ -1830,6 +1833,100 @@ fn the_sure_uses_of_a_member_come_first() {
     repo.write("a/Marked.java", "package a;\n@m.Mark(tag = \"x\") class Marked { void f(m.Tagged t) { t.tag(); } }\n");
     let answer = repo.same(&["refs", "Mark.tag"]);
     assert!(answer.contains("a/Marked.java:2") && !answer.contains("t.tag()\n"), "{answer}");
+}
+
+/// Each line says whose `tag` javac takes: `/*A*/`, or `/*-*/` for one that is in no file of the repository.
+#[test]
+fn generic_types_tell_which_method_is_called() {
+    let repo = Repo::new("generic-receivers");
+    repo.write("m/src/main/java/p/A.java", "package p;\npublic class A { public String tag() { return null; } public A next() { return this; } public static A make() { return null; } }\n");
+    repo.write("m/src/main/java/p/B.java", "package p;\npublic class B { public String tag() { return null; } public A toA() { return null; } }\n");
+    // Another module has types of the same full names for its tests.
+    repo.write("n/src/test/java/p/A.java", "package p;\npublic class A { public String tag() { return null; } }\n");
+    repo.write("m/src/main/java/p/Box.java", "package p;\npublic class Box<T extends A> { T held; public T get() { return held; } public <V> V as(Class<V> c) { return null; } public <E> void each(Class<E> c, Fun<E> f) {} void own() { held.tag(); } }\n");
+    repo.write("m/src/main/java/p/Fun.java", "package p;\npublic interface Fun<X> { void run(X x); }\n");
+    repo.write("m/src/main/java/p/Sub.java", "package p;\npublic class Sub extends Box<Sub.Deep> { public static class Deep extends A { public String tag() { return null; } } }\n");
+    let lines = [
+        "package q;", "import java.util.*;", "import java.util.function.*;", "import java.util.stream.*;", "import p.*;", "import static p.A.make;", "class Uses {",
+        "  void list(List<A> a, Set<B> b) { a.get(0).tag(); /*A*/",
+        "    b.iterator().next().tag(); /*B*/",
+        "    for (var x : b) x.tag(); /*B*/",
+        "  }",
+        "  void stream(List<A> a, List<B> b) { a.stream().filter(x -> x.tag() != null); /*A*/",
+        "    b.stream().map(x -> x.toA()).forEach(x -> x.tag()); /*A*/",
+        "    b.stream().map(B::toA).map(A::next).findFirst().get().tag(); /*A*/",
+        "    b.stream().collect(Collectors.toMap(x -> x.tag(), x -> x)); /*B*/",
+        "    b.stream().sorted(Comparator.comparing(x -> x.tag())); /*B*/",
+        "  }",
+        "  void map(Map<String, B> m) { for (Map.Entry<String, B> e : m.entrySet()) e.getValue().tag(); /*B*/",
+        "    m.forEach((k, v) -> v.tag()); /*B*/",
+        "    m.values().stream().anyMatch(v -> v.tag() == null); /*B*/",
+        "  }",
+        "  void box(Box<?> any, Box raw, Box<Sub.Deep> deep) { any.get().tag(); /*A*/",
+        "    raw.get().tag(); /*A*/",
+        "    deep.get().tag(); /*D*/",
+        "    new Sub().get().tag(); /*D*/",
+        "    any.as(B.class).tag(); /*B*/",
+        "    any.each(B.class, x -> x.tag()); /*B*/",
+        "  }",
+        "  void anonymous() { new Fun<B>() { A mine; public void run(B b) { mine.tag(); } }; /*A*/",
+        "    make().tag(); /*A*/",
+        "    Optional.of(make()).map(x -> x.toString()).get().tag(); /*-*/",
+        "  }",
+        "  void library(lib.Thing t, Supplier<B> s) { s.get().tag(); /*B*/",
+        "    t.getClass().tag(); /*-*/",
+        "  }",
+        "}",
+    ];
+    repo.write("m/src/main/java/q/Uses.java", &lines.join("\n"));
+    let whose = |mark: &str| -> Vec<String> {
+        let of = |(i, l): (usize, &&str)| l.ends_with(&format!("/*{mark}*/")).then(|| format!("m/src/main/java/q/Uses.java:{}", i + 1));
+        lines.iter().enumerate().filter_map(of).collect()
+    };
+    for (name, mark) in [("A.tag", "A"), ("B.tag", "B"), ("Sub.Deep.tag", "D")] {
+        let answer = repo.same(&["refs", name, "m/src/main/java/q"]);
+        let [sure, _, unknown] = groups(&answer);
+        assert_eq!(sure, whose(mark), "{answer}");
+        assert_eq!(unknown, Vec::<String>::new(), "{answer}");
+    }
+}
+
+/// A class has a method from its superclass, also when a nearer interface asks for it.
+#[test]
+fn the_method_of_a_superclass_is_meant_and_not_that_of_an_interface() {
+    let repo = Repo::new("superclass-first");
+    repo.write("p/All.java", "package p;\nclass Top { public String right() { return null; } }\nclass Mid extends Top {}\ninterface Sided { String right(); }\nclass Low extends Mid implements Sided {\n  String f() { return right(); }\n}\ninterface Else { String right(); }\n");
+    for (name, group) in [("Top.right", 0), ("Sided.right", 1)] {
+        let answer = repo.same(&["refs", name]);
+        assert_eq!(answer.contains("surely"), group == 0, "{answer}");
+        assert!(answer.contains("p/All.java:6: call"), "{answer}");
+    }
+    assert!(!repo.same(&["refs", "Else.right"]).contains("p/All.java:6: call"));
+}
+
+/// A private member is not inherited, so the variable or the method around the class is meant.
+#[test]
+fn a_private_member_hides_nothing_below_its_type() {
+    let repo = Repo::new("private-members");
+    repo.write("p/All.java", "package p;\nclass Values { void next() {} }\nclass Other { void next() {} }\nclass Base { private Other values; private void step() {} }\nclass Outer {\n  void step() {}\n  void f(Values values) { new Base() { void g() { values.next(); step(); } }; }\n  class In extends Base { void h() { step(); } }\n}\n");
+    let answer = repo.same(&["refs", "Values.next"]);
+    assert!(answer.contains("surely Values.next, 1:\np/All.java:7: call"), "{answer}");
+    let answer = repo.same(&["refs", "Outer.step"]);
+    assert!(answer.contains("surely Outer.step, 2:\np/All.java:7: call") && answer.contains("p/All.java:8: call"), "{answer}");
+}
+
+/// Agents point at a declaration to say which one they mean, and count its column wrong.
+#[test]
+fn a_place_means_the_declaration_there() {
+    let repo = Repo::new("refs-of-a-place");
+    repo.write("p/A.java", "package p;\nclass A {\n  String tag() { return null; }\n  int x, y;\n}\nclass B { String tag() { return null; } }\nclass C { void f(A a, B b) {\n  a.tag();\n  b.tag();\n} }\n");
+    let wanted = repo.same(&["refs", "p.A.tag"]);
+    assert!(wanted.contains("p/A.java:8") && !wanted.contains("p/A.java:9"), "{wanted}");
+    for args in [&["refs", "p/A.java:3"][..], &["refs", "p/A.java:3:10"], &["refs", "p/A.java:3:1"], &["refs", "tag", "p/A.java:3:9"], &["refs", "p/A.java:3", "tag"]] {
+        assert_eq!(repo.same(args), wanted, "{args:?}");
+    }
+    // With several on the line, a wrong column says nothing.
+    assert_eq!(repo.run(&["refs", "p/A.java:4:1"]).status.code(), Some(2));
 }
 
 #[test]

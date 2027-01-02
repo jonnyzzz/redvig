@@ -9,7 +9,7 @@ Rust, C++, Kotlin, and C#. `-t` takes the names of `rg -t` too: `ts` is `.ts` an
 | `outline FILE[:LINE,...]...` | The package and the declarations of files, nested, with their lines. With lines, only the declarations around them. With more than 100 in all, those that have nothing inside are printed as lines and name, several to a line; `--full` prints all signatures. No declaration is left out. Several files are each under their name; one that cannot be read does not hide the others, and the exit code is 2 |
 | `symbols [-in] [-k KIND] [-p PACKAGE] [-t LANGUAGE] PATTERN [PATH...]` | Declarations whose name matches |
 | `def [-g GLOB] NAME... \| FILE:LINE:COL \| FILE:LINE [PATH...]` | Where a name is declared, the best candidate first |
-| `refs [-n] [-k KIND] [-g GLOB] [--no-tests] [-p PACKAGE] [-t LANGUAGE] NAME... \| FILE:LINE:COL \| FILE:LINE [PATH...]` | Uses of a name, or of all names that match a pattern, with the declaration around each, and its lines when it has several |
+| `refs [-n] [-l] [-k KIND] [-g GLOB] [--no-tests] [-p PACKAGE] [-t LANGUAGE] NAME... \| FILE:LINE:COL \| FILE:LINE [PATH...]` | Uses of a name, or of all names that match a pattern, with the declaration around each, and its lines when it has several |
 | `package [-t LANGUAGE] [NAME [DIR]]` | All packages, those that match a pattern, or the files of one and what they import |
 
 The [rules of the search commands](search.md#rules) hold here too: the CLI and the MCP tools give the same
@@ -175,13 +175,21 @@ method, function, or field is not. The first line says how many were left out.
 - in Java, the type of what stands before it has the member: `session.realms().getRealmByName()`. The type comes from the
   declarations of variables, fields, methods, and supertypes, and for a parameter of a lambda from the method that takes the
   lambda. A call has as many arguments as the method has parameters.
+- what stands in `<…>` goes along: `flows.stream().filter(flow -> flow.getAlias())`, `map.entrySet()`, and `box.get(Shop.class)`.
+  Of the JDK, collections, maps, streams, `Optional`, the types of `java.util.function`, and types that hold one value are
+  known. `Shop<?>` and `Shop` without `<…>` hold what the parameter of `Shop` extends.
+- an anonymous class has the members of the type that it extends, and `import static` names the type of a method.
+- a method of a superclass is meant before the same one of an interface, and a private member is not inherited.
+
+Of several types with the same full name, the one in the module of the file is meant, and else never one that another module
+has only for its tests: a module is the directory above `src`.
 
 The variable of `o instanceof Shop s` and of `case Shop s` is known only where Java has it: in the branch for which the test
 holds, and after `if (!(o instanceof Shop s)) return;`. Two methods are one, overridden, only when their parameters have the
 same types, with their packages; `String...` is `String[]`.
 
-There is none where the type is a parameter of a generic, where two methods have as many parameters, where a supertype is not in
-the repository and could have the method too, and for what the compiler adds to an enum.
+There is none where nothing shows the parameter of a generic method, where two methods have as many parameters, and for what the
+compiler adds to an enum. When a supertype is not in the repository, a method that the repository has is taken all the same.
 
 The name in `Info { exact: None }`, `draw(width=1)`, and `{ name: 1 }` is a field or a parameter, and never the function of that
 name. In Rust and Go it has the number of the field, when the name of the structure is there.
@@ -191,12 +199,15 @@ name. In Rust and Go it has the number of the field, when the name of the struct
 
 1. surely of `RealmProvider`: the type before the name has this member, whatever overload it is;
 2. of a type above or below it, which can be this member when it runs;
-3. not known. Nothing is dropped only because its type is not known, so the answer never misses a use.
+3. not known. This is also a call on a type of a library that `RealmProvider` extends. Nothing is dropped only because its type is not known, so the answer never misses a use.
 
 For this, a use needs no certain method: a type that has nothing to do with `RealmProvider` is enough. The parts of a
 package, types, local variables, and the members of an imported type that is not in the repository are left out too. In a
 class with a supertype that is not here, a name like `StorageException` is taken as the type that the file imports or its
-package has. The type can also have the member from a type above it. With more than 20,000 uses of the name there are no
+package has. The type can also have the member from a type above it. A member
+of a library is left out when `RealmProvider` extends nothing outside of the repository that could have it. A library is what the
+repository has no package of, and does not begin as its own packages do: code that is generated can extend types of the
+repository. Uses in other languages than Java and Kotlin are left out. With more than 20,000 uses of the name there are no
 groups. The calls that javac resolves in Keycloak and Elasticsearch are the check: none may be lost, and none of group 1
 may be wrong.
 
@@ -204,6 +215,15 @@ The first line says how many uses have a number.
 With more than 5,000 uses there are no numbers, and the first line says so. More than 8 declarations are only counted.
 
 `-k inherit` alone says that all levels are in the answer. Without that sentence, agents asked for the types below each type.
+And when nothing inherits from the type, the answer says so in these words.
+
+`-l` prints only the names of the files, as in rg: those with a use, and those with a line of the kinds macro, code, or not
+parsed, which can be one. The first line of the full answer goes to stderr, so that the names can go into a pipe. Agents
+asked for it, and after the error they searched again with `rg -l`.
+
+An empty answer names the filters that were given. Agents also give the file that declares a name, to say which one they
+mean: `refs findById .../PolicyStore.java`. A path limits where the uses are, so the answer is empty, and it has the command
+that they need: `refs PolicyStore.findById`.
 
 ## The Linux kernel
 
