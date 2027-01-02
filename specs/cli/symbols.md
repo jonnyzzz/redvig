@@ -175,13 +175,20 @@ method, function, or field is not. The first line says how many were left out.
 - in Java, the type of what stands before it has the member: `session.realms().getRealmByName()`. The type comes from the
   declarations of variables, fields, methods, and supertypes, and for a parameter of a lambda from the method that takes the
   lambda. A call has as many arguments as the method has parameters.
+- what stands in `<…>` goes along: `flows.stream().filter(flow -> flow.getAlias())`, `map.entrySet()`, and `box.get(Shop.class)`.
+  Of the JDK, collections, maps, streams, `Optional`, the types of `java.util.function`, and types that hold one value are
+  known. `Shop<?>` and `Shop` without `<…>` hold what the parameter of `Shop` extends.
+- an anonymous class has the members of the type that it extends, and `import static` names the type of a method.
+
+Of several types with the same full name, the one in the module of the file is meant, and else never one that another module
+has only for its tests: a module is the directory above `src`.
 
 The variable of `o instanceof Shop s` and of `case Shop s` is known only where Java has it: in the branch for which the test
 holds, and after `if (!(o instanceof Shop s)) return;`. Two methods are one, overridden, only when their parameters have the
 same types, with their packages; `String...` is `String[]`.
 
-There is none where the type is a parameter of a generic, where two methods have as many parameters, where a supertype is not in
-the repository and could have the method too, and for what the compiler adds to an enum.
+There is none where nothing shows the parameter of a generic method, where two methods have as many parameters, and for what the
+compiler adds to an enum. When a supertype is not in the repository, a method that the repository has is taken all the same.
 
 The name in `Info { exact: None }`, `draw(width=1)`, and `{ name: 1 }` is a field or a parameter, and never the function of that
 name. In Rust and Go it has the number of the field, when the name of the structure is there.
@@ -191,12 +198,15 @@ name. In Rust and Go it has the number of the field, when the name of the struct
 
 1. surely of `RealmProvider`: the type before the name has this member, whatever overload it is;
 2. of a type above or below it, which can be this member when it runs;
-3. not known. Nothing is dropped only because its type is not known, so the answer never misses a use.
+3. not known. This is also a call on a type of a library that `RealmProvider` extends. Nothing is dropped only because its type is not known, so the answer never misses a use.
 
 For this, a use needs no certain method: a type that has nothing to do with `RealmProvider` is enough. The parts of a
 package, types, local variables, and the members of an imported type that is not in the repository are left out too. In a
 class with a supertype that is not here, a name like `StorageException` is taken as the type that the file imports or its
-package has. The type can also have the member from a type above it. With more than 20,000 uses of the name there are no
+package has. The type can also have the member from a type above it. A member
+of a library is left out when `RealmProvider` extends nothing outside of the repository that could have it. A library is what the
+repository has no package of, and does not begin as its own packages do: code that is generated can extend types of the
+repository. Uses in other languages than Java and Kotlin are left out. With more than 20,000 uses of the name there are no
 groups. The calls that javac resolves in Keycloak and Elasticsearch are the check: none may be lost, and none of group 1
 may be wrong.
 

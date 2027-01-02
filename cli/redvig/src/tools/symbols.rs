@@ -524,7 +524,7 @@ fn target(cx: &Context, arg: &str) -> Answer<(Repository, Target)> {
     let starts = std::iter::once(0).chain(text.iter().enumerate().filter(|(_, b)| **b == b'\n').map(|(i, _)| i + 1));
     let start = starts.into_iter().nth(line - 1).ok_or_else(|| format!("{file} has no line {line}"))?;
     let end = start + text[start..].iter().position(|b| *b == b'\n').unwrap_or(text.len() - start);
-    let (name, kind) = match column {
+    let found = match column {
         Some(column) => {
             let length = text[start..end].strip_suffix(b"\r").unwrap_or(&text[start..end]).len();
             if column > length {
@@ -543,9 +543,15 @@ fn target(cx: &Context, arg: &str) -> Answer<(Repository, Target)> {
             })
         }
         // As the answers show it: the line of a declaration.
-        None => parsed.decls.iter().find(|d| (start..end).contains(&d.name.start)).map(|d| (d.name.clone(), None)),
-    }
-    .ok_or_else(|| match column {
+        None => None,
+    };
+    // Agents count the columns wrong, so the only declaration of a line is meant by any of them that has no name.
+    let on_line = || {
+        let mut all = parsed.decls.iter().filter(|d| (start..end).contains(&d.name.start));
+        let first = all.next().map(|d| (d.name.clone(), None));
+        first.filter(|_| column.is_none() || all.next().is_none())
+    };
+    let (name, kind) = found.or_else(on_line).ok_or_else(|| match column {
         Some(_) => format!("{arg}: no name there"),
         None => format!("{arg}: no declaration on this line; add the column"),
     })?;
@@ -1163,6 +1169,17 @@ pub fn refs(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, Strin
     } else {
         split_args(cx, args)?
     };
+    // `routing Source.java:98` is one question: the place says which one of this name is meant.
+    let places: Vec<String> = if names.len() > 1 {
+        let place = |n: &String| match n.contains(':').then(|| target(cx, n)) {
+            Some(Ok((_, Target::Place(p)))) => Some(p.name()),
+            _ => None,
+        };
+        names.iter().filter_map(place).collect()
+    } else {
+        vec![]
+    };
+    let names: Vec<String> = names.into_iter().filter(|n| !places.contains(n)).collect();
     each_name(names, |arg| {
         let mut asked = None;
         let (repo, names) = if let Some(form) = form {
@@ -1182,7 +1199,10 @@ pub fn refs(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, Strin
                 io.out.line(line.as_bytes());
                 return Ok(0);
             }
-            let name = arg_name(&target);
+            let name = match &target {
+                Target::Place(p) => member(p).unwrap_or_else(|| p.name()),
+                Target::Name(n) => n.clone(),
+            };
             // A use shows no package and no type, so a qualified name is asked for by its last part.
             let dotted = name.replace("::", ".");
             match parts(&dotted)[..] {
@@ -1200,6 +1220,20 @@ pub fn refs(cx: &Context, args: Vec<OsString>, io: &mut Io) -> Result<i32, Strin
         files.set_globs(cx, &repo.root, &globs)?;
         uses(cx, io, &repo, (names, asked), &files, &wanted, (no_tests, names_only))
     })
+}
+
+/// The full name of a member of a type of Java, at its declaration. Then the answer is about this one.
+fn member(place: &Place) -> Option<String> {
+    let all = &place.parsed.decls;
+    let mut d = all.iter().find(|d| d.name == place.name).filter(|d| LANGUAGES[place.language].name == "java" && !d.kind.is_type() && d.kind != Kind::Constructor)?;
+    let mut chain = vec![show_bytes(&place.text[d.name.clone()])];
+    while let Some(up) = all.get(d.parent as usize) {
+        d = up;
+        chain.push(show_bytes(&place.text[d.name.clone()]));
+    }
+    chain.extend(place.parsed.package.clone().map(|p| show_bytes(&place.text[p])));
+    chain.reverse();
+    (chain.len() > 1).then(|| chain.join("."))
 }
 
 /// Agents give the file that declares a name, to say which one they mean. But a path says where the uses are.
@@ -1449,7 +1483,7 @@ fn uses(cx: &Context, io: &mut Io, repo: &Repository, (wanted_names, asked): (Na
                         Fit::Unknown
                     } else if found.iter().all(|id| ids.contains(id)) {
                         Fit::Sure
-                    } else if found.iter().all(|id| ids.iter().all(|a| types.related(*a, *id) == Some(false))) {
+                    } else if found.iter().all(|id| ids.iter().all(|a| types.related(*a, *id) == Some(false))) && !types.is_below((h.part, h.file, h.offset), &owners) {
                         Fit::Other
                     } else {
                         Fit::Related

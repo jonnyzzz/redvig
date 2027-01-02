@@ -200,12 +200,6 @@ fn parameter_named<'t>(s: &Source, node: Node<'t>) -> Option<Node<'t>> {
     ancestors(node).find_map(|n| type_parameters(n).into_iter().find(|p| s.text(*p) == name))
 }
 
-/// The nearest types are first, and what they override is not meant.
-fn not_overridden(found: &[Method]) -> Vec<&Method> {
-    let over = |i: usize, m: &Method| found[..i].iter().any(|n| n.0 != m.0 && n.2 == m.2);
-    found.iter().enumerate().filter(|(i, m)| !over(*i, m)).map(|(_, m)| m).collect()
-}
-
 fn parameter_type(parameter: Node) -> Option<Node> {
     child(parameter, "type").or_else(|| children(parameter).into_iter().find(|c| c.kind() != "modifiers"))
 }
@@ -408,6 +402,19 @@ impl<'a> Types<'a> {
         self.source(id.0, id.1).is_some_and(|s| s.decl(id.2).is_some_and(|(_, d)| d.kind == Kind::Method))
     }
 
+    /// Whether the member at this place is called on a type that is below one of these: then it can be theirs.
+    pub fn is_below(&self, (part, file, start): (usize, usize, usize), owners: &[Id]) -> bool {
+        let of = || {
+            let s = self.source(part, file)?;
+            let call = s.node(start)?.parent().filter(|p| p.kind() == "method_invocation")?;
+            match self.receiver(&s, call, DEPTH)?.of {
+                Head::Here(id) => Some(self.all_above(id).0.iter().any(|t| owners.contains(t))),
+                _ => None,
+            }
+        };
+        of().unwrap_or(false)
+    }
+
     /// What the name at this place can mean. Unlike `member`, it also tells several methods with as many parameters.
     pub fn means(&self, part: usize, file: usize, start: usize) -> Means {
         self.meaning(part, file, start).unwrap_or(Means::Unknown)
@@ -478,7 +485,7 @@ impl<'a> Types<'a> {
         let arguments = child(parent, "arguments").map(|l| children(l).into_iter().filter(|n| !n.kind().ends_with("comment")).count());
         match self.methods(of, s.text(node), arguments) {
             Ok((found, false)) if !found.is_empty() => {
-                Some(Means::Members(not_overridden(&found).iter().map(|m| m.1).collect()))
+                Some(Means::Members(self.not_overridden(&found).iter().map(|m| m.1).collect()))
             }
             _ => Some(Means::Of(vec![of])),
         }
@@ -908,7 +915,11 @@ impl<'a> Types<'a> {
     /// type of each and those of its parameters; and whether a type above is not here. `Err` in doubt.
     fn methods(&self, id: Id, name: &[u8], arguments: Option<usize>) -> Result<(Vec<Method>, bool), ()> {
         let mut found = Vec::new();
+        // The superclasses come first: what they have is meant, and not the same of an interface.
         let (mut all, mut at, mut external) = (vec![id], 0, false);
+        while let Some(up) = all.last().and_then(|t| self.above(*t, DEPTH).class).filter(|t| !all.contains(t)) {
+            all.push(up);
+        }
         while let Some(t) = all.get(at).copied() {
             at += 1;
             let s = self.source(t.0, t.1).ok_or(())?;
@@ -942,6 +953,20 @@ impl<'a> Types<'a> {
             }
         }
         Ok((found, external))
+    }
+
+    /// The methods that a call can mean: without those that another one of them overrides, or that a class has from an interface
+    /// and from its superclass too.
+    fn not_overridden<'m>(&self, found: &'m [Method]) -> Vec<&'m Method> {
+        found.iter().enumerate().filter(|(i, m)| !found[..*i].iter().any(|n| self.overrides(n, m))).map(|(_, m)| m).collect()
+    }
+
+    fn overrides(&self, n: &Method, m: &Method) -> bool {
+        n.0 != m.0 && n.2 == m.2 && (self.all_above(n.0).0.contains(&m.0) || !self.is_interface(n.0) && self.is_interface(m.0))
+    }
+
+    fn is_interface(&self, id: Id) -> bool {
+        self.source(id.0, id.1).is_some_and(|s| s.decl(id.2).is_some_and(|(_, d)| d.kind == Kind::Interface))
     }
 
     /// The type of a parameter in a form that is equal for equal types, without what is generic: `List<T>` and `List<String>`.
@@ -979,16 +1004,14 @@ impl<'a> Types<'a> {
     /// The method that a call with this many arguments means. `Err` in doubt.
     fn method(&self, id: Id, name: &[u8], arguments: usize) -> Result<Option<Id>, ()> {
         let (found, external) = self.methods(id, name, Some(arguments))?;
-        let Some((of, first, parameters)) = found.first().cloned() else {
+        let Some(first) = found.first() else {
             return if external { Err(()) } else { Ok(None) };
         };
-        // What stands above can be overridden here. Another method with as many parameters leaves a doubt.
-        let over = self.all_above(of).0;
-        let same = |f: &Method| f.1 == first || (f.0 != of && f.2 == parameters && over.contains(&f.0));
-        if !found.iter().all(same) {
+        // Another method with as many parameters leaves a doubt.
+        if !found.iter().all(|f| f.1 == first.1 || self.overrides(first, f)) {
             return Err(());
         }
-        Ok(Some(first))
+        Ok(Some(first.1))
     }
 
     /// The type of a parameter of a lambda without types, by the method that takes the lambda.
@@ -1145,7 +1168,7 @@ impl<'a> Types<'a> {
                 let Some(name) = name else { return s.text(node).ends_with(b"new").then_some(of) };
                 let Type { of: Head::Here(id), dims: 0, .. } = of else { return None };
                 let (found, external) = self.methods(id, s.text(name), None).ok()?;
-                let found = not_overridden(&found);
+                let found = self.not_overridden(&found);
                 match &found[..] {
                     [m] if !external => self.member_type(&of, m.1, vec![], depth),
                     _ => None,
@@ -1265,6 +1288,9 @@ impl<'a> Types<'a> {
         {
             return self.type_of(s, *all.first()?, depth);
         }
+        if name == b"toString" && all.is_empty() {
+            return Some(Head::Final.into());
+        }
         if name == b"getClass" && all.is_empty() {
             return Some(Type { args: vec![None], ..Head::Jdk(Jdk::Class).into() });
         }
@@ -1306,7 +1332,7 @@ impl<'a> Types<'a> {
             if let Some(first) = found.first() {
                 let t = self.returns(s, &of, first.1, &all, depth)?;
                 // Another one with as many parameters gives the same.
-                let others = not_overridden(&found);
+                let others = self.not_overridden(&found);
                 return others.iter().skip(1).all(|m| self.returns(s, &of, m.1, &all, depth).as_ref() == Some(&t)).then_some(t);
             }
         }
